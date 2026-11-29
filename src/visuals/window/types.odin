@@ -11,6 +11,7 @@ TARGET_HEIGHT :: 900
 Key :: enum {
 	Unknown,
 	Escape,
+	Space,
 	Enter,
 	Tab,
 	Backspace,
@@ -65,9 +66,10 @@ Event_Mouse_Wheel :: struct {
 }
 
 Event_Key_Down :: struct {
-	key:   Key,
-	ctrl:  bool,
-	shift: bool,
+	key:    Key,
+	ctrl:   bool,
+	shift:  bool,
+	repeat: bool,
 }
 
 Event_Mouse_Down :: struct {

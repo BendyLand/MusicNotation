@@ -3,7 +3,8 @@ package visuals
 BTN_Y           :: f32(4.0)
 BTN_SIZE        :: f32(28.0)
 BTN_NEW_X       :: f32(8.0)
-BTN_SELECT_X    :: BTN_NEW_X + BTN_SIZE + 12.0
+BTN_PLAY_X      :: BTN_NEW_X + BTN_SIZE + 12.0
+BTN_SELECT_X    :: BTN_PLAY_X + BTN_SIZE + 12.0
 BTN_NOTES_X0    :: BTN_SELECT_X + BTN_SIZE + 12.0
 BTN_STEP_X      :: f32(32.0)
 BTN_REST_X      :: BTN_NOTES_X0 + 6.0 * BTN_STEP_X + 4.0
@@ -26,6 +27,7 @@ Drag_State :: struct {
 Toolbar_Action :: enum {
 	None,
 	New_Score,
+	Toggle_Playback,
 	Tool_Changed,
 	Add_Measure,
 	Remove_Measure,

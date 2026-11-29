@@ -14,6 +14,9 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 	if mx >= BTN_NEW_X && mx <= BTN_NEW_X + BTN_SIZE {
 		return .New_Score
 	}
+	if mx >= BTN_PLAY_X && mx <= BTN_PLAY_X + BTN_SIZE {
+		return .Toggle_Playback
+	}
 	if mx >= BTN_SELECT_X && mx <= BTN_SELECT_X + BTN_SIZE {
 		tool.mode = .Select
 		return .Tool_Changed
@@ -85,6 +88,7 @@ draw_ui :: proc(
 	fonts: ^layer.Fonts,
 	tool: score.Editor_Tool,
 	sel: score.Selection,
+	is_playing: bool,
 	win_w, win_h: f32,
 ) {
 	atlas := &fonts.music
@@ -110,6 +114,33 @@ draw_ui :: proc(
 	layer.draw_rect(l, npx + 3.5, npy + 7.25, 5.0, 1.5, fg_idle)
 	layer.draw_rect(l, npx + 5.25, npy + 5.5, 1.5, 5.0, fg_idle)
 	layer.draw_rect(l, BTN_NEW_X + BTN_SIZE + 5.0, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
+
+	// Play / Stop button
+	layer.draw_rect(l, BTN_PLAY_X, BTN_Y, BTN_SIZE, BTN_SIZE, is_playing ? bg_active : bg_idle)
+	if is_playing {
+		layer.draw_rect(l, BTN_PLAY_X + 9.0, BTN_Y + 9.0, 10.0, 10.0, fg_active)
+	}
+	else {
+		for col in 0 ..< 6 {
+			half_h := f32(6 - col) * 1.0
+			layer.draw_rect(
+				l,
+				BTN_PLAY_X + 10.0 + f32(col) * 1.6,
+				BTN_Y + 14.0 - half_h,
+				1.7,
+				half_h * 2.0,
+				fg_idle,
+			)
+		}
+	}
+	layer.draw_rect(
+		l,
+		BTN_PLAY_X + BTN_SIZE + 5.0,
+		BTN_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
 
 	// Select Mode button
 	sel_active := tool.mode == .Select
@@ -299,7 +330,7 @@ draw_ui :: proc(
 	status_y := win_h - layer.STATUS_H
 	layer.draw_rect(l, 0, status_y, win_w, layer.STATUS_H, {0.14, 0.15, 0.17, 0.96})
 	status_buf: [192]u8
-	mode_str := tool.mode == .Select ? "Select" : "Note Entry"
+	mode_str := is_playing ? "Playing" : (tool.mode == .Select ? "Select" : "Note Entry")
 	status_str: string
 	if sel.active {
 		lock_str := sys_locked ? " [Locked]" : ""
@@ -308,7 +339,7 @@ draw_ui :: proc(
 			part_name := p_ok ? s.parts[p_idx].name : ""
 			status_str = fmt.bprintf(
 				status_buf[:],
-				"%s  |  Bar %d/%d (%s)%s  |  Del: Clear  |  Down/Up: Move Line  |  L/U: Lock/Unlock",
+				"%s  |  Bar %d/%d (%s)%s  |  Space: Play  |  Del: Clear  |  Down/Up: Move Line",
 				mode_str,
 				sel.start_measure + 1,
 				total_bars,
@@ -320,7 +351,7 @@ draw_ui :: proc(
 			staff_cnt := sel.end_staff - sel.start_staff + 1
 			status_str = fmt.bprintf(
 				status_buf[:],
-				"%s  |  Bars %d-%d/%d (%d %s)%s  |  Del: Clear  |  Ctrl+Del: Remove Bars",
+				"%s  |  Bars %d-%d/%d (%d %s)%s  |  Space: Play  |  Del: Clear",
 				mode_str,
 				sel.start_measure + 1,
 				sel.end_measure + 1,
@@ -334,7 +365,7 @@ draw_ui :: proc(
 	else {
 		status_str = fmt.bprintf(
 			status_buf[:],
-			"%s  |  %d Bars, %d Pages  |  Drag or Ctrl+A: Select  |  Ctrl+N: Wizard",
+			"%s  |  %d Bars, %d Pages  |  Space: Play/Stop  |  Ctrl+N: Wizard",
 			mode_str,
 			total_bars,
 			layout.page_count,
@@ -353,6 +384,7 @@ draw_scene :: proc(
 	tool: score.Editor_Tool,
 	wiz: ^wizard.Wizard_State,
 	drag: Drag_State,
+	is_playing: bool,
 ) {
 	win_w := f32(scene.window.win_w)
 	win_h := f32(scene.window.win_h)
@@ -378,7 +410,7 @@ draw_scene :: proc(
 	if !wiz_open && drag.marquee {
 		draw_marquee(ui_layer, drag)
 	}
-	draw_ui(ui_layer, s, fonts, tool, sel, win_w, win_h)
+	draw_ui(ui_layer, s, fonts, tool, sel, is_playing, win_w, win_h)
 
 	pushed_wizard := false
 	if wiz_open {
@@ -404,3 +436,4 @@ draw_scene :: proc(
 		win.scene_pop(scene)
 	}
 }
+

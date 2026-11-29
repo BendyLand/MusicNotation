@@ -86,8 +86,8 @@ create :: proc(
 	w: Window,
 	ok: bool,
 ) {
-	if sdl.Init({.VIDEO}) != 0 {
-		fmt.eprintfln("SDL_Init failed: %s", sdl.GetError())
+	if sdl.InitSubSystem({.VIDEO}) != 0 {
+		fmt.eprintfln("SDL_InitSubSystem(VIDEO) failed: %s", sdl.GetError())
 		return {}, false
 	}
 	sdl.GL_SetAttribute(.CONTEXT_MAJOR_VERSION, 3)
@@ -108,14 +108,14 @@ create :: proc(
 	)
 	if handle == nil {
 		fmt.eprintfln("CreateWindow failed: %s", sdl.GetError())
-		sdl.Quit()
+		sdl.QuitSubSystem({.VIDEO})
 		return {}, false
 	}
 	gl_ctx := sdl.GL_CreateContext(handle)
 	if gl_ctx == nil {
 		fmt.eprintfln("GL_CreateContext failed: %s", sdl.GetError())
 		sdl.DestroyWindow(handle)
-		sdl.Quit()
+		sdl.QuitSubSystem({.VIDEO})
 		return {}, false
 	}
 	sdl.GL_MakeCurrent(handle, gl_ctx)
@@ -126,7 +126,7 @@ create :: proc(
 	if !r_ok {
 		sdl.GL_DeleteContext(gl_ctx)
 		sdl.DestroyWindow(handle)
-		sdl.Quit()
+		sdl.QuitSubSystem({.VIDEO})
 		return {}, false
 	}
 	sdl.StopTextInput()
@@ -152,14 +152,21 @@ destroy :: proc(w: ^Window) {
 	layer.renderer_destroy(&w.renderer)
 	sdl.GL_DeleteContext(w.gl_ctx)
 	sdl.DestroyWindow(w.handle)
-	sdl.Quit()
+	sdl.QuitSubSystem({.VIDEO})
 }
 
-wait_events :: proc(w: ^Window) -> ([]Event, bool) {
+wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 	clear(&w.events)
 	ev: sdl.Event
-	if !sdl.WaitEvent(&ev) {
-		return nil, false
+	if timeout_ms < 0 {
+		if !sdl.WaitEvent(&ev) {
+			return nil, false
+		}
+	}
+	else {
+		if !sdl.WaitEventTimeout(&ev, timeout_ms) {
+			return w.events[:], true
+		}
 	}
 	for {
 		#partial switch ev.type {
@@ -175,6 +182,8 @@ wait_events :: proc(w: ^Window) -> ([]Event, bool) {
 				#partial switch sc {
 				case .ESCAPE:
 					key = .Escape
+				case .SPACE:
+					key = .Space
 				case .RETURN, .KP_ENTER:
 					key = .Enter
 				case .TAB:
@@ -233,9 +242,10 @@ wait_events :: proc(w: ^Window) -> ([]Event, bool) {
 				append(
 					&w.events,
 					Event_Key_Down {
-						key = key,
-						ctrl = ctrl_held(),
-						shift = shift_held(),
+						key    = key,
+						ctrl   = ctrl_held(),
+						shift  = shift_held(),
+						repeat = ev.key.repeat != 0,
 					},
 				)
 			}
@@ -262,8 +272,8 @@ wait_events :: proc(w: ^Window) -> ([]Event, bool) {
 				&w.events,
 				Event_Mouse_Down {
 					button = translate_mouse_button(ev.button.button),
-					x = ev.button.x,
-					y = ev.button.y,
+					x      = ev.button.x,
+					y      = ev.button.y,
 				},
 			)
 		case .MOUSEBUTTONUP:
@@ -271,16 +281,16 @@ wait_events :: proc(w: ^Window) -> ([]Event, bool) {
 				&w.events,
 				Event_Mouse_Up {
 					button = translate_mouse_button(ev.button.button),
-					x = ev.button.x,
-					y = ev.button.y,
+					x      = ev.button.x,
+					y      = ev.button.y,
 				},
 			)
 		case .MOUSEMOTION:
 			append(
 				&w.events,
 				Event_Mouse_Move {
-					x = ev.motion.x,
-					y = ev.motion.y,
+					x  = ev.motion.x,
+					y  = ev.motion.y,
 					dx = ev.motion.xrel,
 					dy = ev.motion.yrel,
 				},
@@ -315,3 +325,4 @@ wait_events :: proc(w: ^Window) -> ([]Event, bool) {
 	}
 	return w.events[:], true
 }
+

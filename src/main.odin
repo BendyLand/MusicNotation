@@ -1,9 +1,11 @@
 package main
 
+import "audio"
 import "core:os"
 import "visuals"
 import "visuals/layer"
 import "visuals/score"
+import "visuals/theory"
 import win "visuals/window"
 import "visuals/wizard"
 
@@ -16,10 +18,11 @@ main_loop :: proc(
 	tool: ^score.Editor_Tool,
 	drag: ^visuals.Drag_State,
 	wiz: ^wizard.Wizard_State,
+	aud: ^audio.Engine,
 	running: ^bool,
-) {
-	for running^ {
-		events, wait_ok := win.wait_events(scene.window)
+) { for running^ {
+		was_playing := audio.is_playing(aud)
+		events, wait_ok := win.wait_events(scene.window, was_playing ? 30 : -1)
 		if !wait_ok {
 			break
 		}
@@ -28,7 +31,17 @@ main_loop :: proc(
 		win_h := f32(scene.window.win_h)
 		for event in events {
 			if wiz.active {
-				if visuals.handle_wizard_event(event, wiz, s, fonts, cam, sel, win_w, win_h, running) {
+				if visuals.handle_wizard_event(
+					event,
+					wiz,
+					s,
+					fonts,
+					cam,
+					sel,
+					win_w,
+					win_h,
+					running,
+				) {
 					needs_redraw = true
 				}
 				continue
@@ -47,6 +60,7 @@ main_loop :: proc(
 						sel^ = score.select_all_measures(s)
 						needs_redraw = true
 					case .N:
+						audio.stop(aud)
 						drag^ = {}
 						wizard.wizard_init(wiz, true)
 						needs_redraw = true
@@ -67,7 +81,11 @@ main_loop :: proc(
 				}
 				#partial switch e.key {
 				case .Escape:
-					if tool.mode == .Note_Entry {
+					if audio.is_playing(aud) {
+						audio.stop(aud)
+						needs_redraw = true
+					}
+					else if tool.mode == .Note_Entry {
 						tool.mode = .Select
 						needs_redraw = true
 					}
@@ -78,6 +96,13 @@ main_loop :: proc(
 					else {
 						running^ = false
 					}
+				case .Space:
+					if !e.repeat {
+						toggle_score_playback(aud, s, sel^)
+						needs_redraw = true
+					}
+				case .P:
+					audio.trigger_note(aud, 440.0, 0.35)
 				case .Tab:
 					if tool.mode == .Select {
 						tool.mode = .Note_Entry
@@ -204,8 +229,12 @@ main_loop :: proc(
 						switch visuals.toolbar_click(tool, mx, my) {
 						case .None:
 						case .New_Score:
+							audio.stop(aud)
 							drag^ = {}
 							wizard.wizard_init(wiz, true)
+							needs_redraw = true
+						case .Toggle_Playback:
+							toggle_score_playback(aud, s, sel^)
 							needs_redraw = true
 						case .Tool_Changed:
 							if tool.mode == .Note_Entry {
@@ -262,7 +291,16 @@ main_loop :: proc(
 							}
 						}
 						else if tool.mode == .Note_Entry {
+							target := score.resolve_note_target(s, &fonts.music, tool^, world)
 							if score.apply_note_click(s, &fonts.music, tool^, world) {
+								if !tool.is_rest && !target.will_delete && target.kind != .None {
+									hz := theory.pitch_to_hz(target.pitch)
+									dur := theory.rational_to_seconds(
+										target.effective_dur,
+										audio.DEFAULT_BPM,
+									)
+									audio.trigger_note(aud, hz, dur)
+								}
 								score.save_score(s)
 								needs_redraw = true
 							}
@@ -330,6 +368,12 @@ main_loop :: proc(
 				}
 			}
 		}
+
+		now_playing := audio.is_playing(aud)
+		if now_playing != was_playing {
+			needs_redraw = true
+		}
+
 		win.set_text_input(scene.window, wiz.active && wiz.focus != .None)
 		mouse := win.mouse_pos()
 		in_canvas := mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H
@@ -341,7 +385,7 @@ main_loop :: proc(
 			!win.ctrl_held()
 		win.set_cursor_visible(!hide_os_cursor)
 		if running^ && needs_redraw {
-			visuals.draw_scene(scene, s, fonts, cam^, sel^, tool^, wiz, drag^)
+			visuals.draw_scene(scene, s, fonts, cam^, sel^, tool^, wiz, drag^, now_playing)
 		}
 	}
 }
@@ -372,6 +416,8 @@ main :: proc() {
 		return
 	}
 	defer win.destroy(&w)
+	aud, _ := audio.create()
+	defer audio.destroy(&aud)
 	fonts, font_ok := layer.fonts_create()
 	if !font_ok {
 		return
@@ -389,6 +435,7 @@ main :: proc() {
 	drag := visuals.Drag_State{}
 	running := true
 	win.set_text_input(&w, wiz.active && wiz.focus != .None)
-	visuals.draw_scene(&scene, &s, &fonts, cam, sel, tool, &wiz, drag)
-	main_loop(&cam, &scene, &s, &fonts, &sel, &tool, &drag, &wiz, &running)
+	visuals.draw_scene(&scene, &s, &fonts, cam, sel, tool, &wiz, drag, false)
+	main_loop(&cam, &scene, &s, &fonts, &sel, &tool, &drag, &wiz, &aud, &running)
 }
+

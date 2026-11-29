@@ -1,6 +1,7 @@
 package theory
 
 import "core:fmt"
+import "core:math"
 import "core:strconv"
 import "core:strings"
 
@@ -303,4 +304,22 @@ parse_bar :: proc(bar_text: string, voice: ^Voice) {
 		}
 		append(&voice.entries, entry)
 	}
+}
+
+pitch_to_hz :: proc(p: Pitch) -> f32 {
+	step_semitones := [Step]int {
+		.C = 0,
+		.D = 2,
+		.E = 4,
+		.F = 5,
+		.G = 7,
+		.A = 9,
+		.B = 11,
+	}
+	midi := (int(p.octave) + 1) * 12 + step_semitones[p.step] + int(p.alter)
+	return 440.0 * math.pow_f32(2.0, f32(midi - 69) / 12.0)
+}
+
+rational_to_seconds :: proc(dur: Rational, bpm: f32) -> f32 {
+	return rational_to_f32(dur) * (240.0 / max(bpm, 1.0))
 }

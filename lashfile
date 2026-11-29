@@ -12,6 +12,9 @@ run:
         odin run src
     fi
 
+test:
+    ./notation tests/another_test.toml
+
 clean:
     rm notation src.bin summary.txt demo.toml score.pdf
 
