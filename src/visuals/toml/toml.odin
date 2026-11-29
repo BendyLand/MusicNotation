@@ -10,8 +10,8 @@ import "core:unicode/utf8"
 Table_Kind :: enum {
 	Implicit, // Intermediate table created by [a.b] or [[a.b]] (can be explicitly opened later)
 	Explicit, // Explicitly opened via [a] or [[a]] (cannot be re-opened)
-	Dotted, // Intermediate table created by dotted key a.b = 1 (cannot be opened via [a])
-	Inline, // Created via { ... } (completely immutable)
+	Dotted,   // Intermediate table created by dotted key a.b = 1 (cannot be opened via [a])
+	Inline,   // Created via { ... } (completely immutable)
 }
 
 Date_Time_Kind :: enum {

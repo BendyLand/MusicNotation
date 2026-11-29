@@ -1,0 +1,446 @@
+package score
+
+import "../layer"
+import "../theory"
+import "core:fmt"
+import "core:strings"
+
+draw_score :: proc(l: ^layer.Layer, s: ^Score, fonts: ^layer.Fonts) {
+	atlas := &fonts.music
+	text_atlas := &fonts.text
+	layout := compute_score_layout(s, atlas)
+	page := s.page
+	staff_w := layout.staff_w
+	space := layout.space
+	em_size := space * 4.0
+	line_thick := layout.line_thick
+	staff_h := layout.staff_h
+	ink := [4]f32{0.08, 0.08, 0.08, 1.0}
+	muted_ink := [4]f32{0.22, 0.22, 0.24, 1.0}
+
+	// Score header block (Title, Subtitle, Composer)
+	if len(s.title) > 0 {
+		title_em: f32 = 20.0
+		tw := layer.measure_text(text_atlas, s.title, title_em)
+		layer.draw_text(
+			l,
+			text_atlas,
+			s.title,
+			(page.width_pt - tw) * 0.5,
+			page.margin_top * 0.65,
+			title_em,
+			ink,
+		)
+	}
+	if len(s.subtitle) > 0 {
+		sub_em: f32 = 11.5
+		sw := layer.measure_text(text_atlas, s.subtitle, sub_em)
+		layer.draw_text(
+			l,
+			text_atlas,
+			s.subtitle,
+			(page.width_pt - sw) * 0.5,
+			page.margin_top * 0.65 + 16.0,
+			sub_em,
+			muted_ink,
+		)
+	}
+	if len(s.composer) > 0 {
+		comp_em: f32 = 10.5
+		cw := layer.measure_text(text_atlas, s.composer, comp_em)
+		layer.draw_text(
+			l,
+			text_atlas,
+			s.composer,
+			page.width_pt - page.margin_right - cw,
+			layout.first_staff_y - space * 2.2,
+			comp_em,
+			ink,
+		)
+	}
+
+	bar_thick := max(1.0, space * 0.18)
+
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		sys_bars := sys.end_measure - sys.start_measure
+		staff_y := sys.y
+
+		for &part in s.parts {
+			part_top_y := staff_y
+			part_staff_count := len(part.staves)
+
+			for &staff in part.staves {
+				top_center_y := staff_y + line_thick * 0.5
+				for i in 0 ..< 5 {
+					y := staff_y + f32(i) * space
+					layer.draw_rect(l, page.margin_left, y, staff_w, line_thick, ink)
+				}
+				layer.draw_rect(l, page.margin_left, staff_y, bar_thick, staff_h, ink)
+				for m in 1 ..= sys_bars {
+					x := sys.music_x0 + f32(m) * sys.measure_w
+					if m == sys_bars {
+						x = page.margin_left + staff_w - bar_thick
+					}
+					layer.draw_rect(l, x, staff_y, bar_thick, staff_h, ink)
+				}
+
+				cursor_x := page.margin_left + space * 0.8
+				layer.draw_clef(l, atlas, staff.clef, cursor_x, top_center_y, space, em_size, ink)
+				cursor_x +=
+					layer.glyph_advance(atlas, theory.clef_glyph(staff.clef), em_size) +
+					space * 0.9
+				if sys.start_measure < len(staff.measures) {
+					init_meta := staff.measures[sys.start_measure].meta
+					if init_meta.key_sig != 0 {
+						cursor_x = layer.draw_key_sig(
+							l,
+							atlas,
+							staff.clef,
+							init_meta.key_sig,
+							cursor_x,
+							top_center_y,
+							space,
+							em_size,
+							ink,
+						)
+						cursor_x += space * 0.6
+					}
+					show_time :=
+						sys.start_measure == 0 ||
+						(sys.start_measure > 0 &&
+								init_meta.time_sig !=
+									staff.measures[sys.start_measure - 1].meta.time_sig)
+					if show_time {
+						layer.draw_time_sig(
+							l,
+							atlas,
+							init_meta.time_sig,
+							cursor_x,
+							top_center_y,
+							space,
+							em_size,
+							ink,
+						)
+					}
+				}
+
+				for m_idx in sys.start_measure ..< min(len(staff.measures), sys.end_measure) {
+					bar_x := sys.music_x0 + f32(m_idx - sys.start_measure) * sys.measure_w
+					sm := &staff.measures[m_idx]
+					if m_idx > sys.start_measure {
+						prev_meta := staff.measures[m_idx - 1].meta
+						key_changed := sm.meta.key_sig != prev_meta.key_sig
+						time_changed := sm.meta.time_sig != prev_meta.time_sig
+						if key_changed || time_changed {
+							sig_x := bar_x + space * 0.6
+							if key_changed && sm.meta.key_sig != 0 {
+								sig_x = layer.draw_key_sig(
+									l,
+									atlas,
+									staff.clef,
+									sm.meta.key_sig,
+									sig_x,
+									top_center_y,
+									space,
+									em_size,
+									ink,
+								)
+								sig_x += space * 0.5
+							}
+							if time_changed {
+								layer.draw_time_sig(
+									l,
+									atlas,
+									sm.meta.time_sig,
+									sig_x,
+									top_center_y,
+									space,
+									em_size,
+									ink,
+								)
+							}
+						}
+					}
+
+					notes_x0, usable_w := measure_notes_bounds(&staff, m_idx, sys, space, atlas)
+					cap := theory.measure_capacity(sm.meta)
+					for &voice in sm.voices {
+						if len(voice.entries) == 0 {
+							continue
+						}
+						bar_acc := theory.bar_accidentals_init(sm.meta.key_sig)
+						used := theory.voice_duration_sum(voice.entries[:])
+						effective_cap := theory.rational_cmp(used, cap) > 0 ? used : cap
+						cur_off := theory.Rational{0, 1}
+						for &entry in voice.entries {
+							cx := beat_to_x(notes_x0, usable_w, space, cur_off, effective_cap)
+							layer.draw_entry(
+								l,
+								atlas,
+								&entry,
+								staff.clef,
+								&bar_acc,
+								cx,
+								top_center_y,
+								space,
+								line_thick,
+								em_size,
+								ink,
+							)
+							cur_off = theory.rational_add(cur_off, entry.duration)
+						}
+					}
+				}
+
+				staff_y += layout.staff_step_y
+			}
+
+			if part_staff_count > 0 {
+				part_bot_y :=
+					part_top_y + f32(part_staff_count - 1) * layout.staff_step_y + staff_h
+				if part_staff_count > 1 {
+					span_h := part_bot_y - part_top_y
+					layer.draw_rect(l, page.margin_left, part_top_y, bar_thick, span_h, ink)
+					layer.draw_rect(
+						l,
+						page.margin_left - space * 0.65,
+						part_top_y,
+						space * 0.32,
+						span_h,
+						ink,
+					)
+					for m in 1 ..= sys_bars {
+						x := sys.music_x0 + f32(m) * sys.measure_w
+						if m == sys_bars {
+							x = page.margin_left + staff_w - bar_thick
+						}
+						layer.draw_rect(l, x, part_top_y, bar_thick, span_h, ink)
+					}
+				}
+				if sys_idx == 0 && len(part.name) > 0 {
+					name_em: f32 = 8.5
+					nw := layer.measure_text(text_atlas, part.name, name_em)
+					right_edge :=
+						page.margin_left - (part_staff_count > 1 ? space * 1.2 : space * 0.8)
+					nx := max(6.0, right_edge - nw)
+					ny := layer.text_baseline_in_rect(
+						text_atlas,
+						part_top_y,
+						part_bot_y - part_top_y,
+						name_em,
+					)
+					layer.draw_text_clipped(
+						l,
+						text_atlas,
+						part.name,
+						nx,
+						ny,
+						max(0.0, right_edge - 6.0),
+						name_em,
+						ink,
+					)
+				}
+			}
+		}
+	}
+}
+
+draw_overlay :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	atlas: ^layer.Glyph_Atlas,
+	sel: Selection,
+) {
+	layout := compute_score_layout(s, atlas)
+	locked_sys: [MAX_SYSTEMS]bool
+
+	// Non-printing padlock icon outside the right margin for locked systems
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		if is_system_locked(s, sys, layout.total_measures) {
+			locked_sys[sys_idx] = true
+			lx := s.page.margin_left + layout.staff_w + 8.0
+			ly := sys.y + 2.0
+			col := [4]f32{0.92, 0.66, 0.20, 0.92}
+			layer.draw_rect_outline(l, lx + 1.5, ly, 6.0, 4.5, 1.4, col)
+			layer.draw_rect(l, lx, ly + 3.5, 9.0, 5.5, col)
+		}
+	}
+
+	// Non-printing break badges above individual unlocked measure boundaries
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		for m_idx in sys.start_measure ..< min(len(s.breaks), sys.end_measure) {
+			if m_idx <= 0 {
+				continue
+			}
+			brk := s.breaks[m_idx]
+			if brk == .Auto {
+				continue
+			}
+			if locked_sys[sys_idx] {
+				continue
+			}
+			if brk == .Force_Next && sys_idx > 0 && locked_sys[sys_idx - 1] {
+				continue
+			}
+			bx := sys.music_x0 + f32(m_idx - sys.start_measure) * sys.measure_w
+			by := sys.y - layout.space * 2.2
+			if brk == .Force_Next {
+				col := [4]f32{0.22, 0.54, 0.96, 0.90}
+				layer.draw_rect(l, bx, by, 8.0, 2.0, col)
+				layer.draw_rect(l, bx + 6.0, by, 2.0, 6.5, col)
+				layer.draw_rect(l, bx + 4.0, by + 4.5, 6.0, 1.5, col)
+			}
+			else if brk == .Lock_Prev {
+				col := [4]f32{0.92, 0.66, 0.20, 0.92}
+				layer.draw_rect(l, bx - 4.5, by + 2.5, 9.0, 4.5, col)
+				layer.draw_rect_outline(l, bx - 3.0, by - 1.0, 6.0, 4.5, 1.4, col)
+			}
+		}
+	}
+
+	if !sel.active {
+		return
+	}
+
+	staves := total_staff_count(s)
+	if staves <= 0 || layout.total_measures <= 0 {
+		return
+	}
+	s_lo := clamp(sel.start_staff, 0, staves - 1)
+	s_hi := clamp(sel.end_staff, s_lo, staves - 1)
+	m_lo := clamp(sel.start_measure, 0, layout.total_measures - 1)
+	m_hi := clamp(sel.end_measure, m_lo, layout.total_measures - 1)
+
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		ov_lo := max(sys.start_measure, m_lo)
+		ov_hi := min(sys.end_measure - 1, m_hi)
+		if ov_lo > ov_hi {
+			continue
+		}
+		x := sys.music_x0 + f32(ov_lo - sys.start_measure) * sys.measure_w
+		w := f32(ov_hi - ov_lo + 1) * sys.measure_w
+		y0 := sys.y + f32(s_lo) * layout.staff_step_y - 4.0
+		y1 := sys.y + f32(s_hi) * layout.staff_step_y + layout.staff_h + 4.0
+		layer.draw_rect(l, x, y0, w, y1 - y0, {0.20, 0.50, 0.95, 0.22})
+	}
+}
+
+draw_note_cursor :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	atlas: ^layer.Glyph_Atlas,
+	tool: Editor_Tool,
+	world_pos: [2]f32,
+) {
+	layout := compute_score_layout(s, atlas)
+	space := layout.space
+	em_size := space * 4.0
+	target := resolve_note_target(s, atlas, tool, world_pos)
+	if target.kind == .None {
+		idle_ghost := [4]f32{0.18, 0.48, 0.92, 0.45}
+		if tool.is_rest {
+			layer.draw_rest(
+				l,
+				atlas,
+				tool.duration,
+				0,
+				world_pos.x,
+				world_pos.y - 2.0 * space,
+				space,
+				em_size,
+				idle_ghost,
+			)
+		}
+		else {
+			layer.draw_note_symbol(
+				l,
+				atlas,
+				tool.duration,
+				true,
+				world_pos.x,
+				world_pos.y,
+				space,
+				idle_ghost,
+			)
+		}
+		return
+	}
+	ghost_color :=
+		target.will_delete ? [4]f32{0.88, 0.30, 0.26, 0.80} : [4]f32{0.18, 0.48, 0.92, 0.78}
+	preview_kind, preview_dots := theory.classify_duration(target.effective_dur)
+	if tool.is_rest {
+		layer.draw_rest(
+			l,
+			atlas,
+			preview_kind,
+			preview_dots,
+			target.cx,
+			target.top_center_y,
+			space,
+			em_size,
+			ghost_color,
+		)
+		return
+	}
+	half_space := space * 0.5
+	cy := target.top_center_y + f32(target.staff_step) * half_space
+	stem_up := target.staff_step > 4
+	head_cp := theory.notehead_glyph(preview_kind)
+	head_w := layer.glyph_advance(atlas, head_cp, em_size)
+	head_x := target.cx - head_w * 0.5
+	ledger_w := head_w + space * 0.75
+	ledger_thick := layout.line_thick * 1.15
+	if target.staff_step <= -2 {
+		for st := -2; st >= target.staff_step; st -= 2 {
+			ly := target.top_center_y + f32(st) * half_space - ledger_thick * 0.5
+			layer.draw_rect(l, target.cx - ledger_w * 0.5, ly, ledger_w, ledger_thick, ghost_color)
+		}
+	}
+	else if target.staff_step >= 10 {
+		for st := 10; st <= target.staff_step; st += 2 {
+			ly := target.top_center_y + f32(st) * half_space - ledger_thick * 0.5
+			layer.draw_rect(l, target.cx - ledger_w * 0.5, ly, ledger_w, ledger_thick, ghost_color)
+		}
+	}
+	if target.draw_acc && !target.will_delete {
+		acc_cp := theory.accidental_glyph(target.pitch.alter)
+		acc_w := layer.glyph_advance(atlas, acc_cp, em_size)
+		layer.draw_glyph(l, atlas, acc_cp, head_x - acc_w - space * 0.25, cy, em_size, ghost_color)
+	}
+	layer.draw_note_symbol(l, atlas, preview_kind, stem_up, target.cx, cy, space, ghost_color)
+}
+
+export_pdf :: proc(s: ^Score, fonts: ^layer.Fonts, path: string) -> bool {
+	if len(fonts.music.font_bytes) == 0 {
+		return false
+	}
+	layout := compute_score_layout(s, &fonts.music)
+	cmds: [dynamic]layer.Pdf_Cmd
+	defer delete(cmds)
+
+	export_layer := layer.Layer {
+		space    = .World,
+		visible  = true,
+		pdf_cmds = &cmds,
+	}
+	draw_score(&export_layer, s, fonts)
+
+	return layer.write_pdf_document(path, s.page, layout.page_count, cmds[:])
+}
+
+export_score_pdf :: proc(s: ^Score, fonts: ^layer.Fonts) {
+	b := strings.builder_make()
+	defer strings.builder_destroy(&b)
+
+	path := build_score_filename(&b, s.title, ".pdf")
+	if export_pdf(s, fonts, path) {
+		fmt.printfln("Exported %s", path)
+	}
+	else {
+		fmt.eprintfln("Failed to export %s", path)
+	}
+}
