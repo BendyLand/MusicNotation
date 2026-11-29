@@ -1,0 +1,132 @@
+package wizard
+
+import "../layer"
+import "../theory"
+
+WIZ_CARD_W            :: f32(640.0)
+WIZ_CARD_H            :: f32(480.0)
+WIZ_MAX_PARTS         :: 16
+WIZ_VISIBLE_PART_ROWS :: 5
+WIZ_VISIBLE_FILE_ROWS :: 9
+
+Wizard_Field :: enum {
+	None,
+	Title,
+	Subtitle,
+	Composer,
+	Part_Name,
+}
+
+Page_Size_Preset :: enum {
+	Letter,
+	A4,
+	Tabloid,
+}
+
+Staff_Size_Preset :: enum {
+	Small,
+	Medium,
+	Large,
+}
+
+Ensemble_Preset :: enum {
+	Solo,
+	Grand_Staff,
+	Choir_SATB,
+	String_Quartet,
+	Brass_Quintet,
+}
+
+Wizard_Step :: enum {
+	Document,
+	Instruments,
+	Time_And_Key,
+	Open_File,
+}
+
+Wizard_Action :: enum {
+	None,
+	Redraw,
+	Cancel,
+	Finish,
+	Open_File,
+}
+
+Wizard_Part :: struct {
+	name:     layer.Text_Buf,
+	clef:     theory.Clef,
+	is_grand: bool,
+}
+
+Wizard_State :: struct {
+	active:         bool,
+	can_cancel:     bool,
+	step:           Wizard_Step,
+	focus:          Wizard_Field,
+	caret:          int,
+	title:          layer.Text_Buf,
+	subtitle:       layer.Text_Buf,
+	composer:       layer.Text_Buf,
+	page_size:      Page_Size_Preset,
+	landscape:      bool,
+	staff_size:     Staff_Size_Preset,
+	parts:          [dynamic]Wizard_Part,
+	selected_part:  int,
+	part_scroll:    int,
+	time_sig:       theory.Rational,
+	fifths:         i8,
+	is_minor:       bool,
+	measure_count:  int,
+	fill_rests:     bool,
+	sel_anchor:     int,
+	selecting_text: bool,
+	open_files:     [dynamic]string,
+	selected_file:  int,
+	file_scroll:    int,
+}
+
+Wizard_Layout :: struct {
+	card:            layer.Rect,
+	btn_open_mode:   layer.Rect,
+	btn_cancel:      layer.Rect,
+	btn_back:        layer.Rect,
+	btn_next:        layer.Rect,
+	// Step 1: Document
+	field_title:     layer.Rect,
+	field_subtitle:  layer.Rect,
+	field_composer:  layer.Rect,
+	btn_staff_size:  [3]layer.Rect,
+	btn_page_size:   [3]layer.Rect,
+	btn_orient:      [2]layer.Rect,
+	page_preview:    layer.Rect,
+	// Step 2: Instruments
+	btn_ensemble:    [5]layer.Rect,
+	btn_add_part:    [5]layer.Rect,
+	part_list:       layer.Rect,
+	part_rows:       [WIZ_VISIBLE_PART_ROWS]layer.Rect,
+	btn_part_up:     layer.Rect,
+	btn_part_down:   layer.Rect,
+	btn_part_remove: layer.Rect,
+	field_part_name: layer.Rect,
+	btn_part_clef:   [5]layer.Rect,
+	// Step 3: Time & Key
+	btn_ts_preset:   [6]layer.Rect,
+	btn_ts_num_dec:  layer.Rect,
+	btn_ts_num_inc:  layer.Rect,
+	ts_num_box:      layer.Rect,
+	btn_ts_den_dec:  layer.Rect,
+	btn_ts_den_inc:  layer.Rect,
+	ts_den_box:      layer.Rect,
+	ts_preview:      layer.Rect,
+	btn_bars:        [4]layer.Rect,
+	bars_box:        layer.Rect,
+	btn_fill_rests:  layer.Rect,
+	btn_key_mode:    [2]layer.Rect,
+	btn_key_flat:    layer.Rect,
+	btn_key_sharp:   layer.Rect,
+	key_name_box:    layer.Rect,
+	ks_preview:      layer.Rect,
+	// Open File view
+	file_list:       layer.Rect,
+	file_rows:       [WIZ_VISIBLE_FILE_ROWS]layer.Rect,
+}
