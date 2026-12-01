@@ -109,7 +109,13 @@ build_score_filename :: proc(b: ^strings.Builder, title: string, ext: string) ->
 	return strings.to_string(b^)
 }
 
-destroy :: proc(s: ^Score) {
+destroy_measure :: proc(sm: ^Staff_Measure) {
+	clear_measure(sm)
+	delete(sm.voices)
+	sm.voices = nil
+}
+
+destroy_score :: proc(s: ^Score) {
 	delete(s.file_path)
 	delete(s.title)
 	delete(s.subtitle)
@@ -118,13 +124,7 @@ destroy :: proc(s: ^Score) {
 		delete(part.name)
 		for &staff in part.staves {
 			for &m in staff.measures {
-				for &v in m.voices {
-					for &entry in v.entries {
-						delete(entry.notes)
-					}
-					delete(v.entries)
-				}
-				delete(m.voices)
+				destroy_measure(&m)
 			}
 			delete(staff.measures)
 		}
@@ -132,6 +132,11 @@ destroy :: proc(s: ^Score) {
 	}
 	delete(s.parts)
 	delete(s.breaks)
+}
+
+destroy :: proc {
+	destroy_score,
+	destroy_measure,
 }
 
 make_demo :: proc() -> Score {
@@ -157,12 +162,6 @@ make_demo :: proc() -> Score {
 	append(&part.staves, treble)
 	append(&s.parts, part)
 	return s
-}
-
-destroy_measure :: proc(sm: ^Staff_Measure) {
-	clear_measure(sm)
-	delete(sm.voices)
-	sm.voices = nil
 }
 
 clear_selection :: proc(s: ^Score, sel: Selection) -> bool {
@@ -481,7 +480,7 @@ remove_measure :: proc(s: ^Score, at_idx: int) -> bool {
 	for &part in s.parts {
 		for &staff in part.staves {
 			if at_idx < len(staff.measures) {
-				destroy_measure(&staff.measures[at_idx])
+				destroy(&staff.measures[at_idx])
 				ordered_remove(&staff.measures, at_idx)
 			}
 		}
@@ -529,24 +528,24 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 	}
 	defer toml.destroy(root)
 
-	s.version = toml.get_int(root, "version", 0)
+	s.version = toml.get_or(root, "version", 0)
 	if s.version != FORMAT_VERSION {
 		return {}, false
 	}
 
-	s.title = strings.clone(toml.get_string(root, "title", ""))
-	s.subtitle = strings.clone(toml.get_string(root, "subtitle", ""))
-	s.composer = strings.clone(toml.get_string(root, "composer", ""))
+	s.title = strings.clone(toml.get_or(root, "title", ""))
+	s.subtitle = strings.clone(toml.get_or(root, "subtitle", ""))
+	s.composer = strings.clone(toml.get_or(root, "composer", ""))
 	s.page = layer.default_page_setup()
 
 	if page_tbl, has_page := toml.get_table(root, "page"); has_page {
-		s.page.width_pt = toml.get_f32(page_tbl, "width_pt", s.page.width_pt)
-		s.page.height_pt = toml.get_f32(page_tbl, "height_pt", s.page.height_pt)
-		s.page.margin_top = toml.get_f32(page_tbl, "margin_top", s.page.margin_top)
-		s.page.margin_bottom = toml.get_f32(page_tbl, "margin_bottom", s.page.margin_bottom)
-		s.page.margin_left = toml.get_f32(page_tbl, "margin_left", s.page.margin_left)
-		s.page.margin_right = toml.get_f32(page_tbl, "margin_right", s.page.margin_right)
-		s.page.staff_space_pt = toml.get_f32(page_tbl, "staff_space_pt", s.page.staff_space_pt)
+		s.page.width_pt = toml.get_or(page_tbl, "width_pt", s.page.width_pt)
+		s.page.height_pt = toml.get_or(page_tbl, "height_pt", s.page.height_pt)
+		s.page.margin_top = toml.get_or(page_tbl, "margin_top", s.page.margin_top)
+		s.page.margin_bottom = toml.get_or(page_tbl, "margin_bottom", s.page.margin_bottom)
+		s.page.margin_left = toml.get_or(page_tbl, "margin_left", s.page.margin_left)
+		s.page.margin_right = toml.get_or(page_tbl, "margin_right", s.page.margin_right)
+		s.page.staff_space_pt = toml.get_or(page_tbl, "staff_space_pt", s.page.staff_space_pt)
 	}
 
 	if parts_arr, has_parts := toml.get_array(root, "parts"); has_parts {
@@ -556,7 +555,7 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 				continue
 			}
 			part := Part {
-				name = strings.clone(toml.get_string(p_tbl, "name", "")),
+				name = strings.clone(toml.get_or(p_tbl, "name", "")),
 			}
 			if staves_arr, has_staves := toml.get_array(p_tbl, "staves"); has_staves {
 				for st_item in staves_arr.items {
@@ -565,7 +564,7 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 						continue
 					}
 					staff := Staff {
-						clef = theory.string_to_clef(toml.get_string(st_tbl, "clef", "treble")),
+						clef = theory.string_to_clef(toml.get_or(st_tbl, "clef", "treble")),
 					}
 					meta_str := ""
 					if voices_tbl, has_voices := toml.get_table(st_tbl, "voices"); has_voices {
@@ -580,7 +579,7 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 							}
 							parse_voice_text(v_str, &staff, v_idx)
 						}
-						meta_str = toml.get_string(voices_tbl, "meta", "")
+						meta_str = toml.get_or(voices_tbl, "meta", "")
 					}
 					parse_meta_voice(meta_str, &staff)
 					append(&part.staves, staff)
@@ -591,7 +590,7 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 	}
 
 	if layout_tbl, has_layout := toml.get_table(root, "layout"); has_layout {
-		breaks_str := toml.get_string(layout_tbl, "breaks", "")
+		breaks_str := toml.get_or(layout_tbl, "breaks", "")
 		if len(breaks_str) > 0 {
 			tokens := strings.fields(breaks_str)
 			defer delete(tokens)

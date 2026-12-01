@@ -392,20 +392,16 @@ draw_note_cursor :: proc(
 	head_cp := theory.notehead_glyph(preview_kind)
 	head_w := layer.glyph_advance(atlas, head_cp, em_size)
 	head_x := target.cx - head_w * 0.5
-	ledger_w := head_w + space * 0.75
-	ledger_thick := layout.line_thick * 1.15
-	if target.staff_step <= -2 {
-		for st := -2; st >= target.staff_step; st -= 2 {
-			ly := target.top_center_y + f32(st) * half_space - ledger_thick * 0.5
-			layer.draw_rect(l, target.cx - ledger_w * 0.5, ly, ledger_w, ledger_thick, ghost_color)
-		}
-	}
-	else if target.staff_step >= 10 {
-		for st := 10; st <= target.staff_step; st += 2 {
-			ly := target.top_center_y + f32(st) * half_space - ledger_thick * 0.5
-			layer.draw_rect(l, target.cx - ledger_w * 0.5, ly, ledger_w, ledger_thick, ghost_color)
-		}
-	}
+	layer.draw_ledger_lines(
+		l,
+		target.cx,
+		target.top_center_y,
+		target.staff_step,
+		head_w,
+		space,
+		layout.line_thick,
+		ghost_color,
+	)
 	if target.draw_acc && !target.will_delete {
 		acc_cp := theory.accidental_glyph(target.pitch.alter)
 		acc_w := layer.glyph_advance(atlas, acc_cp, em_size)

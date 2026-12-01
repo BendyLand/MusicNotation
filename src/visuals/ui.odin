@@ -8,28 +8,30 @@ import win "window"
 import "wizard"
 
 toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
+	hit :: proc(mx, bx: f32) -> bool {
+		return mx >= bx && mx <= bx + BTN_SIZE
+	}
 	if my < BTN_Y || my > BTN_Y + BTN_SIZE {
 		return .None
 	}
-	if mx >= BTN_NEW_X && mx <= BTN_NEW_X + BTN_SIZE {
+	if hit(mx, BTN_NEW_X) {
 		return .New_Score
 	}
-	if mx >= BTN_PLAY_X && mx <= BTN_PLAY_X + BTN_SIZE {
+	if hit(mx, BTN_PLAY_X) {
 		return .Toggle_Playback
 	}
-	if mx >= BTN_SELECT_X && mx <= BTN_SELECT_X + BTN_SIZE {
+	if hit(mx, BTN_SELECT_X) {
 		tool.mode = .Select
 		return .Tool_Changed
 	}
-	for i in 0 ..< 6 {
-		bx := BTN_NOTES_X0 + f32(i) * BTN_STEP_X
-		if mx >= bx && mx <= bx + BTN_SIZE {
+	for kind in theory.Note_Kind {
+		if hit(mx, BTN_NOTES_X0 + f32(int(kind)) * BTN_STEP_X) {
 			tool.mode = .Note_Entry
-			tool.duration = theory.Note_Kind(i)
+			tool.duration = kind
 			return .Tool_Changed
 		}
 	}
-	if mx >= BTN_REST_X && mx <= BTN_REST_X + BTN_SIZE {
+	if hit(mx, BTN_REST_X) {
 		if tool.mode == .Select {
 			tool.mode = .Note_Entry
 			tool.is_rest = true
@@ -41,45 +43,42 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 	}
 	acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
 	for mode, i in acc_modes {
-		bx := BTN_ACC_X0 + f32(i) * BTN_STEP_X
-		if mx >= bx && mx <= bx + BTN_SIZE {
+		if hit(mx, BTN_ACC_X0 + f32(i) * BTN_STEP_X) {
 			score.toggle_accidental(tool, mode)
 			return .Tool_Changed
 		}
 	}
-	if mx >= BTN_ADD_BAR_X && mx <= BTN_ADD_BAR_X + BTN_SIZE {
+	if hit(mx, BTN_ADD_BAR_X) {
 		return .Add_Measure
 	}
-	if mx >= BTN_REM_BAR_X && mx <= BTN_REM_BAR_X + BTN_SIZE {
+	if hit(mx, BTN_REM_BAR_X) {
 		return .Remove_Measure
 	}
-	if mx >= BTN_PUSH_DOWN_X && mx <= BTN_PUSH_DOWN_X + BTN_SIZE {
+	if hit(mx, BTN_PUSH_DOWN_X) {
 		return .Push_Measure_Down
 	}
-	if mx >= BTN_PULL_UP_X && mx <= BTN_PULL_UP_X + BTN_SIZE {
+	if hit(mx, BTN_PULL_UP_X) {
 		return .Pull_Measure_Up
 	}
-	if mx >= BTN_LOCK_SYS_X && mx <= BTN_LOCK_SYS_X + BTN_SIZE {
+	if hit(mx, BTN_LOCK_SYS_X) {
 		return .Toggle_System_Lock
 	}
-	if mx >= BTN_EXPORT_X && mx <= BTN_EXPORT_X + BTN_SIZE {
+	if hit(mx, BTN_EXPORT_X) {
 		return .Export_Pdf
 	}
 	return .None
 }
 
 draw_marquee :: proc(l: ^layer.Layer, drag: Drag_State) {
-	x0 := f32(min(drag.press_pos.x, drag.cur_pos.x))
-	y0 := f32(min(drag.press_pos.y, drag.cur_pos.y))
-	x1 := f32(max(drag.press_pos.x, drag.cur_pos.x))
-	y1 := f32(max(drag.press_pos.y, drag.cur_pos.y))
-	w := x1 - x0
-	h := y1 - y0
-	if w <= 0.0 || h <= 0.0 {
+	p0 := [2]f32{f32(min(drag.press_pos.x, drag.cur_pos.x)), f32(min(drag.press_pos.y, drag.cur_pos.y))}
+	p1 := [2]f32{f32(max(drag.press_pos.x, drag.cur_pos.x)), f32(max(drag.press_pos.y, drag.cur_pos.y))}
+	sz := p1 - p0
+	if sz.x <= 0.0 || sz.y <= 0.0 {
 		return
 	}
-	layer.draw_rect(l, x0, y0, w, h, {0.22, 0.54, 0.96, 0.14})
-	layer.draw_rect_outline(l, x0, y0, w, h, 1.0, {0.28, 0.60, 1.0, 0.85})
+	r := layer.Rect{p0.x, p0.y, sz.x, sz.y}
+	layer.draw_rect(l, r, {0.22, 0.54, 0.96, 0.14})
+	layer.draw_rect_outline(l, r, 1.0, {0.28, 0.60, 1.0, 0.85})
 }
 
 draw_ui :: proc(

@@ -44,62 +44,42 @@ key_sig_name :: proc(fifths: i8, is_minor: bool) -> string {
 	return is_minor ? minor_names[idx] : major_names[idx]
 }
 
+@(rodata)
+CLEF_NAMES := [Clef]string {
+	.Treble = "treble",
+	.Bass   = "bass",
+	.Alto   = "alto",
+	.Tenor  = "tenor",
+}
+
+@(rodata)
+CLEF_TOP_LINE_DIATONIC := [Clef]int {
+	.Treble = 5 * 7 + int(Step.F),
+	.Bass   = 3 * 7 + int(Step.A),
+	.Alto   = 4 * 7 + int(Step.G),
+	.Tenor  = 4 * 7 + int(Step.E),
+}
+
 clef_to_string :: proc(c: Clef) -> string {
-	switch c {
-	case .Treble:
-		return "treble"
-	case .Bass:
-		return "bass"
-	case .Alto:
-		return "alto"
-	case .Tenor:
-		return "tenor"
-	}
-	return "treble"
+	return CLEF_NAMES[c]
 }
 
 string_to_clef :: proc(s: string) -> Clef {
-	switch s {
-	case "bass":
-		return .Bass
-	case "alto":
-		return .Alto
-	case "tenor":
-		return .Tenor
-	case:
-		return .Treble
+	for name, clef in CLEF_NAMES {
+		if s == name {
+			return clef
+		}
 	}
+	return .Treble
 }
 
 pitch_to_staff_step :: proc(p: Pitch, clef: Clef) -> int {
-	top_line_diatonic: int
-	switch clef {
-	case .Treble:
-		top_line_diatonic = 5 * 7 + int(Step.F)
-	case .Bass:
-		top_line_diatonic = 3 * 7 + int(Step.A)
-	case .Alto:
-		top_line_diatonic = 4 * 7 + int(Step.G)
-	case .Tenor:
-		top_line_diatonic = 4 * 7 + int(Step.E)
-	}
 	note_diatonic := int(p.octave) * 7 + int(p.step)
-	return top_line_diatonic - note_diatonic
+	return CLEF_TOP_LINE_DIATONIC[clef] - note_diatonic
 }
 
 staff_step_to_pitch :: proc(staff_step: int, clef: Clef, alter: i8) -> Pitch {
-	top_line_diatonic: int
-	switch clef {
-	case .Treble:
-		top_line_diatonic = 5 * 7 + int(Step.F)
-	case .Bass:
-		top_line_diatonic = 3 * 7 + int(Step.A)
-	case .Alto:
-		top_line_diatonic = 4 * 7 + int(Step.G)
-	case .Tenor:
-		top_line_diatonic = 4 * 7 + int(Step.E)
-	}
-	diatonic := clamp(top_line_diatonic - staff_step, 0, 10 * 7 + 6)
+	diatonic := clamp(CLEF_TOP_LINE_DIATONIC[clef] - staff_step, 0, 10 * 7 + 6)
 	return Pitch{step = Step(diatonic %% 7), octave = i8(diatonic / 7), alter = alter}
 }
 

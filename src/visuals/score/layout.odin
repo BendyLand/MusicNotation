@@ -281,10 +281,26 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 	return layout
 }
 
-hit_test_measure :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, world_pos: [2]f32) -> Selection {
-	layout := compute_score_layout(s, atlas)
-	hit_pad_y := layout.space * 3.0
+@(private = "file")
+Measure_Hit :: struct {
+	sys:         System_Layout,
+	part_idx:    int,
+	staff_idx:   int,
+	flat_staff:  int,
+	measure_idx: int,
+	staff_y:     f32,
+}
 
+@(private = "file")
+locate_measure_at_world :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	world_pos: [2]f32,
+	pad_y: f32,
+) -> (
+	hit: Measure_Hit,
+	ok: bool,
+) {
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
 		if world_pos.x < sys.music_x0 {
@@ -298,25 +314,41 @@ hit_test_measure :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, world_pos: [2]f32
 
 		staff_y := sys.y
 		flat_s := 0
-		for &part in s.parts {
-			for &staff in part.staves {
+		for &part, p_idx in s.parts {
+			for &staff, s_idx in part.staves {
 				if m_idx < len(staff.measures) &&
-				   world_pos.y >= staff_y - hit_pad_y &&
-				   world_pos.y <= staff_y + layout.staff_h + hit_pad_y {
-					return Selection {
-						active = true,
-						start_staff = flat_s,
-						end_staff = flat_s,
-						start_measure = m_idx,
-						end_measure = m_idx,
-					}
+				   world_pos.y >= staff_y - pad_y &&
+				   world_pos.y <= staff_y + layout.staff_h + pad_y {
+					return Measure_Hit {
+						sys         = sys,
+						part_idx    = p_idx,
+						staff_idx   = s_idx,
+						flat_staff  = flat_s,
+						measure_idx = m_idx,
+						staff_y     = staff_y,
+					}, true
 				}
 				staff_y += layout.staff_step_y
 				flat_s += 1
 			}
 		}
 	}
-	return {}
+	return {}, false
+}
+
+hit_test_measure :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, world_pos: [2]f32) -> Selection {
+	layout := compute_score_layout(s, atlas)
+	hit, ok := locate_measure_at_world(s, &layout, world_pos, layout.space * 3.0)
+	if !ok {
+		return {}
+	}
+	return Selection {
+		active        = true,
+		start_staff   = hit.flat_staff,
+		end_staff     = hit.flat_staff,
+		start_measure = hit.measure_idx,
+		end_measure   = hit.measure_idx,
+	}
 }
 
 select_measures_in_rect :: proc(
@@ -388,59 +420,19 @@ resolve_note_target :: proc(
 		return {}
 	}
 
-	band_pad := layout.space * 4.5
-	found_part := -1
-	found_staff := -1
-	found_m := -1
-	found_staff_y: f32 = 0.0
-	found_sys: System_Layout
-
-	for sys_idx in 0 ..< layout.system_count {
-		sys := layout.systems[sys_idx]
-		if world_pos.x < sys.music_x0 {
-			continue
-		}
-		local_m := int((world_pos.x - sys.music_x0) / sys.measure_w)
-		m_idx := sys.start_measure + local_m
-		if local_m < 0 || m_idx >= sys.end_measure {
-			continue
-		}
-
-		staff_y := sys.y
-		for &part, p_idx in s.parts {
-			for &staff, s_idx in part.staves {
-				if m_idx < len(staff.measures) &&
-				   world_pos.y >= staff_y - band_pad &&
-				   world_pos.y <= staff_y + layout.staff_h + band_pad {
-					found_part = p_idx
-					found_staff = s_idx
-					found_m = m_idx
-					found_staff_y = staff_y
-					found_sys = sys
-					break
-				}
-				staff_y += layout.staff_step_y
-			}
-			if found_part >= 0 {
-				break
-			}
-		}
-		if found_part >= 0 {
-			break
-		}
-	}
-	if found_part < 0 {
+	hit, hit_ok := locate_measure_at_world(s, &layout, world_pos, layout.space * 4.5)
+	if !hit_ok {
 		return {}
 	}
 
-	staff := &s.parts[found_part].staves[found_staff]
-	sm := &staff.measures[found_m]
-	top_center_y := found_staff_y + layout.line_thick * 0.5
+	staff := &s.parts[hit.part_idx].staves[hit.staff_idx]
+	sm := &staff.measures[hit.measure_idx]
+	top_center_y := hit.staff_y + layout.line_thick * 0.5
 	half_space := layout.space * 0.5
 	rel := (world_pos.y - top_center_y) / half_space
 	staff_step := clamp(int(rel >= 0.0 ? rel + 0.5 : rel - 0.5), -10, 18)
 
-	notes_x0, usable_w := measure_notes_bounds(staff, found_m, found_sys, layout.space, atlas)
+	notes_x0, usable_w := measure_notes_bounds(staff, hit.measure_idx, hit.sys, layout.space, atlas)
 	cap := theory.measure_capacity(sm.meta)
 
 	entries: []theory.Entry
@@ -469,9 +461,9 @@ resolve_note_target :: proc(
 	}
 
 	target := Note_Target {
-		part_idx     = found_part,
-		staff_idx    = found_staff,
-		measure_idx  = found_m,
+		part_idx     = hit.part_idx,
+		staff_idx    = hit.staff_idx,
+		measure_idx  = hit.measure_idx,
 		top_center_y = top_center_y,
 		staff_step   = staff_step,
 		clef         = staff.clef,
@@ -518,17 +510,13 @@ resolve_note_target :: proc(
 	oct := clamp(int(base_pitch.octave), 0, len(bar_acc.active) - 1)
 	active_alter := bar_acc.active[oct][base_pitch.step]
 
-	alter := active_alter
-	switch tool.accidental {
-	case .None:
-		alter = active_alter
-	case .Flat:
-		alter = -1
-	case .Natural:
-		alter = 0
-	case .Sharp:
-		alter = 1
+	acc_alters := [theory.Accidental_Override]i8 {
+		.None    = active_alter,
+		.Flat    = -1,
+		.Natural = 0,
+		.Sharp   = 1,
 	}
+	alter := acc_alters[tool.accidental]
 
 	target.pitch = theory.Pitch {
 		step   = base_pitch.step,

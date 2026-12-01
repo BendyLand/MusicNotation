@@ -28,15 +28,15 @@ compute_wizard_layout :: proc(win_w, win_h: f32) -> Wizard_Layout {
 	l.field_subtitle = {body_x, body_y + 80.0, left_w, 32.0}
 	l.field_composer = {body_x, body_y + 142.0, left_w, 32.0}
 	ss_w := (left_w - 12.0) / 3.0
-	for i in 0 ..< 3 {
-		l.btn_staff_size[i] = {body_x + f32(i) * (ss_w + 6.0), body_y + 214.0, ss_w, 28.0}
+	for &r, preset in l.btn_staff_size {
+		r = {body_x + f32(int(preset)) * (ss_w + 6.0), body_y + 214.0, ss_w, 28.0}
 	}
 
 	right_x := body_x + left_w + 20.0
 	right_w := body_w - left_w - 20.0
 	ps_w := (right_w - 12.0) / 3.0
-	for i in 0 ..< 3 {
-		l.btn_page_size[i] = {right_x + f32(i) * (ps_w + 6.0), body_y + 18.0, ps_w, 28.0}
+	for &r, preset in l.btn_page_size {
+		r = {right_x + f32(int(preset)) * (ps_w + 6.0), body_y + 18.0, ps_w, 28.0}
 	}
 	or_w := (right_w - 8.0) * 0.5
 	l.btn_orient[0] = {right_x, body_y + 80.0, or_w, 28.0}
@@ -45,8 +45,8 @@ compute_wizard_layout :: proc(win_w, win_h: f32) -> Wizard_Layout {
 
 	// Step 2: Instruments
 	col1_w: f32 = 200.0
-	for i in 0 ..< 5 {
-		l.btn_ensemble[i] = {body_x, body_y + 18.0 + f32(i) * 30.0, col1_w, 26.0}
+	for &r, preset in l.btn_ensemble {
+		r = {body_x, body_y + 18.0 + f32(int(preset)) * 30.0, col1_w, 26.0}
 	}
 	add_w := (col1_w - 6.0) * 0.5
 	l.btn_add_part[0] = {body_x, body_y + 198.0, add_w, 26.0}
@@ -161,8 +161,8 @@ draw_wizard_button :: proc(
 		border = {0.38, 0.62, 0.96, 1.0}
 		fg = {0.99, 0.99, 1.0, 1.0}
 	}
-	layer.draw_rect(l, r.x, r.y, r.w, r.h, bg)
-	layer.draw_rect_outline(l, r.x, r.y, r.w, r.h, 1.0, border)
+	layer.draw_rect(l, r, bg)
+	layer.draw_rect_outline(l, r, 1.0, border)
 	layer.draw_text_centered(l, text_atlas, label, r, 12.5, fg)
 }
 
@@ -179,8 +179,8 @@ draw_wizard_text_input :: proc(
 	layer.draw_text(l, text_atlas, label, r.x, r.y - 6.0, 12.0, {0.76, 0.79, 0.85, 1.0})
 	bg := focused ? [4]f32{0.10, 0.11, 0.14, 1.0} : [4]f32{0.12, 0.13, 0.16, 1.0}
 	border := focused ? [4]f32{0.28, 0.56, 0.95, 1.0} : [4]f32{0.28, 0.30, 0.35, 1.0}
-	layer.draw_rect(l, r.x, r.y, r.w, r.h, bg)
-	layer.draw_rect_outline(l, r.x, r.y, r.w, r.h, focused ? 1.5 : 1.0, border)
+	layer.draw_rect(l, r, bg)
+	layer.draw_rect_outline(l, r, focused ? 1.5 : 1.0, border)
 	val := layer.text_buf_str(tb)
 	pad_x: f32 = 8.0
 	em: f32 = 13.0
@@ -198,7 +198,7 @@ draw_wizard_text_input :: proc(
 			}
 		}
 	}
-	baseline_y := layer.text_baseline_in_rect(text_atlas, r.y, r.h, em)
+	baseline_y := layer.text_baseline_in_rect(text_atlas, r, em)
 	layer.draw_text_clipped(
 		l,
 		text_atlas,
@@ -229,11 +229,11 @@ draw_wizard :: proc(
 	c := wl.card
 	layer.draw_rect(l, 0, 0, win_w, win_h, {0.05, 0.06, 0.08, 0.72})
 	layer.draw_rect(l, c.x + 6.0, c.y + 8.0, c.w, c.h, {0.0, 0.0, 0.0, 0.45})
-	layer.draw_rect(l, c.x, c.y, c.w, c.h, {0.16, 0.17, 0.20, 1.0})
+	layer.draw_rect(l, c, {0.16, 0.17, 0.20, 1.0})
 	layer.draw_rect(l, c.x, c.y, c.w, 44.0, {0.12, 0.13, 0.16, 1.0})
 	layer.draw_rect(l, c.x, c.y + 44.0, c.w, 1.0, {0.26, 0.28, 0.33, 1.0})
 	layer.draw_rect(l, c.x, c.y + c.h - 52.0, c.w, 1.0, {0.26, 0.28, 0.33, 1.0})
-	layer.draw_rect_outline(l, c.x, c.y, c.w, c.h, 1.0, {0.32, 0.35, 0.42, 1.0})
+	layer.draw_rect_outline(l, c, 1.0, {0.32, 0.35, 0.42, 1.0})
 	step_titles := [Wizard_Step]string {
 		.Document     = "Document Setup Wizard  -  Step 1 of 3: Document & Page",
 		.Instruments  = "Document Setup Wizard  -  Step 2 of 3: Ensemble & Staves",
@@ -296,19 +296,24 @@ draw_wizard :: proc(
 			l,
 			text_atlas,
 			"Staff Size",
-			wl.btn_staff_size[0].x,
-			wl.btn_staff_size[0].y - 6.0,
+			wl.btn_staff_size[.Small].x,
+			wl.btn_staff_size[.Small].y - 6.0,
 			12.0,
 			label_col,
 		)
-		staff_labels := [3]string{"Small", "Medium", "Large"}
-		for i in 0 ..< 3 {
+		@(static, rodata)
+		staff_labels := [Staff_Size_Preset]string {
+			.Small  = "Small",
+			.Medium = "Medium",
+			.Large  = "Large",
+		}
+		for r, preset in wl.btn_staff_size {
 			draw_wizard_button(
 				l,
 				text_atlas,
-				staff_labels[i],
-				wl.btn_staff_size[i],
-				wiz.staff_size == Staff_Size_Preset(i),
+				staff_labels[preset],
+				r,
+				wiz.staff_size == preset,
 				false,
 			)
 		}
@@ -316,19 +321,24 @@ draw_wizard :: proc(
 			l,
 			text_atlas,
 			"Page Size",
-			wl.btn_page_size[0].x,
-			wl.btn_page_size[0].y - 6.0,
+			wl.btn_page_size[.Letter].x,
+			wl.btn_page_size[.Letter].y - 6.0,
 			12.0,
 			label_col,
 		)
-		page_labels := [3]string{"Letter", "A4", "Tabloid"}
-		for i in 0 ..< 3 {
+		@(static, rodata)
+		page_labels := [Page_Size_Preset]string {
+			.Letter  = "Letter",
+			.A4      = "A4",
+			.Tabloid = "Tabloid",
+		}
+		for r, preset in wl.btn_page_size {
 			draw_wizard_button(
 				l,
 				text_atlas,
-				page_labels[i],
-				wl.btn_page_size[i],
-				wiz.page_size == Page_Size_Preset(i),
+				page_labels[preset],
+				r,
+				wiz.page_size == preset,
 				false,
 			)
 		}
@@ -344,8 +354,8 @@ draw_wizard :: proc(
 		draw_wizard_button(l, text_atlas, "Portrait", wl.btn_orient[0], !wiz.landscape, false)
 		draw_wizard_button(l, text_atlas, "Landscape", wl.btn_orient[1], wiz.landscape, false)
 		pr := wl.page_preview
-		layer.draw_rect(l, pr.x, pr.y, pr.w, pr.h, {0.12, 0.13, 0.16, 1.0})
-		layer.draw_rect_outline(l, pr.x, pr.y, pr.w, pr.h, 1.0, {0.26, 0.28, 0.33, 1.0})
+		layer.draw_rect(l, pr, {0.12, 0.13, 0.16, 1.0})
+		layer.draw_rect_outline(l, pr, 1.0, {0.26, 0.28, 0.33, 1.0})
 		sheet_w: f32 = wiz.landscape ? 132.0 : 96.0
 		sheet_h: f32 = wiz.landscape ? 96.0 : 128.0
 		sx := pr.x + (pr.w - sheet_w) * 0.5
@@ -364,20 +374,21 @@ draw_wizard :: proc(
 			l,
 			text_atlas,
 			"Ensemble Presets",
-			wl.btn_ensemble[0].x,
-			wl.btn_ensemble[0].y - 6.0,
+			wl.btn_ensemble[.Solo].x,
+			wl.btn_ensemble[.Solo].y - 6.0,
 			12.0,
 			label_col,
 		)
-		ens_labels := [5]string {
-			"Solo Staff",
-			"Piano (Grand Staff)",
-			"Choir (SATB)",
-			"String Quartet",
-			"Brass Quintet",
+		@(static, rodata)
+		ens_labels := [Ensemble_Preset]string {
+			.Solo           = "Solo Staff",
+			.Grand_Staff    = "Piano (Grand Staff)",
+			.Choir_SATB     = "Choir (SATB)",
+			.String_Quartet = "String Quartet",
+			.Brass_Quintet  = "Brass Quintet",
 		}
-		for i in 0 ..< 5 {
-			draw_wizard_button(l, text_atlas, ens_labels[i], wl.btn_ensemble[i], false, false)
+		for r, preset in wl.btn_ensemble {
+			draw_wizard_button(l, text_atlas, ens_labels[preset], r, false, false)
 		}
 		layer.draw_text(
 			l,
@@ -403,23 +414,8 @@ draw_wizard :: proc(
 			12.0,
 			label_col,
 		)
-		layer.draw_rect(
-			l,
-			wl.part_list.x,
-			wl.part_list.y,
-			wl.part_list.w,
-			wl.part_list.h,
-			{0.12, 0.13, 0.16, 1.0},
-		)
-		layer.draw_rect_outline(
-			l,
-			wl.part_list.x,
-			wl.part_list.y,
-			wl.part_list.w,
-			wl.part_list.h,
-			1.0,
-			{0.26, 0.28, 0.33, 1.0},
-		)
+		layer.draw_rect(l, wl.part_list, {0.12, 0.13, 0.16, 1.0})
+		layer.draw_rect_outline(l, wl.part_list, 1.0, {0.26, 0.28, 0.33, 1.0})
 		for vis_i in 0 ..< WIZ_VISIBLE_PART_ROWS {
 			p_idx := wiz.part_scroll + vis_i
 			if p_idx >= len(wiz.parts) {
@@ -428,7 +424,7 @@ draw_wizard :: proc(
 			rr := wl.part_rows[vis_i]
 			is_sel := p_idx == wiz.selected_part
 			if is_sel {
-				layer.draw_rect(l, rr.x, rr.y, rr.w, rr.h, {0.22, 0.46, 0.82, 1.0})
+				layer.draw_rect(l, rr, {0.22, 0.46, 0.82, 1.0})
 			}
 			wp := &wiz.parts[p_idx]
 			row_buf: [96]u8
@@ -440,7 +436,7 @@ draw_wizard :: proc(
 				layer.text_buf_str(&wp.name),
 				tag,
 			)
-			rby := layer.text_baseline_in_rect(text_atlas, rr.y, rr.h, 12.0)
+			rby := layer.text_baseline_in_rect(text_atlas, rr, 12.0)
 			layer.draw_text_clipped(
 				l,
 				text_atlas,
@@ -491,9 +487,9 @@ draw_wizard :: proc(
 			12.0,
 			label_col,
 		)
-		ts_presets := [6]theory.Rational{{4, 4}, {3, 4}, {2, 4}, {6, 8}, {2, 2}, {12, 8}}
+		@(static, rodata)
 		ts_labels := [6]string{"4/4", "3/4", "2/4", "6/8", "2/2", "12/8"}
-		for ts, i in ts_presets {
+		for ts, i in WIZ_TS_PRESETS {
 			draw_wizard_button(
 				l,
 				text_atlas,
@@ -503,12 +499,7 @@ draw_wizard :: proc(
 				false,
 			)
 		}
-		num_by := layer.text_baseline_in_rect(
-			text_atlas,
-			wl.btn_ts_num_dec.y,
-			wl.btn_ts_num_dec.h,
-			12.0,
-		)
+		num_by := layer.text_baseline_in_rect(text_atlas, wl.btn_ts_num_dec, 12.0)
 		layer.draw_text(l, text_atlas, "Beats:", wl.btn_ts_preset[0].x, num_by, 12.0, label_col)
 		draw_wizard_button(l, text_atlas, "-", wl.btn_ts_num_dec, false, false)
 		num_buf: [16]u8
@@ -521,12 +512,7 @@ draw_wizard :: proc(
 			{0.96, 0.97, 0.99, 1.0},
 		)
 		draw_wizard_button(l, text_atlas, "+", wl.btn_ts_num_inc, false, false)
-		den_by := layer.text_baseline_in_rect(
-			text_atlas,
-			wl.btn_ts_den_dec.y,
-			wl.btn_ts_den_dec.h,
-			12.0,
-		)
+		den_by := layer.text_baseline_in_rect(text_atlas, wl.btn_ts_den_dec, 12.0)
 		layer.draw_text(l, text_atlas, "Unit:", wl.btn_ts_preset[0].x, den_by, 12.0, label_col)
 		draw_wizard_button(l, text_atlas, "-", wl.btn_ts_den_dec, false, false)
 		den_buf: [16]u8
@@ -540,8 +526,8 @@ draw_wizard :: proc(
 		)
 		draw_wizard_button(l, text_atlas, "+", wl.btn_ts_den_inc, false, false)
 		tp := wl.ts_preview
-		layer.draw_rect(l, tp.x, tp.y, tp.w, tp.h, {0.97, 0.96, 0.93, 1.0})
-		layer.draw_rect_outline(l, tp.x, tp.y, tp.w, tp.h, 1.0, {0.30, 0.32, 0.36, 1.0})
+		layer.draw_rect(l, tp, {0.97, 0.96, 0.93, 1.0})
+		layer.draw_rect_outline(l, tp, 1.0, {0.30, 0.32, 0.36, 1.0})
 		p_space: f32 = 8.5
 		p_top_y := tp.y + (tp.h - 4.0 * p_space) * 0.5
 		for si in 0 ..< 5 {
@@ -577,23 +563,8 @@ draw_wizard :: proc(
 		for i in 0 ..< 4 {
 			draw_wizard_button(l, text_atlas, bar_labels[i], wl.btn_bars[i], false, false)
 		}
-		layer.draw_rect(
-			l,
-			wl.bars_box.x,
-			wl.bars_box.y,
-			wl.bars_box.w,
-			wl.bars_box.h,
-			{0.12, 0.13, 0.16, 1.0},
-		)
-		layer.draw_rect_outline(
-			l,
-			wl.bars_box.x,
-			wl.bars_box.y,
-			wl.bars_box.w,
-			wl.bars_box.h,
-			1.0,
-			{0.28, 0.30, 0.35, 1.0},
-		)
+		layer.draw_rect(l, wl.bars_box, {0.12, 0.13, 0.16, 1.0})
+		layer.draw_rect_outline(l, wl.bars_box, 1.0, {0.28, 0.30, 0.35, 1.0})
 		mc_buf: [16]u8
 		layer.draw_text_centered(
 			l,
@@ -619,23 +590,8 @@ draw_wizard :: proc(
 		draw_wizard_button(l, text_atlas, "Major", wl.btn_key_mode[0], !wiz.is_minor, false)
 		draw_wizard_button(l, text_atlas, "Minor", wl.btn_key_mode[1], wiz.is_minor, false)
 		draw_wizard_button(l, text_atlas, "Flat (-)", wl.btn_key_flat, false, false)
-		layer.draw_rect(
-			l,
-			wl.key_name_box.x,
-			wl.key_name_box.y,
-			wl.key_name_box.w,
-			wl.key_name_box.h,
-			{0.12, 0.13, 0.16, 1.0},
-		)
-		layer.draw_rect_outline(
-			l,
-			wl.key_name_box.x,
-			wl.key_name_box.y,
-			wl.key_name_box.w,
-			wl.key_name_box.h,
-			1.0,
-			{0.28, 0.30, 0.35, 1.0},
-		)
+		layer.draw_rect(l, wl.key_name_box, {0.12, 0.13, 0.16, 1.0})
+		layer.draw_rect_outline(l, wl.key_name_box, 1.0, {0.28, 0.30, 0.35, 1.0})
 		layer.draw_text_centered(
 			l,
 			text_atlas,
@@ -646,8 +602,8 @@ draw_wizard :: proc(
 		)
 		draw_wizard_button(l, text_atlas, "Sharp (+)", wl.btn_key_sharp, false, false)
 		kp := wl.ks_preview
-		layer.draw_rect(l, kp.x, kp.y, kp.w, kp.h, {0.97, 0.96, 0.93, 1.0})
-		layer.draw_rect_outline(l, kp.x, kp.y, kp.w, kp.h, 1.0, {0.30, 0.32, 0.36, 1.0})
+		layer.draw_rect(l, kp, {0.97, 0.96, 0.93, 1.0})
+		layer.draw_rect_outline(l, kp, 1.0, {0.30, 0.32, 0.36, 1.0})
 		preview_clef := theory.Clef.Treble
 		if len(wiz.parts) > 0 && !wiz.parts[0].is_grand {
 			preview_clef = wiz.parts[0].clef
@@ -694,23 +650,8 @@ draw_wizard :: proc(
 			12.0,
 			label_col,
 		)
-		layer.draw_rect(
-			l,
-			wl.file_list.x,
-			wl.file_list.y,
-			wl.file_list.w,
-			wl.file_list.h,
-			{0.12, 0.13, 0.16, 1.0},
-		)
-		layer.draw_rect_outline(
-			l,
-			wl.file_list.x,
-			wl.file_list.y,
-			wl.file_list.w,
-			wl.file_list.h,
-			1.0,
-			{0.26, 0.28, 0.33, 1.0},
-		)
+		layer.draw_rect(l, wl.file_list, {0.12, 0.13, 0.16, 1.0})
+		layer.draw_rect_outline(l, wl.file_list, 1.0, {0.26, 0.28, 0.33, 1.0})
 		if len(wiz.open_files) == 0 {
 			layer.draw_text_centered(
 				l,
@@ -730,9 +671,9 @@ draw_wizard :: proc(
 				rr := wl.file_rows[vis_i]
 				is_sel := f_idx == wiz.selected_file
 				if is_sel {
-					layer.draw_rect(l, rr.x, rr.y, rr.w, rr.h, {0.22, 0.46, 0.82, 1.0})
+					layer.draw_rect(l, rr, {0.22, 0.46, 0.82, 1.0})
 				}
-				rby := layer.text_baseline_in_rect(text_atlas, rr.y, rr.h, 12.5)
+				rby := layer.text_baseline_in_rect(text_atlas, rr, 12.5)
 				layer.draw_text_clipped(
 					l,
 					text_atlas,

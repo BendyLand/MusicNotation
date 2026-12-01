@@ -9,6 +9,9 @@ WIZ_MAX_PARTS         :: 16
 WIZ_VISIBLE_PART_ROWS :: 5
 WIZ_VISIBLE_FILE_ROWS :: 9
 
+@(rodata)
+WIZ_TS_PRESETS := [6]theory.Rational{{4, 4}, {3, 4}, {2, 4}, {6, 8}, {2, 2}, {12, 8}}
+
 Wizard_Field :: enum {
 	None,
 	Title,
@@ -95,12 +98,12 @@ Wizard_Layout :: struct {
 	field_title:     layer.Rect,
 	field_subtitle:  layer.Rect,
 	field_composer:  layer.Rect,
-	btn_staff_size:  [3]layer.Rect,
-	btn_page_size:   [3]layer.Rect,
+	btn_staff_size:  [Staff_Size_Preset]layer.Rect,
+	btn_page_size:   [Page_Size_Preset]layer.Rect,
 	btn_orient:      [2]layer.Rect,
 	page_preview:    layer.Rect,
 	// Step 2: Instruments
-	btn_ensemble:    [5]layer.Rect,
+	btn_ensemble:    [Ensemble_Preset]layer.Rect,
 	btn_add_part:    [5]layer.Rect,
 	part_list:       layer.Rect,
 	part_rows:       [WIZ_VISIBLE_PART_ROWS]layer.Rect,

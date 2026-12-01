@@ -56,6 +56,22 @@ get_f32 :: proc(t: ^Table, key: string, default_val: f32) -> f32 {
 	return default_val
 }
 
+get_bool :: proc(t: ^Table, key: string, default_val: bool) -> bool {
+	val, ok := t.entries[key]
+	if !ok {
+		return default_val
+	}
+	b, is_bool := val.(bool)
+	return is_bool ? b : default_val
+}
+
+get_or :: proc {
+	get_string,
+	get_int,
+	get_f32,
+	get_bool,
+}
+
 get_table :: proc(t: ^Table, key: string) -> (^Table, bool) {
 	val, ok := t.entries[key]
 	if !ok {

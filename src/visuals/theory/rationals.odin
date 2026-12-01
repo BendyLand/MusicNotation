@@ -1,17 +1,20 @@
 package theory
 
+import "base:intrinsics"
 import "core:strconv"
 import "core:strings"
 
-gcd_i32 :: proc(a, b: i32) -> i32 {
-	x, y := a, b
-	for y != 0 {
-		x, y = y, x % y
-	}
-	return x == 0 ? 1 : x
+@(rodata)
+NOTE_KIND_RATIONALS := [Note_Kind]Rational {
+	.Whole         = {1, 1},
+	.Half          = {1, 2},
+	.Quarter       = {1, 4},
+	.Eighth        = {1, 8},
+	.Sixteenth     = {1, 16},
+	.Thirty_Second = {1, 32},
 }
 
-gcd_i64 :: proc(a, b: i64) -> i64 {
+gcd :: proc(a, b: $T) -> T where intrinsics.type_is_integer(T) {
 	x, y := a, b
 	for y != 0 {
 		x, y = y, x % y
@@ -63,21 +66,7 @@ rational_to_f32 :: proc(r: Rational) -> f32 {
 }
 
 note_kind_to_rational :: proc(kind: Note_Kind) -> Rational {
-	switch kind {
-	case .Whole:
-		return {1, 1}
-	case .Half:
-		return {1, 2}
-	case .Quarter:
-		return {1, 4}
-	case .Eighth:
-		return {1, 8}
-	case .Sixteenth:
-		return {1, 16}
-	case .Thirty_Second:
-		return {1, 32}
-	}
-	return {1, 4}
+	return NOTE_KIND_RATIONALS[kind]
 }
 
 measure_capacity :: proc(meta: Measure_Meta) -> Rational {
@@ -97,7 +86,7 @@ rational_reduce :: proc(r: Rational) -> Rational {
 		num = -num
 		den = -den
 	}
-	g := gcd_i32(abs(num), den)
+	g := gcd(abs(num), den)
 	return {num / g, den / g}
 }
 
@@ -109,7 +98,7 @@ rational_add :: proc(a, b: Rational) -> Rational {
 	if den == 0 || num == 0 {
 		return {0, 1}
 	}
-	g := gcd_i64(abs(num), abs(den))
+	g := gcd(abs(num), abs(den))
 	return {i32(num / g), i32(den / g)}
 }
 
@@ -117,7 +106,7 @@ classify_duration :: proc(r: Rational) -> (kind: Note_Kind, dots: int) {
 	if r.num <= 0 || r.den <= 0 {
 		return .Quarter, 0
 	}
-	g := gcd_i32(r.num, r.den)
+	g := gcd(r.num, r.den)
 	num := r.num / g
 	den := r.den / g
 
@@ -162,8 +151,7 @@ rational_sub :: proc(a, b: Rational) -> Rational {
 }
 
 largest_standard_dur_le :: proc(rem: Rational) -> (Rational, bool) {
-	candidates := [6]Rational{{1, 1}, {1, 2}, {1, 4}, {1, 8}, {1, 16}, {1, 32}}
-	for c in candidates {
+	for c in NOTE_KIND_RATIONALS {
 		if rational_cmp(c, rem) <= 0 {
 			return c, true
 		}
