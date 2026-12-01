@@ -549,6 +549,9 @@ save :: proc(s: ^Score, path: string) -> bool {
 		strings.write_string(&b, "name = ")
 		toml.write_toml_string(&b, part.name)
 		strings.write_byte(&b, '\n')
+		if part.sound != .Auto {
+			fmt.sbprintfln(&b, "sound = \"%s\"", theory.sound_to_string(part.sound))
+		}
 		if part.transpose != {} || theory.default_transposition_for_name(part.name) != {} {
 			fmt.sbprintfln(&b, "transpose_diatonic = %d", part.transpose.diatonic)
 			fmt.sbprintfln(&b, "transpose_chromatic = %d", part.transpose.chromatic)
@@ -620,6 +623,7 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 				continue
 			}
 			part_name := strings.clone(toml.get_or(p_tbl, "name", ""))
+			part_sound := theory.string_to_sound(toml.get_or(p_tbl, "sound", ""))
 			part_tr := theory.default_transposition_for_name(part_name)
 			if toml.has_key(p_tbl, "transpose_diatonic") ||
 			   toml.has_key(p_tbl, "transpose_chromatic") {
@@ -630,6 +634,7 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 			}
 			part := Part {
 				name      = part_name,
+				sound     = part_sound,
 				transpose = part_tr,
 			}
 			if staves_arr, has_staves := toml.get_array(p_tbl, "staves"); has_staves {

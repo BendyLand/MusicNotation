@@ -1,142 +1,34 @@
 package audio
 
 import "core:fmt"
-import "core:math"
 import "core:slice"
+import "dsp"
 import sdl "vendor:sdl2"
-
-@(private = "file")
-soft_clip :: proc "contextless" (x: f32) -> f32 {
-	c := clamp(x, -1.5, 1.5)
-	return c - (4.0 / 27.0) * c * c * c
-}
-
-@(private = "file")
-any_voice_active :: proc "contextless" (m: ^Mixer) -> bool {
-	for &v in m.voices {
-		if v.stage != .Idle {
-			return true
-		}
-	}
-	return false
-}
-
-@(private = "file")
-spawn_voice :: proc "contextless" (
-	m: ^Mixer,
-	freq_hz: f32,
-	dur_frames: u64,
-	gain: f32,
-	sample_rate: f32,
-) {
-	if freq_hz <= 0.0 || dur_frames == 0 || gain <= 0.0 || sample_rate <= 0.0 {
-		return
-	}
-
-	target_idx := -1
-	lowest_release_env := f32(2.0)
-	lowest_any_env := f32(2.0)
-	fallback_idx := 0
-
-	for &v, i in m.voices {
-		if v.stage == .Idle {
-			target_idx = i
-			break
-		}
-		if v.stage == .Release && v.env < lowest_release_env {
-			lowest_release_env = v.env
-			target_idx = i
-		}
-		if v.env < lowest_any_env {
-			lowest_any_env = v.env
-			fallback_idx = i
-		}
-	}
-
-	if target_idx < 0 {
-		target_idx = fallback_idx
-	}
-
-	v := &m.voices[target_idx]
-	if v.stage == .Idle {
-		v.phase = 0.0
-		v.env = 0.0
-	}
-	v.stage = .Attack
-	v.phase_inc = freq_hz / sample_rate
-	v.gain = gain
-	v.frames_rem = dur_frames
-}
-
-@(private = "file")
-step_voice :: proc "contextless" (v: ^Voice) -> f32 {
-	switch v.stage {
-	case .Idle:
-		return 0.0
-	case .Attack:
-		v.env += ATTACK_STEP
-		if v.env >= 1.0 {
-			v.env = 1.0
-			v.stage = .Sustain
-		}
-	case .Sustain:
-		if v.frames_rem == 0 {
-			v.stage = .Release
-		}
-		else {
-			v.frames_rem -= 1
-		}
-	case .Release:
-		v.env -= RELEASE_STEP
-		if v.env <= 0.0 {
-			v.env = 0.0
-			v.stage = .Idle
-			return 0.0
-		}
-	}
-
-	sample := math.sin_f32(v.phase * math.TAU) * v.env * v.gain
-	v.phase += v.phase_inc
-	if v.phase >= 1.0 {
-		v.phase -= 1.0
-	}
-	return sample
-}
+import "timbre"
 
 @(private = "file")
 audio_callback :: proc "c" (userdata: rawptr, stream: [^]u8, byte_len: i32) {
 	out := ([^]f32)(stream)
-	frame_count := int(byte_len) / size_of(f32)
+	frame_count := int(byte_len) / (CHANNELS * size_of(f32))
 	m := (^Mixer)(userdata)
 
 	if m == nil {
-		for i in 0 ..< frame_count {
+		sample_count := frame_count * CHANNELS
+		for i in 0 ..< sample_count {
 			out[i] = 0.0
 		}
 		return
 	}
 
 	for i in 0 ..< frame_count {
-		if m.playing {
-			for m.event_idx < len(m.events) && m.events[m.event_idx].start_frame <= m.frame_cursor {
-				ev := m.events[m.event_idx]
-				spawn_voice(m, ev.freq_hz, ev.dur_frames, ev.gain, f32(SAMPLE_RATE))
-				m.event_idx += 1
-			}
-			m.frame_cursor += 1
-			if m.event_idx >= len(m.events) && !any_voice_active(m) {
-				m.playing = false
-			}
-		}
-
-		sum: f32 = 0.0
-		for &v in m.voices {
-			if v.stage != .Idle {
-				sum += step_voice(&v)
-			}
-		}
-		out[i] = soft_clip(sum)
+		l, r := mixer_step_frame(m)
+		out[i * 2] = l
+		out[i * 2 + 1] = r
 	}
+}
+
+instrument_for_part_name :: proc "contextless" (name: string) -> Instrument {
+	return timbre.instrument_for_part_name(name)
 }
 
 create :: proc() -> (e: Engine, ok: bool) {
@@ -146,11 +38,13 @@ create :: proc() -> (e: Engine, ok: bool) {
 	}
 
 	mixer := new(Mixer)
+	mixer.sample_rate = f32(SAMPLE_RATE)
+	mixer.rng_state = dsp.RNG_SEED_DEFAULT
 
 	desired := sdl.AudioSpec {
 		freq     = SAMPLE_RATE,
 		format   = sdl.AUDIO_F32,
-		channels = 1,
+		channels = CHANNELS,
 		samples  = BUFFER_FRAMES,
 		callback = audio_callback,
 		userdata = mixer,
@@ -165,11 +59,14 @@ create :: proc() -> (e: Engine, ok: bool) {
 		return {}, false
 	}
 
+	actual_sr := obtained.freq > 0 ? obtained.freq : SAMPLE_RATE
+	mixer.sample_rate = f32(actual_sr)
+	dsp.reverb_init(&mixer.reverb, mixer.sample_rate)
 	sdl.PauseAudioDevice(dev, false)
 
 	return Engine {
 		dev         = dev,
-		sample_rate = obtained.freq > 0 ? obtained.freq : SAMPLE_RATE,
+		sample_rate = actual_sr,
 		mixer       = mixer,
 	}, true
 }
@@ -185,18 +82,6 @@ destroy :: proc(e: ^Engine) {
 		e.mixer = nil
 	}
 	sdl.QuitSubSystem({.AUDIO})
-}
-
-trigger_note :: proc(e: ^Engine, freq_hz: f32, dur_sec: f32, gain: f32 = DEFAULT_GAIN) {
-	if e.dev == 0 || e.mixer == nil || freq_hz <= 0.0 || dur_sec <= 0.0 {
-		return
-	}
-	sr := f32(e.sample_rate)
-	dur_frames := max(u64(1), u64(dur_sec * sr))
-
-	sdl.LockAudioDevice(e.dev)
-	spawn_voice(e.mixer, freq_hz, dur_frames, gain, sr)
-	sdl.UnlockAudioDevice(e.dev)
 }
 
 play_events :: proc(e: ^Engine, events: []Note_Event, start_frame: u64 = 0) {
@@ -217,11 +102,7 @@ play_events :: proc(e: ^Engine, events: []Note_Event, start_frame: u64 = 0) {
 	old_events: []Note_Event
 	sdl.LockAudioDevice(e.dev)
 	old_events = e.mixer.events
-	for &v in e.mixer.voices {
-		if v.stage == .Attack || v.stage == .Sustain {
-			v.stage = .Release
-		}
-	}
+	mixer_release_all(e.mixer, false)
 	e.mixer.events = owned
 	e.mixer.event_idx = start_idx
 	e.mixer.frame_cursor = start_frame
@@ -238,15 +119,7 @@ stop :: proc(e: ^Engine, hard: bool = false) {
 
 	sdl.LockAudioDevice(e.dev)
 	e.mixer.playing = false
-	for &v in e.mixer.voices {
-		if hard {
-			v.stage = .Idle
-			v.env = 0.0
-		}
-		else if v.stage == .Attack || v.stage == .Sustain {
-			v.stage = .Release
-		}
-	}
+	mixer_release_all(e.mixer, hard)
 	sdl.UnlockAudioDevice(e.dev)
 }
 
@@ -270,5 +143,21 @@ current_frame :: proc(e: ^Engine) -> u64 {
 	return frame
 }
 
+trigger_note :: proc(
+	e: ^Engine,
+	freq_hz: f32,
+	dur_sec: f32,
+	gain: f32 = DEFAULT_GAIN,
+	instrument: Instrument = .Sine,
+	pan: f32 = 0.0,
+) {
+	if e.dev == 0 || e.mixer == nil || freq_hz <= 0.0 || dur_sec <= 0.0 {
+		return
+	}
+	sr := f32(e.sample_rate)
+	dur_frames := max(u64(1), u64(dur_sec * sr))
 
-
+	sdl.LockAudioDevice(e.dev)
+	mixer_spawn_voice(e.mixer, freq_hz, dur_frames, gain, instrument, pan)
+	sdl.UnlockAudioDevice(e.dev)
+}

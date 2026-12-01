@@ -82,6 +82,76 @@ transposition_tag :: proc(tr: Transposition) -> string {
 	return tr == {} ? "" : "transposed"
 }
 
+@(rodata)
+SOUND_LABELS := [Sound_Kind]string {
+	.Auto     = "Auto (By Name)",
+	.Sine     = "Sine Wave",
+	.Piano    = "Piano",
+	.Guitar   = "Guitar / Harp",
+	.Mallet   = "Mallet (Marimba)",
+	.Brass    = "Brass",
+	.Flute    = "Flute / Piccolo",
+	.Clarinet = "Clarinet / Sax",
+	.Oboe     = "Oboe / Bassoon",
+	.Strings  = "Strings",
+	.Choir    = "Choir / Voice",
+}
+
+@(rodata)
+SOUND_TAGS := [Sound_Kind]string {
+	.Auto     = "Auto",
+	.Sine     = "Sine",
+	.Piano    = "Piano",
+	.Guitar   = "Guitar",
+	.Mallet   = "Mallet",
+	.Brass    = "Brass",
+	.Flute    = "Flute",
+	.Clarinet = "Clarinet",
+	.Oboe     = "Oboe",
+	.Strings  = "Strings",
+	.Choir    = "Choir",
+}
+
+@(rodata)
+SOUND_TOML_KEYS := [Sound_Kind]string {
+	.Auto     = "",
+	.Sine     = "sine",
+	.Piano    = "piano",
+	.Guitar   = "guitar",
+	.Mallet   = "mallet",
+	.Brass    = "brass",
+	.Flute    = "flute",
+	.Clarinet = "clarinet",
+	.Oboe     = "oboe",
+	.Strings  = "strings",
+	.Choir    = "choir",
+}
+
+sound_label :: proc(s: Sound_Kind) -> string {
+	return SOUND_LABELS[s]
+}
+
+sound_tag :: proc(s: Sound_Kind) -> string {
+	return SOUND_TAGS[s]
+}
+
+sound_to_string :: proc(s: Sound_Kind) -> string {
+	return SOUND_TOML_KEYS[s]
+}
+
+string_to_sound :: proc(text: string) -> Sound_Kind {
+	trimmed := strings.trim_space(text)
+	if len(trimmed) == 0 {
+		return .Auto
+	}
+	for key, kind in SOUND_TOML_KEYS {
+		if kind != .Auto && strings.equal_fold(trimmed, key) {
+			return kind
+		}
+	}
+	return .Auto
+}
+
 @(private = "file")
 contains_ci :: proc(s, sub: string) -> bool {
 	if len(sub) == 0 {

@@ -7,10 +7,79 @@ WIZ_CARD_W            :: f32(640.0)
 WIZ_CARD_H            :: f32(480.0)
 WIZ_MAX_PARTS         :: 16
 WIZ_VISIBLE_PART_ROWS :: 5
+WIZ_VISIBLE_INST_ROWS :: 8
 WIZ_VISIBLE_FILE_ROWS :: 9
 
 @(rodata)
 WIZ_TS_PRESETS := [6]theory.Rational{{4, 4}, {3, 4}, {2, 4}, {6, 8}, {2, 2}, {12, 8}}
+
+Instrument_Preset :: enum {
+	Flute,
+	Piccolo,
+	Oboe,
+	English_Horn,
+	Clarinet_Bb,
+	Bass_Clarinet,
+	Bassoon,
+	Alto_Sax,
+	Tenor_Sax,
+	Trumpet_Bb,
+	Horn_F,
+	Trombone,
+	Tuba,
+	Violin,
+	Viola,
+	Violoncello,
+	Double_Bass,
+	Piano,
+	Acoustic_Guitar,
+	Marimba,
+	Soprano,
+	Alto,
+	Tenor,
+	Bass,
+}
+
+Instrument_Preset_Spec :: struct {
+	name:      string,
+	clef:      theory.Clef,
+	is_grand:  bool,
+	transpose: theory.Transposition_Preset,
+	sound:     theory.Sound_Kind,
+}
+
+@(rodata)
+WIZ_INSTRUMENT_PRESETS := [Instrument_Preset]Instrument_Preset_Spec {
+	// Woodwinds
+	.Flute           = {"Flute", .Treble, false, .Concert, .Flute},
+	.Piccolo         = {"Piccolo", .Treble, false, .Octave_Up, .Flute},
+	.Oboe            = {"Oboe", .Treble, false, .Concert, .Oboe},
+	.English_Horn    = {"English Horn", .Treble, false, .F_Horn, .Oboe},
+	.Clarinet_Bb     = {"Clarinet in Bb", .Treble, false, .Bb_Treble, .Clarinet},
+	.Bass_Clarinet   = {"Bass Clarinet", .Treble, false, .Bb_Tenor, .Clarinet},
+	.Bassoon         = {"Bassoon", .Tenor, false, .Concert, .Oboe},
+	.Alto_Sax        = {"Alto Saxophone", .Treble, false, .Eb_Alto, .Clarinet},
+	.Tenor_Sax       = {"Tenor Saxophone", .Treble, false, .Bb_Tenor, .Clarinet},
+	// Brass
+	.Trumpet_Bb      = {"Trumpet in Bb", .Treble, false, .Bb_Treble, .Brass},
+	.Horn_F          = {"Horn in F", .Treble, false, .F_Horn, .Brass},
+	.Trombone        = {"Trombone", .Bass, false, .Concert, .Brass},
+	.Tuba            = {"Tuba", .Bass, false, .Concert, .Brass},
+	// Strings
+	.Violin          = {"Violin", .Treble, false, .Concert, .Strings},
+	.Viola           = {"Viola", .Alto, false, .Concert, .Strings},
+	.Violoncello     = {"Violoncello", .Bass, false, .Concert, .Strings},
+	.Double_Bass     = {"Double Bass", .Bass, false, .Octave_Down, .Strings},
+	// Keyboards, Plucked & Mallets
+	.Piano           = {"Piano", .Treble, true, .Concert, .Piano},
+	.Acoustic_Guitar = {"Acoustic Guitar", .Treble, false, .Octave_Down, .Guitar},
+	.Marimba         = {"Marimba", .Treble, false, .Concert, .Mallet},
+	// Choir Voices
+	.Soprano         = {"Soprano", .Treble, false, .Concert, .Choir},
+	.Alto            = {"Alto", .Treble, false, .Concert, .Choir},
+	.Tenor           = {"Tenor", .Treble_8vb, false, .Concert, .Choir},
+	.Bass            = {"Bass", .Bass, false, .Concert, .Choir},
+}
 
 Wizard_Field :: enum {
 	None,
@@ -37,6 +106,7 @@ Ensemble_Preset :: enum {
 	Grand_Staff,
 	Choir_SATB,
 	String_Quartet,
+	Woodwind_Quintet,
 	Brass_Quintet,
 }
 
@@ -56,30 +126,33 @@ Wizard_Action :: enum {
 }
 
 Wizard_State :: struct {
-	active:         bool,
-	can_cancel:     bool,
-	step:           Wizard_Step,
-	focus:          Wizard_Field,
-	caret:          int,
-	title:          layer.Text_Buf,
-	subtitle:       layer.Text_Buf,
-	composer:       layer.Text_Buf,
-	page_size:      Page_Size_Preset,
-	landscape:      bool,
-	staff_size:     Staff_Size_Preset,
-	parts:          [dynamic]Wizard_Part,
-	selected_part:  int,
-	part_scroll:    int,
-	time_sig:       theory.Rational,
-	fifths:         i8,
-	is_minor:       bool,
-	measure_count:  int,
-	fill_rests:     bool,
-	sel_anchor:     int,
-	selecting_text: bool,
-	open_files:     [dynamic]string,
-	selected_file:  int,
-	file_scroll:    int,
+	active:               bool,
+	can_cancel:           bool,
+	step:                 Wizard_Step,
+	focus:                Wizard_Field,
+	caret:                int,
+	title:                layer.Text_Buf,
+	subtitle:             layer.Text_Buf,
+	composer:             layer.Text_Buf,
+	page_size:            Page_Size_Preset,
+	landscape:            bool,
+	staff_size:           Staff_Size_Preset,
+	parts:                [dynamic]Wizard_Part,
+	selected_part:        int,
+	part_scroll:          int,
+	selected_inst_preset: int,
+	inst_dropdown_open:   bool,
+	inst_dropdown_scroll: int,
+	time_sig:             theory.Rational,
+	fifths:               i8,
+	is_minor:             bool,
+	measure_count:        int,
+	fill_rests:           bool,
+	sel_anchor:           int,
+	selecting_text:       bool,
+	open_files:           [dynamic]string,
+	selected_file:        int,
+	file_scroll:          int,
 }
 
 Wizard_Part :: struct {
@@ -87,6 +160,7 @@ Wizard_Part :: struct {
 	clef:      theory.Clef,
 	is_grand:  bool,
 	transpose: theory.Transposition_Preset,
+	sound:     theory.Sound_Kind,
 }
 
 Wizard_Layout :: struct {
@@ -106,6 +180,10 @@ Wizard_Layout :: struct {
 	// Step 2: Instruments
 	btn_ensemble:        [Ensemble_Preset]layer.Rect,
 	btn_add_part:        [6]layer.Rect,
+	inst_dropdown_btn:   layer.Rect,
+	btn_add_inst:        layer.Rect,
+	inst_dropdown_popup: layer.Rect,
+	inst_dropdown_rows:  [WIZ_VISIBLE_INST_ROWS]layer.Rect,
 	part_list:           layer.Rect,
 	part_rows:           [WIZ_VISIBLE_PART_ROWS]layer.Rect,
 	btn_part_up:         layer.Rect,
@@ -116,6 +194,9 @@ Wizard_Layout :: struct {
 	btn_part_trans_prev: layer.Rect,
 	part_trans_box:      layer.Rect,
 	btn_part_trans_next: layer.Rect,
+	btn_part_sound_prev: layer.Rect,
+	part_sound_box:      layer.Rect,
+	btn_part_sound_next: layer.Rect,
 	// Step 3: Time & Key
 	btn_ts_preset:       [6]layer.Rect,
 	btn_ts_num_dec:      layer.Rect,
@@ -137,4 +218,3 @@ Wizard_Layout :: struct {
 	file_list:           layer.Rect,
 	file_rows:           [WIZ_VISIBLE_FILE_ROWS]layer.Rect,
 }
-

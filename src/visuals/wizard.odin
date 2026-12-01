@@ -47,7 +47,8 @@ from_wizard :: proc(wiz: ^wizard.Wizard_State) -> score.Score {
 
 	if len(wiz.parts) == 0 {
 		part := score.Part {
-			name = strings.clone("Treble"),
+			name  = strings.clone("Treble"),
+			sound = .Piano,
 		}
 		append(&part.staves, build_wizard_staff(.Treble, bars, ts, fifths, wiz.fill_rests))
 		append(&s.parts, part)
@@ -57,6 +58,7 @@ from_wizard :: proc(wiz: ^wizard.Wizard_State) -> score.Score {
 	for &wp in wiz.parts {
 		part := score.Part {
 			name      = strings.clone(layer.text_buf_str(&wp.name)),
+			sound     = wp.sound,
 			transpose = theory.transposition_from_preset(wp.transpose),
 		}
 		if wp.is_grand {

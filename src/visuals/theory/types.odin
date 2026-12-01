@@ -153,3 +153,17 @@ Transposition_Preset :: enum {
 	Octave_Up,
 	Octave_Down,
 }
+
+Sound_Kind :: enum u8 {
+	Auto, // Infer from part name when omitted in legacy TOML files
+	Sine,
+	Piano,
+	Guitar,
+	Mallet,
+	Brass,
+	Flute,
+	Clarinet,
+	Oboe,
+	Strings,
+	Choir,
+}

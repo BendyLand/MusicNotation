@@ -2,7 +2,7 @@ summary*
 notation
 errs
 out
-score.pdf
-demo.toml
 tests
+*.toml
 *.pdf
+*_plan.txt

@@ -95,6 +95,7 @@ Note_Target :: struct {
 
 Part :: struct {
 	name:      string,
+	sound:     theory.Sound_Kind,
 	transpose: theory.Transposition,
 	staves:    [dynamic]Staff,
 }

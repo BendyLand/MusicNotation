@@ -44,41 +44,66 @@ compute_wizard_layout :: proc(win_w, win_h: f32) -> Wizard_Layout {
 	l.page_preview = {right_x, body_y + 124.0, right_w, 198.0}
 
 	// Step 2: Instruments
-	col1_w: f32 = 200.0
+	col1_w: f32 = 206.0
 	for &r, preset in l.btn_ensemble {
-		r = {body_x, body_y + 18.0 + f32(int(preset)) * 30.0, col1_w, 26.0}
+		r = {body_x, body_y + 14.0 + f32(int(preset)) * 26.0, col1_w, 23.0}
 	}
 	add_w := (col1_w - 6.0) * 0.5
-	l.btn_add_part[0] = {body_x, body_y + 198.0, add_w, 26.0}
-	l.btn_add_part[1] = {body_x + add_w + 6.0, body_y + 198.0, add_w, 26.0}
-	l.btn_add_part[2] = {body_x, body_y + 230.0, add_w, 26.0}
-	l.btn_add_part[3] = {body_x + add_w + 6.0, body_y + 230.0, add_w, 26.0}
-	l.btn_add_part[4] = {body_x, body_y + 262.0, col1_w, 26.0}
-	l.btn_add_part[5] = {body_x, body_y + 294.0, col1_w, 26.0}
-
-	col2_x := body_x + col1_w + 20.0
-	col2_w := body_w - col1_w - 20.0
-	row_h: f32 = 28.0
-	list_h := f32(WIZ_VISIBLE_PART_ROWS) * row_h + 8.0
-	l.part_list = {col2_x, body_y + 18.0, col2_w, list_h}
-	for i in 0 ..< WIZ_VISIBLE_PART_ROWS {
-		l.part_rows[i] = {col2_x + 4.0, body_y + 22.0 + f32(i) * row_h, col2_w - 8.0, row_h - 2.0}
+	for i in 0 ..< 6 {
+		col := i % 2
+		row := i / 2
+		l.btn_add_part[i] = {
+			body_x + f32(col) * (add_w + 6.0),
+			body_y + 190.0 + f32(row) * 27.0,
+			add_w,
+			24.0,
+		}
 	}
-	ctrl_y := l.part_list.y + l.part_list.h + 8.0
-	ctrl_w := (col2_w - 12.0) / 3.0
-	l.btn_part_up = {col2_x, ctrl_y, ctrl_w, 26.0}
-	l.btn_part_down = {col2_x + ctrl_w + 6.0, ctrl_y, ctrl_w, 26.0}
-	l.btn_part_remove = {col2_x + (ctrl_w + 6.0) * 2.0, ctrl_y, ctrl_w, 26.0}
+	l.inst_dropdown_btn = {body_x, body_y + 293.0, col1_w - 52.0, 27.0}
+	l.btn_add_inst = {body_x + col1_w - 46.0, body_y + 293.0, 46.0, 27.0}
 
-	l.field_part_name = {col2_x, ctrl_y + 46.0, col2_w, 28.0}
+	inst_row_h: f32 = 24.0
+	popup_h := f32(WIZ_VISIBLE_INST_ROWS) * inst_row_h + 6.0
+	popup_w := col1_w + 26.0
+	popup_y := l.inst_dropdown_btn.y - popup_h - 2.0
+	l.inst_dropdown_popup = {body_x, popup_y, popup_w, popup_h}
+	for i in 0 ..< WIZ_VISIBLE_INST_ROWS {
+		l.inst_dropdown_rows[i] = {
+			body_x + 3.0,
+			popup_y + 3.0 + f32(i) * inst_row_h,
+			popup_w - 12.0,
+			inst_row_h - 1.0,
+		}
+	}
+
+	col2_x := body_x + col1_w + 18.0
+	col2_w := body_w - col1_w - 18.0
+	row_h: f32 = 26.0
+	list_h := f32(WIZ_VISIBLE_PART_ROWS) * row_h + 6.0
+	l.part_list = {col2_x, body_y + 14.0, col2_w, list_h}
+	for i in 0 ..< WIZ_VISIBLE_PART_ROWS {
+		l.part_rows[i] = {col2_x + 4.0, body_y + 17.0 + f32(i) * row_h, col2_w - 8.0, row_h - 2.0}
+	}
+	ctrl_y := l.part_list.y + l.part_list.h + 6.0
+	ctrl_w := (col2_w - 12.0) / 3.0
+	l.btn_part_up = {col2_x, ctrl_y, ctrl_w, 24.0}
+	l.btn_part_down = {col2_x + ctrl_w + 6.0, ctrl_y, ctrl_w, 24.0}
+	l.btn_part_remove = {col2_x + (ctrl_w + 6.0) * 2.0, ctrl_y, ctrl_w, 24.0}
+
+	l.field_part_name = {col2_x, body_y + 200.0, col2_w, 26.0}
 	clef_w := (col2_w - 20.0) / 6.0
 	for i in 0 ..< 6 {
-		l.btn_part_clef[i] = {col2_x + f32(i) * (clef_w + 4.0), ctrl_y + 80.0, clef_w, 26.0}
+		l.btn_part_clef[i] = {col2_x + f32(i) * (clef_w + 4.0), body_y + 231.0, clef_w, 24.0}
 	}
-	trans_y := ctrl_y + 126.0
-	l.btn_part_trans_prev = {col2_x, trans_y, 32.0, 26.0}
-	l.part_trans_box = {col2_x + 38.0, trans_y, col2_w - 76.0, 26.0}
-	l.btn_part_trans_next = {col2_x + col2_w - 32.0, trans_y, 32.0, 26.0}
+	trans_y := body_y + 275.0
+	l.btn_part_trans_prev = {col2_x, trans_y, 32.0, 24.0}
+	l.part_trans_box = {col2_x + 38.0, trans_y, col2_w - 76.0, 24.0}
+	l.btn_part_trans_next = {col2_x + col2_w - 32.0, trans_y, 32.0, 24.0}
+
+	sound_y := body_y + 319.0
+	l.btn_part_sound_prev = {col2_x, sound_y, 32.0, 24.0}
+	l.part_sound_box = {col2_x + 38.0, sound_y, col2_w - 76.0, 24.0}
+	l.btn_part_sound_next = {col2_x + col2_w - 32.0, sound_y, 32.0, 24.0}
 
 	// Step 3: Time & Key
 	half_w := (body_w - 24.0) * 0.5
@@ -380,17 +405,18 @@ draw_wizard :: proc(
 			text_atlas,
 			"Ensemble Presets",
 			wl.btn_ensemble[.Solo].x,
-			wl.btn_ensemble[.Solo].y - 6.0,
+			wl.btn_ensemble[.Solo].y - 5.0,
 			12.0,
 			label_col,
 		)
 		@(static, rodata)
 		ens_labels := [Ensemble_Preset]string {
-			.Solo           = "Solo Staff",
-			.Grand_Staff    = "Piano (Grand Staff)",
-			.Choir_SATB     = "Choir (SATB)",
-			.String_Quartet = "String Quartet",
-			.Brass_Quintet  = "Brass Quintet",
+			.Solo             = "Solo Staff",
+			.Grand_Staff      = "Piano (Grand Staff)",
+			.Choir_SATB       = "Choir (SATB)",
+			.String_Quartet   = "String Quartet",
+			.Woodwind_Quintet = "Woodwind Quintet",
+			.Brass_Quintet    = "Brass Quintet",
 		}
 		for r, preset in wl.btn_ensemble {
 			draw_wizard_button(l, text_atlas, ens_labels[preset], r, false, false)
@@ -398,9 +424,9 @@ draw_wizard :: proc(
 		layer.draw_text(
 			l,
 			text_atlas,
-			"Add Instrument",
+			"Add Voice",
 			wl.btn_add_part[0].x,
-			wl.btn_add_part[0].y - 6.0,
+			wl.btn_add_part[0].y - 5.0,
 			12.0,
 			label_col,
 		)
@@ -410,12 +436,86 @@ draw_wizard :: proc(
 			"+ Bass",
 			"+ Alto",
 			"+ Tenor",
-			"+ Treble 8vb (Tenor)",
-			"+ Grand Staff",
+			"+ Tr. 8vb",
+			"+ Grand",
 		}
 		for i in 0 ..< 6 {
 			draw_wizard_button(l, text_atlas, add_labels[i], wl.btn_add_part[i], false, false)
 		}
+
+		// Preset Instrument dropdown + Add button
+		layer.draw_text(
+			l,
+			text_atlas,
+			"Add Preset Instrument",
+			wl.inst_dropdown_btn.x,
+			wl.inst_dropdown_btn.y - 5.0,
+			12.0,
+			label_col,
+		)
+		inst_idx := clamp(wiz.selected_inst_preset, 0, len(Instrument_Preset) - 1)
+		inst_spec := WIZ_INSTRUMENT_PRESETS[Instrument_Preset(inst_idx)]
+		dd_r := wl.inst_dropdown_btn
+		dd_bg := wiz.inst_dropdown_open ? [4]f32{0.10, 0.11, 0.14, 1.0} : [4]f32{0.12, 0.13, 0.16, 1.0}
+		dd_border :=
+			wiz.inst_dropdown_open ? [4]f32{0.38, 0.62, 0.96, 1.0} : [4]f32{0.30, 0.33, 0.38, 1.0}
+		layer.draw_rect(l, dd_r, dd_bg)
+		layer.draw_rect_outline(l, dd_r, wiz.inst_dropdown_open ? 1.5 : 1.0, dd_border)
+		dd_by := layer.text_baseline_in_rect(text_atlas, dd_r, 12.0)
+		layer.draw_text_clipped(
+			l,
+			text_atlas,
+			inst_spec.name,
+			dd_r.x + 8.0,
+			dd_by,
+			dd_r.w - 24.0,
+			12.0,
+			{0.96, 0.97, 0.99, 1.0},
+		)
+		arrow_glyph := wiz.inst_dropdown_open ? "^" : "v"
+		layer.draw_text(
+			l,
+			text_atlas,
+			arrow_glyph,
+			dd_r.x + dd_r.w - 14.0,
+			dd_by,
+			11.5,
+			{0.72, 0.78, 0.88, 1.0},
+		)
+		draw_wizard_button(l, text_atlas, "+ Add", wl.btn_add_inst, false, true)
+
+		info_buf: [96]u8
+		spec_clef := inst_spec.is_grand ? "Grand" : theory.clef_to_string(inst_spec.clef)
+		spec_tr := theory.transposition_tag(theory.transposition_from_preset(inst_spec.transpose))
+		info_str: string
+		if len(spec_tr) > 0 {
+			info_str = fmt.bprintf(
+				info_buf[:],
+				"Sound: %s  |  %s, %s",
+				theory.sound_tag(inst_spec.sound),
+				spec_clef,
+				spec_tr,
+			)
+		}
+		else {
+			info_str = fmt.bprintf(
+				info_buf[:],
+				"Sound: %s  |  %s",
+				theory.sound_tag(inst_spec.sound),
+				spec_clef,
+			)
+		}
+		layer.draw_text_clipped(
+			l,
+			text_atlas,
+			info_str,
+			dd_r.x,
+			dd_r.y + dd_r.h + 14.0,
+			wl.btn_add_inst.x + wl.btn_add_inst.w - dd_r.x,
+			11.0,
+			{0.64, 0.68, 0.75, 1.0},
+		)
+
 		hdr_buf: [64]u8
 		hdr_str := fmt.bprintf(hdr_buf[:], "Score Order (%d/%d)", len(wiz.parts), WIZ_MAX_PARTS)
 		layer.draw_text(
@@ -423,7 +523,7 @@ draw_wizard :: proc(
 			text_atlas,
 			hdr_str,
 			wl.part_list.x,
-			wl.part_list.y - 6.0,
+			wl.part_list.y - 5.0,
 			12.0,
 			label_col,
 		)
@@ -440,27 +540,30 @@ draw_wizard :: proc(
 				layer.draw_rect(l, rr, {0.22, 0.46, 0.82, 1.0})
 			}
 			wp := &wiz.parts[p_idx]
-			row_buf: [112]u8
+			row_buf: [128]u8
 			clef_tag := wp.is_grand ? "Grand" : theory.clef_to_string(wp.clef)
 			tr_tag := theory.transposition_tag(theory.transposition_from_preset(wp.transpose))
+			snd_tag := theory.sound_tag(wp.sound)
 			row_str: string
 			if len(tr_tag) > 0 {
+				row_str = fmt.bprintf(
+					row_buf[:],
+					"%d. %s  [%s, %s, %s]",
+					p_idx + 1,
+					layer.text_buf_str(&wp.name),
+					clef_tag,
+					tr_tag,
+					snd_tag,
+				)
+			}
+			else {
 				row_str = fmt.bprintf(
 					row_buf[:],
 					"%d. %s  [%s, %s]",
 					p_idx + 1,
 					layer.text_buf_str(&wp.name),
 					clef_tag,
-					tr_tag,
-				)
-			}
-			else {
-				row_str = fmt.bprintf(
-					row_buf[:],
-					"%d. %s  [%s]",
-					p_idx + 1,
-					layer.text_buf_str(&wp.name),
-					clef_tag,
+					snd_tag,
 				)
 			}
 			rby := layer.text_baseline_in_rect(text_atlas, rr, 12.0)
@@ -509,7 +612,7 @@ draw_wizard :: proc(
 				text_atlas,
 				"Transposition",
 				wl.btn_part_trans_prev.x,
-				wl.btn_part_trans_prev.y - 6.0,
+				wl.btn_part_trans_prev.y - 5.0,
 				12.0,
 				label_col,
 			)
@@ -525,6 +628,84 @@ draw_wizard :: proc(
 				{0.96, 0.97, 0.99, 1.0},
 			)
 			draw_wizard_button(l, text_atlas, "+", wl.btn_part_trans_next, false, false)
+
+			layer.draw_text(
+				l,
+				text_atlas,
+				"Playback Sound",
+				wl.btn_part_sound_prev.x,
+				wl.btn_part_sound_prev.y - 5.0,
+				12.0,
+				label_col,
+			)
+			draw_wizard_button(l, text_atlas, "-", wl.btn_part_sound_prev, false, false)
+			layer.draw_rect(l, wl.part_sound_box, {0.12, 0.13, 0.16, 1.0})
+			layer.draw_rect_outline(l, wl.part_sound_box, 1.0, {0.28, 0.30, 0.35, 1.0})
+			layer.draw_text_centered(
+				l,
+				text_atlas,
+				theory.sound_label(sel_part.sound),
+				wl.part_sound_box,
+				12.0,
+				{0.96, 0.97, 0.99, 1.0},
+			)
+			draw_wizard_button(l, text_atlas, "+", wl.btn_part_sound_next, false, false)
+		}
+
+		// Render floating preset-instrument dropdown menu on top when open
+		if wiz.inst_dropdown_open {
+			pop := wl.inst_dropdown_popup
+			layer.draw_rect(l, pop.x + 4.0, pop.y + 5.0, pop.w, pop.h, {0.0, 0.0, 0.0, 0.55})
+			layer.draw_rect(l, pop, {0.11, 0.12, 0.15, 1.0})
+			layer.draw_rect_outline(l, pop, 1.5, {0.38, 0.62, 0.96, 1.0})
+
+			total_insts := len(Instrument_Preset)
+			for vis_i in 0 ..< WIZ_VISIBLE_INST_ROWS {
+				idx := wiz.inst_dropdown_scroll + vis_i
+				if idx >= total_insts {
+					break
+				}
+				rr := wl.inst_dropdown_rows[vis_i]
+				is_cur := idx == wiz.selected_inst_preset
+				if is_cur {
+					layer.draw_rect(l, rr, {0.22, 0.46, 0.82, 1.0})
+				}
+				entry := WIZ_INSTRUMENT_PRESETS[Instrument_Preset(idx)]
+				rby := layer.text_baseline_in_rect(text_atlas, rr, 11.8)
+				layer.draw_text_clipped(
+					l,
+					text_atlas,
+					entry.name,
+					rr.x + 6.0,
+					rby,
+					rr.w - 64.0,
+					11.8,
+					is_cur ? {0.99, 0.99, 1.0, 1.0} : {0.88, 0.90, 0.94, 1.0},
+				)
+				badge := theory.sound_tag(entry.sound)
+				badge_w := layer.measure_text(text_atlas, badge, 10.5)
+				layer.draw_text(
+					l,
+					text_atlas,
+					badge,
+					rr.x + rr.w - badge_w - 6.0,
+					rby,
+					10.5,
+					is_cur ? {0.86, 0.93, 1.0, 1.0} : {0.58, 0.64, 0.74, 1.0},
+				)
+			}
+
+			if total_insts > WIZ_VISIBLE_INST_ROWS {
+				track_x := pop.x + pop.w - 6.0
+				track_y := pop.y + 4.0
+				track_h := pop.h - 8.0
+				layer.draw_rect(l, track_x, track_y, 3.0, track_h, {0.18, 0.20, 0.24, 1.0})
+				thumb_h := max(16.0, track_h * (f32(WIZ_VISIBLE_INST_ROWS) / f32(total_insts)))
+				max_scr := max(1, total_insts - WIZ_VISIBLE_INST_ROWS)
+				thumb_y :=
+					track_y + (track_h - thumb_h) * (f32(wiz.inst_dropdown_scroll) / f32(max_scr))
+				layer.draw_rect(l, track_x, thumb_y, 3.0, thumb_h, {0.42, 0.66, 0.96, 1.0})
+			}
 		}
 	case .Time_And_Key:
 		layer.draw_text(

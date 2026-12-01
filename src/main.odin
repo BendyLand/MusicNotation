@@ -304,7 +304,8 @@ main_loop :: proc(
 										target.effective_dur,
 										audio.DEFAULT_BPM,
 									)
-									audio.trigger_note(aud, hz, dur)
+									inst := resolve_part_instrument(s.parts[target.part_idx])
+									audio.trigger_note(aud, hz, dur, audio.DEFAULT_GAIN, inst)
 								}
 								score.save_score(s)
 								needs_redraw = true

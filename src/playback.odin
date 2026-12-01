@@ -19,6 +19,8 @@ emit_note_event :: proc(
 	start_pos, end_pos: theory.Rational,
 	sample_rate: i32,
 	bpm: f32,
+	instrument: audio.Instrument,
+	pan: f32,
 ) {
 	dur := theory.rational_sub(end_pos, start_pos)
 	if dur.num <= 0 || dur.den <= 0 || start_pos.den <= 0 {
@@ -45,6 +47,8 @@ emit_note_event :: proc(
 			dur_frames  = dur_frames,
 			freq_hz     = theory.pitch_to_hz(pitch),
 			gain        = audio.DEFAULT_GAIN,
+			pan         = pan,
+			instrument  = instrument,
 		},
 	)
 }
@@ -57,6 +61,8 @@ open_pending_tie :: proc(
 	start_pos, end_pos: theory.Rational,
 	sample_rate: i32,
 	bpm: f32,
+	instrument: audio.Instrument,
+	pan: f32,
 ) {
 	slot := -1
 	for &t, i in ties {
@@ -66,7 +72,16 @@ open_pending_tie :: proc(
 		}
 	}
 	if slot < 0 {
-		emit_note_event(events, ties[0].pitch, ties[0].start_pos, ties[0].end_pos, sample_rate, bpm)
+		emit_note_event(
+			events,
+			ties[0].pitch,
+			ties[0].start_pos,
+			ties[0].end_pos,
+			sample_rate,
+			bpm,
+			instrument,
+			pan,
+		)
 		slot = 0
 	}
 	ties[slot] = Pending_Tie {
@@ -75,6 +90,34 @@ open_pending_tie :: proc(
 		start_pos = start_pos,
 		end_pos   = end_pos,
 	}
+}
+
+resolve_part_instrument :: proc "contextless" (part: score.Part) -> audio.Instrument {
+	switch part.sound {
+	case .Auto:
+		return audio.instrument_for_part_name(part.name)
+	case .Sine:
+		return .Sine
+	case .Piano:
+		return .Piano
+	case .Guitar:
+		return .Guitar
+	case .Mallet:
+		return .Mallet
+	case .Brass:
+		return .Brass
+	case .Flute:
+		return .Flute
+	case .Clarinet:
+		return .Clarinet
+	case .Oboe:
+		return .Oboe
+	case .Strings:
+		return .Strings
+	case .Choir:
+		return .Choir
+	}
+	return .Piano
 }
 
 bake_score_events :: proc(
@@ -90,8 +133,12 @@ bake_score_events :: proc(
 	}
 
 	start_bar := clamp(start_measure, 0, total_bars - 1)
+	part_count := len(s.parts)
 
-	for &part in s.parts {
+	for &part, p_idx in s.parts {
+		inst := resolve_part_instrument(part)
+		// Seat multi-part ensembles gently across the stereo stage [-0.38, +0.38]; solo stays centered (0.0).
+		part_pan := part_count > 1 ? (-0.38 + 0.76 * (f32(p_idx) / f32(part_count - 1))) : f32(0.0)
 		for &staff in part.staves {
 			if start_bar >= len(staff.measures) {
 				continue
@@ -125,6 +172,8 @@ bake_score_events :: proc(
 										t.end_pos,
 										sample_rate,
 										bpm,
+										inst,
+										part_pan,
 									)
 									t.active = false
 								}
@@ -146,6 +195,8 @@ bake_score_events :: proc(
 													t.end_pos,
 													sample_rate,
 													bpm,
+													inst,
+													part_pan,
 												)
 												t.active = false
 											}
@@ -163,6 +214,8 @@ bake_score_events :: proc(
 												entry_end,
 												sample_rate,
 												bpm,
+												inst,
+												part_pan,
 											)
 										}
 										else {
@@ -173,6 +226,8 @@ bake_score_events :: proc(
 												entry_end,
 												sample_rate,
 												bpm,
+												inst,
+												part_pan,
 											)
 										}
 									}
@@ -186,6 +241,8 @@ bake_score_events :: proc(
 										entry_end,
 										sample_rate,
 										bpm,
+										inst,
+										part_pan,
 									)
 								}
 								else {
@@ -196,6 +253,8 @@ bake_score_events :: proc(
 										entry_end,
 										sample_rate,
 										bpm,
+										inst,
+										part_pan,
 									)
 								}
 							}
@@ -209,6 +268,8 @@ bake_score_events :: proc(
 										t.end_pos,
 										sample_rate,
 										bpm,
+										inst,
+										part_pan,
 									)
 									t.active = false
 								}
@@ -230,6 +291,8 @@ bake_score_events :: proc(
 							t.end_pos,
 							sample_rate,
 							bpm,
+							inst,
+							part_pan,
 						)
 						t.active = false
 					}
