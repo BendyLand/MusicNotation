@@ -26,6 +26,62 @@ measure_count :: proc(s: ^Score) -> int {
 	return n
 }
 
+measure_meta_at :: proc(s: ^Score, m_idx: int) -> theory.Measure_Meta {
+	if m_idx >= 0 {
+		for &part in s.parts {
+			for &staff in part.staves {
+				if m_idx < len(staff.measures) {
+					return staff.measures[m_idx].meta
+				}
+			}
+		}
+	}
+	return theory.Measure_Meta{time_sig = {4, 4}, key_sig = 0}
+}
+
+playhead_world_geometry :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	ph: Playhead,
+) -> (
+	sys: System_Layout,
+	x: f32,
+	ok: bool,
+) {
+	if !ph.active || ph.measure_idx < 0 || ph.measure_idx >= layout.total_measures {
+		return {}, 0.0, false
+	}
+	found_sys, sys_ok := find_system_for_measure(layout, ph.measure_idx)
+	if !sys_ok {
+		return {}, 0.0, false
+	}
+
+	bar_x := found_sys.music_x0 + f32(ph.measure_idx - found_sys.start_measure) * found_sys.measure_w
+	notes_x0 := bar_x
+	disp_transposed := !s.concert_pitch
+	for &part in s.parts {
+		for &staff in part.staves {
+			nx, _ := measure_notes_bounds(
+				&staff,
+				part.transpose,
+				disp_transposed,
+				ph.measure_idx,
+				found_sys,
+				layout.space,
+				atlas,
+			)
+			notes_x0 = max(notes_x0, nx)
+		}
+	}
+	usable_w := max(layout.space * 2.0, (bar_x + found_sys.measure_w) - notes_x0)
+	left_pad := min(layout.space * 1.8, usable_w * 0.20)
+	right_pad := min(layout.space * 0.5, usable_w * 0.08)
+	span := max(layout.space * 1.0, usable_w - left_pad - right_pad)
+	frac := clamp(ph.beat_frac, 0.0, 1.0)
+	return found_sys, notes_x0 + left_pad + frac * span, true
+}
+
 total_staff_count :: proc(s: ^Score) -> int {
 	total := 0
 	for &part in s.parts {

@@ -31,6 +31,13 @@ Selection :: struct {
 	end_measure:   int, // inclusive
 }
 
+Playhead :: struct {
+	active:      bool,
+	measure_idx: int,
+	beat_frac:   f32, // Normalized [0.0, 1.0] progress across `measure_idx`'s capacity
+	beat_num:    int, // 1-based beat number in current measure for status display
+}
+
 Edit_Mode :: enum {
 	Select,
 	Note_Entry,
