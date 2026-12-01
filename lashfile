@@ -13,7 +13,7 @@ run:
     fi
 
 test:
-    ./notation tests/another_test.toml
+    ./notation tests/brass.toml
 
 clean:
     rm notation src.bin summary.txt demo.toml score.pdf

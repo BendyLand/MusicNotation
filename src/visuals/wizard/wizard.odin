@@ -57,6 +57,15 @@ wizard_clamp_scroll :: proc(wiz: ^Wizard_State) {
 	clamp_list_scroll(&wiz.selected_part, &wiz.part_scroll, len(wiz.parts), WIZ_VISIBLE_PART_ROWS)
 }
 
+wizard_clamp_inst_scroll :: proc(wiz: ^Wizard_State) {
+	clamp_list_scroll(
+		&wiz.selected_inst_preset,
+		&wiz.inst_dropdown_scroll,
+		len(WIZ_INSTRUMENT_PRESETS),
+		WIZ_VISIBLE_INST_ROWS,
+	)
+}
+
 wizard_clamp_file_scroll :: proc(wiz: ^Wizard_State) {
 	clamp_list_scroll(
 		&wiz.selected_file,
@@ -72,6 +81,18 @@ wizard_mouse_up :: proc(wiz: ^Wizard_State) {
 
 wizard_scroll :: proc(wiz: ^Wizard_State, dy: i32) -> bool {
 	if dy == 0 {
+		return false
+	}
+	if wiz.step == .Instruments && wiz.inst_dropdown_open {
+		total := len(WIZ_INSTRUMENT_PRESETS)
+		if total > WIZ_VISIBLE_INST_ROWS {
+			max_scroll := total - WIZ_VISIBLE_INST_ROWS
+			next := clamp(wiz.inst_dropdown_scroll - int(dy), 0, max_scroll)
+			if next != wiz.inst_dropdown_scroll {
+				wiz.inst_dropdown_scroll = next
+				return true
+			}
+		}
 		return false
 	}
 	if wiz.step == .Instruments && len(wiz.parts) > WIZ_VISIBLE_PART_ROWS {
@@ -217,6 +238,7 @@ wizard_mouse_move :: proc(
 
 @(private = "file")
 wizard_advance_step :: proc(wiz: ^Wizard_State) -> Wizard_Action {
+	wiz.inst_dropdown_open = false
 	switch wiz.step {
 	case .Document:
 		wiz.step = .Instruments
@@ -355,6 +377,31 @@ wizard_key_down :: proc(wiz: ^Wizard_State, e: win.Event_Key_Down) -> Wizard_Act
 		}
 	}
 
+	if wiz.step == .Instruments && wiz.inst_dropdown_open {
+		#partial switch e.key {
+		case .Escape:
+			wiz.inst_dropdown_open = false
+			return .Redraw
+		case .Enter:
+			wiz.inst_dropdown_open = false
+			return .Redraw
+		case .Up:
+			if wiz.selected_inst_preset > 0 {
+				wiz.selected_inst_preset -= 1
+				wizard_clamp_inst_scroll(wiz)
+				return .Redraw
+			}
+			return .None
+		case .Down:
+			if wiz.selected_inst_preset + 1 < len(WIZ_INSTRUMENT_PRESETS) {
+				wiz.selected_inst_preset += 1
+				wizard_clamp_inst_scroll(wiz)
+				return .Redraw
+			}
+			return .None
+		}
+	}
+
 	#partial switch e.key {
 	case .Escape:
 		return .Cancel
@@ -398,6 +445,9 @@ wizard_init :: proc(wiz: ^Wizard_State, can_cancel: bool) {
 	wiz.page_size = .Letter
 	wiz.landscape = false
 	wiz.staff_size = .Medium
+	wiz.selected_inst_preset = 0
+	wiz.inst_dropdown_open = false
+	wiz.inst_dropdown_scroll = 0
 	wizard_apply_ensemble(wiz, .Grand_Staff)
 	wiz.time_sig = {4, 4}
 	wiz.fifths = 0
@@ -417,7 +467,34 @@ wizard_click :: proc(
 	wl := compute_wizard_layout(win_w, win_h)
 	text_atlas := &fonts.text
 	wiz.selecting_text = false
+
+	// Intercept clicks while the preset-instrument dropdown popup is open
+	if wiz.step == .Instruments && wiz.inst_dropdown_open {
+		for vis_i in 0 ..< WIZ_VISIBLE_INST_ROWS {
+			idx := wiz.inst_dropdown_scroll + vis_i
+			if idx >= len(WIZ_INSTRUMENT_PRESETS) {
+				break
+			}
+			if layer.rect_contains(wl.inst_dropdown_rows[vis_i], mx, my) {
+				wiz.selected_inst_preset = idx
+				wiz.inst_dropdown_open = false
+				return .Redraw
+			}
+		}
+		if layer.rect_contains(wl.inst_dropdown_popup, mx, my) {
+			return .Redraw
+		}
+		wiz.inst_dropdown_open = false
+		if layer.rect_contains(wl.btn_add_inst, mx, my) {
+			inst_idx := clamp(wiz.selected_inst_preset, 0, len(Instrument_Preset) - 1)
+			inst := WIZ_INSTRUMENT_PRESETS[Instrument_Preset(inst_idx)]
+			wizard_add_part(wiz, inst.name, inst.clef, inst.is_grand, inst.transpose, inst.sound)
+		}
+		return .Redraw
+	}
+
 	if layer.rect_contains(wl.btn_open_mode, mx, my) {
+		wiz.inst_dropdown_open = false
 		if wiz.step == .Open_File {
 			wiz.step = .Document
 			wizard_focus_field(wiz, .Title)
@@ -430,10 +507,12 @@ wizard_click :: proc(
 		return .Redraw
 	}
 	if wiz.can_cancel && layer.rect_contains(wl.btn_cancel, mx, my) {
+		wiz.inst_dropdown_open = false
 		return .Cancel
 	}
 	if (wiz.step == .Instruments || wiz.step == .Time_And_Key) &&
 	   layer.rect_contains(wl.btn_back, mx, my) {
+		wiz.inst_dropdown_open = false
 		if wiz.step == .Time_And_Key {
 			wiz.step = .Instruments
 			wizard_focus_field(wiz, .None)
@@ -504,6 +583,7 @@ wizard_click :: proc(
 			clef:     theory.Clef,
 			is_grand: bool,
 		}
+		// Generic "Add Voice" staves share a uniform neutral playback sound (.Piano) regardless of clef name.
 		@(static, rodata)
 		add_specs := [6]Add_Spec {
 			{"Treble", .Treble, false},
@@ -511,13 +591,26 @@ wizard_click :: proc(
 			{"Alto", .Alto, false},
 			{"Tenor", .Tenor, false},
 			{"Tenor", .Treble_8vb, false},
-			{"Piano", .Treble, true},
+			{"Grand Staff", .Treble, true},
 		}
 		for spec, i in add_specs {
 			if layer.rect_contains(wl.btn_add_part[i], mx, my) {
-				if wizard_add_part(wiz, spec.name, spec.clef, spec.is_grand) {
+				if wizard_add_part(wiz, spec.name, spec.clef, spec.is_grand, .Concert, .Piano) {
 					return .Redraw
 				}
+			}
+		}
+		if layer.rect_contains(wl.inst_dropdown_btn, mx, my) {
+			wiz.inst_dropdown_open = true
+			wizard_clamp_inst_scroll(wiz)
+			wizard_focus_field(wiz, .None)
+			return .Redraw
+		}
+		if layer.rect_contains(wl.btn_add_inst, mx, my) {
+			inst_idx := clamp(wiz.selected_inst_preset, 0, len(Instrument_Preset) - 1)
+			inst := WIZ_INSTRUMENT_PRESETS[Instrument_Preset(inst_idx)]
+			if wizard_add_part(wiz, inst.name, inst.clef, inst.is_grand, inst.transpose, inst.sound) {
+				return .Redraw
 			}
 		}
 		for vis_i in 0 ..< WIZ_VISIBLE_PART_ROWS {
@@ -597,6 +690,17 @@ wizard_click :: proc(
 				sel_part.transpose = theory.Transposition_Preset((cur + 1) %% preset_count)
 				return .Redraw
 			}
+			sound_count :: len(theory.Sound_Kind)
+			if layer.rect_contains(wl.btn_part_sound_prev, mx, my) {
+				cur := int(sel_part.sound)
+				sel_part.sound = theory.Sound_Kind((cur - 1 + sound_count) %% sound_count)
+				return .Redraw
+			}
+			if layer.rect_contains(wl.btn_part_sound_next, mx, my) {
+				cur := int(sel_part.sound)
+				sel_part.sound = theory.Sound_Kind((cur + 1) %% sound_count)
+				return .Redraw
+			}
 		}
 	case .Time_And_Key:
 		for ts, i in WIZ_TS_PRESETS {
@@ -672,39 +776,53 @@ make_wizard_part :: proc(
 	clef: theory.Clef,
 	is_grand := false,
 	transpose: theory.Transposition_Preset = .Concert,
+	sound: theory.Sound_Kind = .Piano,
 ) -> Wizard_Part {
 	wp := Wizard_Part {
 		clef      = clef,
 		is_grand  = is_grand,
 		transpose = transpose,
+		sound     = sound,
 	}
 	layer.text_buf_set(&wp.name, name)
 	return wp
+}
+
+make_wizard_preset_part :: proc(preset: Instrument_Preset, custom_name := "") -> Wizard_Part {
+	spec := WIZ_INSTRUMENT_PRESETS[preset]
+	label := len(custom_name) > 0 ? custom_name : spec.name
+	return make_wizard_part(label, spec.clef, spec.is_grand, spec.transpose, spec.sound)
 }
 
 wizard_apply_ensemble :: proc(wiz: ^Wizard_State, preset: Ensemble_Preset) {
 	clear(&wiz.parts)
 	switch preset {
 	case .Solo:
-		append(&wiz.parts, make_wizard_part("Solo", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Solo", .Treble, false, .Concert, .Piano))
 	case .Grand_Staff:
-		append(&wiz.parts, make_wizard_part("Piano", .Treble, true, .Concert))
+		append(&wiz.parts, make_wizard_preset_part(.Piano))
 	case .Choir_SATB:
-		append(&wiz.parts, make_wizard_part("Soprano", .Treble, false, .Concert))
-		append(&wiz.parts, make_wizard_part("Alto", .Treble, false, .Concert))
-		append(&wiz.parts, make_wizard_part("Tenor", .Treble_8vb, false, .Concert))
-		append(&wiz.parts, make_wizard_part("Bass", .Bass, false, .Concert))
+		append(&wiz.parts, make_wizard_preset_part(.Soprano))
+		append(&wiz.parts, make_wizard_preset_part(.Alto))
+		append(&wiz.parts, make_wizard_preset_part(.Tenor))
+		append(&wiz.parts, make_wizard_preset_part(.Bass))
 	case .String_Quartet:
-		append(&wiz.parts, make_wizard_part("Violin I", .Treble, false, .Concert))
-		append(&wiz.parts, make_wizard_part("Violin II", .Treble, false, .Concert))
-		append(&wiz.parts, make_wizard_part("Viola", .Alto, false, .Concert))
-		append(&wiz.parts, make_wizard_part("Violoncello", .Bass, false, .Concert))
+		append(&wiz.parts, make_wizard_preset_part(.Violin, "Violin I"))
+		append(&wiz.parts, make_wizard_preset_part(.Violin, "Violin II"))
+		append(&wiz.parts, make_wizard_preset_part(.Viola))
+		append(&wiz.parts, make_wizard_preset_part(.Violoncello))
+	case .Woodwind_Quintet:
+		append(&wiz.parts, make_wizard_preset_part(.Flute))
+		append(&wiz.parts, make_wizard_preset_part(.Oboe))
+		append(&wiz.parts, make_wizard_preset_part(.Clarinet_Bb))
+		append(&wiz.parts, make_wizard_preset_part(.Horn_F))
+		append(&wiz.parts, make_wizard_preset_part(.Bassoon))
 	case .Brass_Quintet:
-		append(&wiz.parts, make_wizard_part("Trumpet I", .Treble, false, .Bb_Treble))
-		append(&wiz.parts, make_wizard_part("Trumpet II", .Treble, false, .Bb_Treble))
-		append(&wiz.parts, make_wizard_part("Horn in F", .Treble, false, .F_Horn))
-		append(&wiz.parts, make_wizard_part("Trombone", .Bass, false, .Concert))
-		append(&wiz.parts, make_wizard_part("Tuba", .Bass, false, .Concert))
+		append(&wiz.parts, make_wizard_preset_part(.Trumpet_Bb, "Trumpet I"))
+		append(&wiz.parts, make_wizard_preset_part(.Trumpet_Bb, "Trumpet II"))
+		append(&wiz.parts, make_wizard_preset_part(.Horn_F))
+		append(&wiz.parts, make_wizard_preset_part(.Trombone))
+		append(&wiz.parts, make_wizard_preset_part(.Tuba))
 	}
 	wiz.selected_part = 0
 	wiz.part_scroll = 0
@@ -719,11 +837,12 @@ wizard_add_part :: proc(
 	clef: theory.Clef,
 	is_grand := false,
 	transpose: theory.Transposition_Preset = .Concert,
+	sound: theory.Sound_Kind = .Piano,
 ) -> bool {
 	if len(wiz.parts) >= WIZ_MAX_PARTS {
 		return false
 	}
-	append(&wiz.parts, make_wizard_part(name, clef, is_grand, transpose))
+	append(&wiz.parts, make_wizard_part(name, clef, is_grand, transpose, sound))
 	wiz.selected_part = len(wiz.parts) - 1
 	wizard_clamp_scroll(wiz)
 	if wiz.focus == .Part_Name {

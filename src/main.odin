@@ -24,6 +24,48 @@ apply_layout_action :: proc(
 	return false
 }
 
+@(private = "file")
+follow_playhead_camera :: proc(
+	cam: ^layer.Camera,
+	s: ^score.Score,
+	atlas: ^layer.Glyph_Atlas,
+	ph: score.Playhead,
+	win_w, win_h: f32,
+) {
+	if !ph.active {
+		return
+	}
+	layout := score.compute_score_layout(s, atlas)
+	sys, ph_x, ok := score.playhead_world_geometry(s, &layout, atlas, ph)
+	if !ok {
+		return
+	}
+
+	view_top := layer.TOOLBAR_H + 20.0
+	view_bot := win_h - layer.STATUS_H - 20.0
+	if view_bot > view_top {
+		sys_top_w := sys.y - layout.space * 2.5
+		sys_bot_w := sys.y + layout.system_h + layout.space * 2.5
+		sys_top_s := (sys_top_w - cam.pos.y) * cam.zoom + win_h * 0.5
+		sys_bot_s := (sys_bot_w - cam.pos.y) * cam.zoom + win_h * 0.5
+		if sys_top_s < view_top || sys_bot_s > view_bot {
+			sys_h_s := (sys_bot_w - sys_top_w) * cam.zoom
+			target_y :=
+				sys_h_s <= (view_bot - view_top) ? (sys_top_w + sys_bot_w) * 0.5 : (sys_top_w + (win_h * 0.5 - view_top) / cam.zoom)
+			cam.pos.y += (target_y - cam.pos.y) * 0.18
+		}
+	}
+
+	view_left: f32 = 24.0
+	view_right := win_w - 24.0
+	if view_right > view_left {
+		ph_x_s := (ph_x - cam.pos.x) * cam.zoom + win_w * 0.5
+		if ph_x_s < view_left || ph_x_s > view_right {
+			cam.pos.x += (ph_x - cam.pos.x) * 0.15
+		}
+	}
+}
+
 main_loop :: proc(
 	cam: ^layer.Camera,
 	scene: ^win.Scene,
@@ -36,9 +78,12 @@ main_loop :: proc(
 	aud: ^audio.Engine,
 	running: ^bool,
 ) {
+	pb_cursor := Playback_Cursor {
+		bpm = audio.DEFAULT_BPM,
+	}
 	for running^ {
 		was_playing := audio.is_playing(aud)
-		events, wait_ok := win.wait_events(scene.window, was_playing ? 30 : -1)
+		events, wait_ok := win.wait_events(scene.window, was_playing ? 16 : -1)
 		if !wait_ok {
 			break
 		}
@@ -114,7 +159,7 @@ main_loop :: proc(
 					}
 				case .Space:
 					if !e.repeat {
-						toggle_score_playback(aud, s, sel^)
+						toggle_score_playback(aud, &pb_cursor, s, sel^)
 						needs_redraw = true
 					}
 				case .P:
@@ -230,7 +275,7 @@ main_loop :: proc(
 							wizard.wizard_init(wiz, true)
 							needs_redraw = true
 						case .Toggle_Playback:
-							toggle_score_playback(aud, s, sel^)
+							toggle_score_playback(aud, &pb_cursor, s, sel^)
 							needs_redraw = true
 						case .Tool_Changed:
 							if tool.mode == .Note_Entry {
@@ -304,7 +349,8 @@ main_loop :: proc(
 										target.effective_dur,
 										audio.DEFAULT_BPM,
 									)
-									audio.trigger_note(aud, hz, dur)
+									inst := resolve_part_instrument(s.parts[target.part_idx])
+									audio.trigger_note(aud, hz, dur, audio.DEFAULT_GAIN, inst)
 								}
 								score.save_score(s)
 								needs_redraw = true
@@ -374,8 +420,13 @@ main_loop :: proc(
 		}
 
 		now_playing := audio.is_playing(aud)
-		if now_playing != was_playing {
+		if now_playing || now_playing != was_playing {
 			needs_redraw = true
+		}
+
+		playhead := compute_score_playhead(aud, pb_cursor, s)
+		if playhead.active && !wiz.active && !drag.panning {
+			follow_playhead_camera(cam, s, &fonts.music, playhead, win_w, win_h)
 		}
 
 		win.set_text_input(scene.window, wiz.active && wiz.focus != .None)
@@ -389,7 +440,7 @@ main_loop :: proc(
 			!win.ctrl_held()
 		win.set_cursor_visible(!hide_os_cursor)
 		if running^ && needs_redraw {
-			visuals.draw_scene(scene, s, fonts, cam^, sel^, tool^, wiz, drag^, now_playing)
+			visuals.draw_scene(scene, s, fonts, cam^, sel^, tool^, wiz, drag^, now_playing, playhead)
 		}
 	}
 }

@@ -91,6 +91,7 @@ draw_ui :: proc(
 	tool: score.Editor_Tool,
 	sel: score.Selection,
 	is_playing: bool,
+	playhead: score.Playhead,
 	win_w, win_h: f32,
 ) {
 	atlas := &fonts.music
@@ -383,7 +384,17 @@ draw_ui :: proc(
 	mode_str := is_playing ? "Playing" : (tool.mode == .Select ? "Select" : "Note Entry")
 	pitch_str := s.concert_pitch ? "Concert" : "Transposed"
 	status_str: string
-	if sel.active {
+	if playhead.active {
+		status_str = fmt.bprintf(
+			status_buf[:],
+			"Playing [%s]  |  Bar %d/%d, Beat %d  |  Space: Stop  |  C: Pitch",
+			pitch_str,
+			playhead.measure_idx + 1,
+			total_bars,
+			playhead.beat_num,
+		)
+	}
+	else if sel.active {
 		lock_str := sys_locked ? " [Locked]" : ""
 		if sel.start_measure == sel.end_measure && sel.start_staff == sel.end_staff {
 			p_idx, _, p_ok := score.staff_at_flat_index(s, sel.start_staff)
@@ -455,6 +466,7 @@ draw_scene :: proc(
 	wiz: ^wizard.Wizard_State,
 	drag: Drag_State,
 	is_playing: bool,
+	playhead: score.Playhead = {},
 ) {
 	win_w := f32(scene.window.win_w)
 	win_h := f32(scene.window.win_h)
@@ -469,6 +481,7 @@ draw_scene :: proc(
 
 	overlay := win.scene_layer(scene, layer.LAYER_OVERLAY)
 	score.draw_overlay(overlay, s, &fonts.music, sel)
+	score.draw_playhead(overlay, s, &fonts.music, playhead)
 	if !wiz_open && tool.mode == .Note_Entry && !drag.panning && !inspecting {
 		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
@@ -480,7 +493,7 @@ draw_scene :: proc(
 	if !wiz_open && drag.marquee {
 		draw_marquee(ui_layer, drag)
 	}
-	draw_ui(ui_layer, s, fonts, tool, sel, is_playing, win_w, win_h)
+	draw_ui(ui_layer, s, fonts, tool, sel, is_playing, playhead, win_w, win_h)
 
 	pushed_wizard := false
 	if wiz_open {

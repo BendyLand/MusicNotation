@@ -83,6 +83,112 @@ draw_overlay :: proc(
 	}
 }
 
+draw_playhead :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	atlas: ^layer.Glyph_Atlas,
+	ph: Playhead,
+) {
+	if !ph.active {
+		return
+	}
+	layout := compute_score_layout(s, atlas)
+	sys, ph_x, ok := playhead_world_geometry(s, &layout, atlas, ph)
+	if !ok {
+		return
+	}
+
+	space := layout.space
+	em_size := space * 4.0
+	disp_transposed := !s.concert_pitch
+	bar_x := sys.music_x0 + f32(ph.measure_idx - sys.start_measure) * sys.measure_w
+	top_y := sys.y - space * 1.4
+	bot_y := sys.y + layout.system_h + space * 1.4
+
+	// Subtle tint across the active measure
+	layer.draw_rect(
+		l,
+		bar_x,
+		sys.y - space * 0.6,
+		sys.measure_w,
+		layout.system_h + space * 1.2,
+		{0.15, 0.76, 0.45, 0.06},
+	)
+
+	// Highlight sounding noteheads in the active measure across all staves
+	note_glow := [4]f32{0.14, 0.78, 0.46, 0.28}
+	staff_y := sys.y
+	for &part in s.parts {
+		for &staff in part.staves {
+			if ph.measure_idx < len(staff.measures) {
+				sm := &staff.measures[ph.measure_idx]
+				cap := theory.measure_capacity(sm.meta)
+				cap_f := max(f32(0.03125), theory.rational_to_f32(cap))
+				notes_x0, usable_w := measure_notes_bounds(
+					&staff,
+					part.transpose,
+					disp_transposed,
+					ph.measure_idx,
+					sys,
+					space,
+					atlas,
+				)
+				d_to_written, c_to_written, _ := theory.effective_transposition(
+					part.transpose,
+					sm.meta.key_sig,
+					disp_transposed,
+				)
+				top_center_y := staff_y + layout.line_thick * 0.5
+				half_space := space * 0.5
+
+				for &voice in sm.voices {
+					if len(voice.entries) == 0 {
+						continue
+					}
+					used := theory.voice_duration_sum(voice.entries[:])
+					effective_cap := theory.rational_cmp(used, cap) > 0 ? used : cap
+					cur_off := theory.Rational{0, 1}
+					for &entry in voice.entries {
+						next_off := theory.rational_add(cur_off, entry.duration)
+						f0 := theory.rational_to_f32(cur_off) / cap_f
+						f1 := theory.rational_to_f32(next_off) / cap_f
+						if len(entry.notes) > 0 && ph.beat_frac >= f0 && ph.beat_frac < f1 {
+							cx := beat_to_x(notes_x0, usable_w, space, cur_off, effective_cap)
+							kind, _ := theory.classify_duration(entry.duration)
+							head_w := layer.glyph_advance(atlas, theory.notehead_glyph(kind), em_size)
+							pad_x := head_w * 0.72
+							pad_y := space * 0.72
+							for note in entry.notes {
+								wp := theory.transpose_pitch(note.pitch, d_to_written, c_to_written)
+								step := theory.pitch_to_staff_step(wp, staff.clef)
+								cy := top_center_y + f32(step) * half_space
+								layer.draw_rect(
+									l,
+									cx - pad_x,
+									cy - pad_y,
+									pad_x * 2.0,
+									pad_y * 2.0,
+									note_glow,
+								)
+							}
+						}
+						cur_off = next_off
+					}
+				}
+			}
+			staff_y += layout.staff_step_y
+		}
+	}
+
+	// Crisp vertical playhead cursor line + top pointer cap
+	line_w := max(1.4, space * 0.26)
+	ph_col := [4]f32{0.12, 0.74, 0.43, 0.92}
+	layer.draw_rect(l, ph_x - line_w * 0.5, top_y, line_w, bot_y - top_y, ph_col)
+	cap_r := max(2.8, space * 0.55)
+	layer.draw_rect(l, ph_x - cap_r, top_y - cap_r * 0.9, cap_r * 2.0, cap_r * 0.9, ph_col)
+	layer.draw_rect(l, ph_x - cap_r * 0.55, top_y, cap_r * 1.1, cap_r * 0.55, ph_col)
+}
+
 export_pdf :: proc(s: ^Score, fonts: ^layer.Fonts, path: string) -> bool {
 	if len(fonts.music.font_bytes) == 0 {
 		return false

@@ -13,12 +13,25 @@ Pending_Tie :: struct {
 }
 
 @(private = "file")
+sustains_with_breath_or_bow :: proc "contextless" (inst: audio.Instrument) -> bool {
+	#partial switch inst {
+	case .Brass, .Flute, .Clarinet, .Oboe, .Strings, .Choir:
+		return true
+	}
+	return false
+}
+
+@(private = "file")
 emit_note_event :: proc(
 	events: ^[dynamic]audio.Note_Event,
+	expr_events: ^[dynamic]audio.Expr_Event,
 	pitch: theory.Pitch,
 	start_pos, end_pos: theory.Rational,
 	sample_rate: i32,
 	bpm: f32,
+	instrument: audio.Instrument,
+	pan: f32,
+	part_id: u8,
 ) {
 	dur := theory.rational_sub(end_pos, start_pos)
 	if dur.num <= 0 || dur.den <= 0 || start_pos.den <= 0 {
@@ -45,18 +58,51 @@ emit_note_event :: proc(
 			dur_frames  = dur_frames,
 			freq_hz     = theory.pitch_to_hz(pitch),
 			gain        = audio.DEFAULT_GAIN,
+			pan         = pan,
+			instrument  = instrument,
+			part_id     = part_id,
 		},
 	)
+
+	// Emit a gentle breath/bow phrasing arch on sustained wind, brass, string, and vocal notes (>= half note).
+	if expr_events != nil &&
+	   part_id != 0 &&
+	   sustains_with_breath_or_bow(instrument) &&
+	   dur_whole >= 0.45 &&
+	   dur_frames > 32 {
+		rise_frames := max(u64(16), (dur_frames * 45) / 100)
+		fall_frames := max(u64(16), dur_frames - rise_frames)
+		append(
+			expr_events,
+			audio.Expr_Event{start_frame = start_frame, dur_frames = 0, part_id = part_id, target_expr = 0.88},
+			audio.Expr_Event {
+				start_frame = start_frame + 1,
+				dur_frames  = rise_frames,
+				part_id     = part_id,
+				target_expr = 1.09,
+			},
+			audio.Expr_Event {
+				start_frame = start_frame + rise_frames,
+				dur_frames  = fall_frames,
+				part_id     = part_id,
+				target_expr = 0.93,
+			},
+		)
+	}
 }
 
 @(private = "file")
 open_pending_tie :: proc(
 	ties: ^[16]Pending_Tie,
 	events: ^[dynamic]audio.Note_Event,
+	expr_events: ^[dynamic]audio.Expr_Event,
 	pitch: theory.Pitch,
 	start_pos, end_pos: theory.Rational,
 	sample_rate: i32,
 	bpm: f32,
+	instrument: audio.Instrument,
+	pan: f32,
+	part_id: u8,
 ) {
 	slot := -1
 	for &t, i in ties {
@@ -66,7 +112,18 @@ open_pending_tie :: proc(
 		}
 	}
 	if slot < 0 {
-		emit_note_event(events, ties[0].pitch, ties[0].start_pos, ties[0].end_pos, sample_rate, bpm)
+		emit_note_event(
+			events,
+			expr_events,
+			ties[0].pitch,
+			ties[0].start_pos,
+			ties[0].end_pos,
+			sample_rate,
+			bpm,
+			instrument,
+			pan,
+			part_id,
+		)
 		slot = 0
 	}
 	ties[slot] = Pending_Tie {
@@ -77,21 +134,62 @@ open_pending_tie :: proc(
 	}
 }
 
-bake_score_events :: proc(
+resolve_part_instrument :: proc "contextless" (part: score.Part) -> audio.Instrument {
+	switch part.sound {
+	case .Auto:
+		return audio.instrument_for_part_name(part.name)
+	case .Sine:
+		return .Sine
+	case .Piano:
+		return .Piano
+	case .Harpsichord:
+		return .Harpsichord
+	case .Guitar:
+		return .Guitar
+	case .Harp:
+		return .Harp
+	case .Pizzicato:
+		return .Pizzicato
+	case .Mallet:
+		return .Mallet
+	case .Brass:
+		return .Brass
+	case .Flute:
+		return .Flute
+	case .Clarinet:
+		return .Clarinet
+	case .Oboe:
+		return .Oboe
+	case .Strings:
+		return .Strings
+	case .Choir:
+		return .Choir
+	}
+	return .Piano
+}
+
+bake_score_playback :: proc(
 	s: ^score.Score,
 	start_measure: int,
 	sample_rate: i32,
 	bpm: f32 = audio.DEFAULT_BPM,
-) -> [dynamic]audio.Note_Event {
-	events: [dynamic]audio.Note_Event
+) -> (
+	events: [dynamic]audio.Note_Event,
+	expr_events: [dynamic]audio.Expr_Event,
+) {
 	total_bars := score.measure_count(s)
 	if total_bars <= 0 {
-		return events
+		return events, expr_events
 	}
 
 	start_bar := clamp(start_measure, 0, total_bars - 1)
+	part_count := len(s.parts)
+	next_line_id: int = 1
 
-	for &part in s.parts {
+	for &part, p_idx in s.parts {
+		inst := resolve_part_instrument(part)
+		// Seat multi-part ensembles gently across the stereo stage [-0.38, +0.38]; solo stays centered (0.0).
+		part_pan := part_count > 1 ? (-0.38 + 0.76 * (f32(p_idx) / f32(part_count - 1))) : f32(0.0)
 		for &staff in part.staves {
 			if start_bar >= len(staff.measures) {
 				continue
@@ -103,6 +201,9 @@ bake_score_events :: proc(
 			}
 
 			for v_idx in 0 ..< max_voices {
+				line_id: u8 = next_line_id <= 255 ? u8(next_line_id) : 0
+				next_line_id += 1
+
 				ties: [16]Pending_Tie
 				bar_start := theory.Rational{0, 1}
 
@@ -115,16 +216,22 @@ bake_score_events :: proc(
 						for &entry in sm.voices[v_idx].entries {
 							entry_start := theory.rational_add(bar_start, cur_off)
 							entry_end := theory.rational_add(entry_start, entry.duration)
+							// Keep chords ungrouped (0) so polyphonic notes never collide on one voice.
+							entry_part_id: u8 = len(entry.notes) == 1 ? line_id : 0
 
 							for &t in ties {
 								if t.active && theory.rational_cmp(t.end_pos, entry_start) != 0 {
 									emit_note_event(
 										&events,
+										&expr_events,
 										t.pitch,
 										t.start_pos,
 										t.end_pos,
 										sample_rate,
 										bpm,
+										inst,
+										part_pan,
+										line_id,
 									)
 									t.active = false
 								}
@@ -141,11 +248,15 @@ bake_score_events :: proc(
 											if !note.tie_start {
 												emit_note_event(
 													&events,
+													&expr_events,
 													t.pitch,
 													t.start_pos,
 													t.end_pos,
 													sample_rate,
 													bpm,
+													inst,
+													part_pan,
+													entry_part_id,
 												)
 												t.active = false
 											}
@@ -158,21 +269,29 @@ bake_score_events :: proc(
 											open_pending_tie(
 												&ties,
 												&events,
+												&expr_events,
 												note.pitch,
 												entry_start,
 												entry_end,
 												sample_rate,
 												bpm,
+												inst,
+												part_pan,
+												entry_part_id,
 											)
 										}
 										else {
 											emit_note_event(
 												&events,
+												&expr_events,
 												note.pitch,
 												entry_start,
 												entry_end,
 												sample_rate,
 												bpm,
+												inst,
+												part_pan,
+												entry_part_id,
 											)
 										}
 									}
@@ -181,21 +300,29 @@ bake_score_events :: proc(
 									open_pending_tie(
 										&ties,
 										&events,
+										&expr_events,
 										note.pitch,
 										entry_start,
 										entry_end,
 										sample_rate,
 										bpm,
+										inst,
+										part_pan,
+										entry_part_id,
 									)
 								}
 								else {
 									emit_note_event(
 										&events,
+										&expr_events,
 										note.pitch,
 										entry_start,
 										entry_end,
 										sample_rate,
 										bpm,
+										inst,
+										part_pan,
+										entry_part_id,
 									)
 								}
 							}
@@ -204,11 +331,15 @@ bake_score_events :: proc(
 								if t.active && theory.rational_cmp(t.end_pos, entry_end) != 0 {
 									emit_note_event(
 										&events,
+										&expr_events,
 										t.pitch,
 										t.start_pos,
 										t.end_pos,
 										sample_rate,
 										bpm,
+										inst,
+										part_pan,
+										line_id,
 									)
 									t.active = false
 								}
@@ -225,11 +356,15 @@ bake_score_events :: proc(
 					if t.active {
 						emit_note_event(
 							&events,
+							&expr_events,
 							t.pitch,
 							t.start_pos,
 							t.end_pos,
 							sample_rate,
 							bpm,
+							inst,
+							part_pan,
+							line_id,
 						)
 						t.active = false
 					}
@@ -238,32 +373,112 @@ bake_score_events :: proc(
 		}
 	}
 
+	return events, expr_events
+}
+
+bake_score_events :: proc(
+	s: ^score.Score,
+	start_measure: int,
+	sample_rate: i32,
+	bpm: f32 = audio.DEFAULT_BPM,
+) -> [dynamic]audio.Note_Event {
+	events, expr_events := bake_score_playback(s, start_measure, sample_rate, bpm)
+	delete(expr_events)
 	return events
 }
 
-toggle_score_playback :: proc(aud: ^audio.Engine, s: ^score.Score, sel: score.Selection) {
+Playback_Cursor :: struct {
+	start_measure: int,
+	bpm:           f32,
+}
+
+compute_score_playhead :: proc(
+	aud: ^audio.Engine,
+	cursor: Playback_Cursor,
+	s: ^score.Score,
+) -> score.Playhead {
+	if !audio.is_playing(aud) {
+		return {}
+	}
+	total_bars := score.measure_count(s)
+	if total_bars <= 0 {
+		return {}
+	}
+
+	raw_frame := audio.current_frame(aud)
+	lat := u64(audio.BUFFER_FRAMES)
+	audible_frame := raw_frame > lat ? (raw_frame - lat) : 0
+
+	sr := aud.sample_rate > 0 ? aud.sample_rate : audio.SAMPLE_RATE
+	bpm := cursor.bpm > 0.0 ? cursor.bpm : audio.DEFAULT_BPM
+	frames_per_whole := f64(sr) * (240.0 / f64(max(bpm, 1.0)))
+	elapsed_whole := f64(audible_frame) / frames_per_whole
+
+	start_bar := clamp(cursor.start_measure, 0, total_bars - 1)
+	for m_idx in start_bar ..< total_bars {
+		meta := score.measure_meta_at(s, m_idx)
+		cap := theory.measure_capacity(meta)
+		cap_whole := f64(cap.num) / f64(cap.den)
+		if cap_whole <= 0.0 {
+			continue
+		}
+		if elapsed_whole < cap_whole {
+			frac := clamp(f32(elapsed_whole / cap_whole), 0.0, 0.9999)
+			beats := max(1, int(cap.num))
+			beat_num := clamp(int(frac * f32(beats)) + 1, 1, beats)
+			return score.Playhead {
+				active      = true,
+				measure_idx = m_idx,
+				beat_frac   = frac,
+				beat_num    = beat_num,
+			}
+		}
+		elapsed_whole -= cap_whole
+	}
+	return {}
+}
+
+toggle_score_playback :: proc(
+	aud: ^audio.Engine,
+	cursor: ^Playback_Cursor,
+	s: ^score.Score,
+	sel: score.Selection,
+) {
 	if audio.is_playing(aud) {
 		audio.stop(aud)
 	}
 	else {
-		start_score_playback(aud, s, sel)
+		start_score_playback(aud, cursor, s, sel)
 	}
 }
 
-start_score_playback :: proc(aud: ^audio.Engine, s: ^score.Score, sel: score.Selection) -> bool {
+start_score_playback :: proc(
+	aud: ^audio.Engine,
+	cursor: ^Playback_Cursor,
+	s: ^score.Score,
+	sel: score.Selection,
+) -> bool {
+	bpm := audio.DEFAULT_BPM
 	start_bar := sel.active ? sel.start_measure : 0
-	events := bake_score_events(s, start_bar, aud.sample_rate, audio.DEFAULT_BPM)
+	events, expr_events := bake_score_playback(s, start_bar, aud.sample_rate, bpm)
 	if len(events) == 0 && start_bar > 0 {
 		delete(events)
-		events = bake_score_events(s, 0, aud.sample_rate, audio.DEFAULT_BPM)
+		delete(expr_events)
+		start_bar = 0
+		events, expr_events = bake_score_playback(s, 0, aud.sample_rate, bpm)
 	}
 	defer delete(events)
+	defer delete(expr_events)
 
 	if len(events) == 0 {
 		audio.stop(aud)
 		return false
 	}
 
-	audio.play_events(aud, events[:], 0)
+	if cursor != nil {
+		cursor.start_measure = start_bar
+		cursor.bpm = bpm
+	}
+	audio.play_events(aud, events[:], 0, expr_events[:])
 	return true
 }
