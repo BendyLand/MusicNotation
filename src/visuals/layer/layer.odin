@@ -534,6 +534,20 @@ draw_ledger_lines :: proc {
 	draw_ledger_lines_step,
 }
 
+draw_time_sig :: proc(
+	l: ^Layer,
+	atlas: ^Glyph_Atlas,
+	ts: theory.Rational,
+	x, top_center_y, space, em_size: f32,
+	color: [4]f32,
+) {
+	num_w := measure_time_num(atlas, ts.num, em_size)
+	den_w := measure_time_num(atlas, ts.den, em_size)
+	cx := x + max(num_w, den_w) * 0.5
+	draw_time_num(l, atlas, ts.num, cx, top_center_y + 1.0 * space, em_size, color)
+	draw_time_num(l, atlas, ts.den, cx, top_center_y + 3.0 * space, em_size, color)
+}
+
 draw_entry :: proc(
 	l: ^Layer,
 	atlas: ^Glyph_Atlas,
@@ -542,6 +556,8 @@ draw_entry :: proc(
 	bar_acc: ^theory.Bar_Accidental_State,
 	cx, top_center_y, space, line_thick, em_size: f32,
 	color: [4]f32,
+	diatonic_delta: int = 0,
+	chromatic_delta: int = 0,
 ) {
 	kind, dots := theory.classify_duration(entry.duration)
 	if len(entry.notes) == 0 {
@@ -551,7 +567,8 @@ draw_entry :: proc(
 	min_step := max(int)
 	max_step := min(int)
 	for note in entry.notes {
-		st := theory.pitch_to_staff_step(note.pitch, clef)
+		disp_p := theory.transpose_pitch(note.pitch, diatonic_delta, chromatic_delta)
+		st := theory.pitch_to_staff_step(disp_p, clef)
 		if st < min_step {min_step = st}
 		if st > max_step {max_step = st}
 	}
@@ -563,11 +580,13 @@ draw_entry :: proc(
 	head_x := cx - head_w * 0.5
 	draw_ledger_lines(l, cx, top_center_y, min_step, max_step, head_w, space, line_thick, color)
 	for note in entry.notes {
-		st := theory.pitch_to_staff_step(note.pitch, clef)
+		disp_note := note
+		disp_note.pitch = theory.transpose_pitch(note.pitch, diatonic_delta, chromatic_delta)
+		st := theory.pitch_to_staff_step(disp_note.pitch, clef)
 		cy := top_center_y + f32(st) * (space * 0.5)
 		draw_glyph(l, atlas, head_cp, head_x, cy, em_size, color)
-		if theory.should_draw_accidental(bar_acc, note) {
-			acc_cp := theory.accidental_glyph(note.pitch.alter)
+		if theory.should_draw_accidental(bar_acc, disp_note) {
+			acc_cp := theory.accidental_glyph(disp_note.pitch.alter)
 			acc_w := glyph_advance(atlas, acc_cp, em_size)
 			draw_glyph(l, atlas, acc_cp, head_x - acc_w - space * 0.25, cy, em_size, color)
 		}
@@ -603,18 +622,4 @@ draw_entry :: proc(
 			draw_glyph(l, atlas, flag_cp, stem_x, tip_y, em_size, color)
 		}
 	}
-}
-
-draw_time_sig :: proc(
-	l: ^Layer,
-	atlas: ^Glyph_Atlas,
-	ts: theory.Rational,
-	x, top_center_y, space, em_size: f32,
-	color: [4]f32,
-) {
-	num_w := measure_time_num(atlas, ts.num, em_size)
-	den_w := measure_time_num(atlas, ts.den, em_size)
-	cx := x + max(num_w, den_w) * 0.5
-	draw_time_num(l, atlas, ts.num, cx, top_center_y + 1.0 * space, em_size, color)
-	draw_time_num(l, atlas, ts.den, cx, top_center_y + 3.0 * space, em_size, color)
 }

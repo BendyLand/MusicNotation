@@ -56,7 +56,8 @@ from_wizard :: proc(wiz: ^wizard.Wizard_State) -> score.Score {
 
 	for &wp in wiz.parts {
 		part := score.Part {
-			name = strings.clone(layer.text_buf_str(&wp.name)),
+			name      = strings.clone(layer.text_buf_str(&wp.name)),
+			transpose = theory.transposition_from_preset(wp.transpose),
 		}
 		if wp.is_grand {
 			append(&part.staves, build_wizard_staff(.Treble, bars, ts, fifths, wiz.fill_rests))

@@ -69,11 +69,15 @@ compute_wizard_layout :: proc(win_w, win_h: f32) -> Wizard_Layout {
 	l.btn_part_down = {col2_x + ctrl_w + 6.0, ctrl_y, ctrl_w, 26.0}
 	l.btn_part_remove = {col2_x + (ctrl_w + 6.0) * 2.0, ctrl_y, ctrl_w, 26.0}
 
-	l.field_part_name = {col2_x, ctrl_y + 52.0, col2_w, 30.0}
+	l.field_part_name = {col2_x, ctrl_y + 46.0, col2_w, 28.0}
 	clef_w := (col2_w - 16.0) / 5.0
 	for i in 0 ..< 5 {
-		l.btn_part_clef[i] = {col2_x + f32(i) * (clef_w + 4.0), ctrl_y + 92.0, clef_w, 26.0}
+		l.btn_part_clef[i] = {col2_x + f32(i) * (clef_w + 4.0), ctrl_y + 80.0, clef_w, 26.0}
 	}
+	trans_y := ctrl_y + 126.0
+	l.btn_part_trans_prev = {col2_x, trans_y, 32.0, 26.0}
+	l.part_trans_box = {col2_x + 38.0, trans_y, col2_w - 76.0, 26.0}
+	l.btn_part_trans_next = {col2_x + col2_w - 32.0, trans_y, 32.0, 26.0}
 
 	// Step 3: Time & Key
 	half_w := (body_w - 24.0) * 0.5
@@ -427,15 +431,29 @@ draw_wizard :: proc(
 				layer.draw_rect(l, rr, {0.22, 0.46, 0.82, 1.0})
 			}
 			wp := &wiz.parts[p_idx]
-			row_buf: [96]u8
-			tag := wp.is_grand ? "Grand" : theory.clef_to_string(wp.clef)
-			row_str := fmt.bprintf(
-				row_buf[:],
-				"%d. %s  [%s]",
-				p_idx + 1,
-				layer.text_buf_str(&wp.name),
-				tag,
-			)
+			row_buf: [112]u8
+			clef_tag := wp.is_grand ? "Grand" : theory.clef_to_string(wp.clef)
+			tr_tag := theory.transposition_tag(theory.transposition_from_preset(wp.transpose))
+			row_str: string
+			if len(tr_tag) > 0 {
+				row_str = fmt.bprintf(
+					row_buf[:],
+					"%d. %s  [%s, %s]",
+					p_idx + 1,
+					layer.text_buf_str(&wp.name),
+					clef_tag,
+					tr_tag,
+				)
+			}
+			else {
+				row_str = fmt.bprintf(
+					row_buf[:],
+					"%d. %s  [%s]",
+					p_idx + 1,
+					layer.text_buf_str(&wp.name),
+					clef_tag,
+				)
+			}
 			rby := layer.text_baseline_in_rect(text_atlas, rr, 12.0)
 			layer.draw_text_clipped(
 				l,
@@ -476,6 +494,27 @@ draw_wizard :: proc(
 					false,
 				)
 			}
+			layer.draw_text(
+				l,
+				text_atlas,
+				"Transposition",
+				wl.btn_part_trans_prev.x,
+				wl.btn_part_trans_prev.y - 6.0,
+				12.0,
+				label_col,
+			)
+			draw_wizard_button(l, text_atlas, "-", wl.btn_part_trans_prev, false, false)
+			layer.draw_rect(l, wl.part_trans_box, {0.12, 0.13, 0.16, 1.0})
+			layer.draw_rect_outline(l, wl.part_trans_box, 1.0, {0.28, 0.30, 0.35, 1.0})
+			layer.draw_text_centered(
+				l,
+				text_atlas,
+				theory.transposition_label(sel_part.transpose),
+				wl.part_trans_box,
+				12.0,
+				{0.96, 0.97, 0.99, 1.0},
+			)
+			draw_wizard_button(l, text_atlas, "+", wl.btn_part_trans_next, false, false)
 		}
 	case .Time_And_Key:
 		layer.draw_text(
@@ -704,3 +743,4 @@ draw_wizard :: proc(
 	}
 	draw_wizard_button(l, text_atlas, next_label, wl.btn_next, false, next_primary)
 }
+

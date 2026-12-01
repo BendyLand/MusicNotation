@@ -132,3 +132,21 @@ Entry :: struct {
 Voice :: struct {
 	entries: [dynamic]Entry,
 }
+
+Transposition :: struct {
+	diatonic:  i8, // Steps from written to concert (e.g., -1 for Bb Trumpet)
+	chromatic: i8, // Semitones from written to concert (e.g., -2 for Bb Trumpet)
+}
+
+Transposition_Preset :: enum {
+	Concert,
+	Bb_Treble,
+	Bb_Tenor,
+	Eb_Alto,
+	Eb_Sop,
+	F_Horn,
+	A_Clarinet,
+	G_Alto_Flute,
+	Octave_Up,
+	Octave_Down,
+}

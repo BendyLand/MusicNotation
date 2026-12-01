@@ -8,15 +8,6 @@ import "core:slice"
 import "core:strings"
 import sdl "vendor:sdl2"
 
-make_wizard_part :: proc(name: string, clef: theory.Clef, is_grand := false) -> Wizard_Part {
-	wp := Wizard_Part {
-		clef     = clef,
-		is_grand = is_grand,
-	}
-	layer.text_buf_set(&wp.name, name)
-	return wp
-}
-
 wizard_active_buf :: proc(wiz: ^Wizard_State) -> ^layer.Text_Buf {
 	switch wiz.focus {
 	case .None:
@@ -67,7 +58,12 @@ wizard_clamp_scroll :: proc(wiz: ^Wizard_State) {
 }
 
 wizard_clamp_file_scroll :: proc(wiz: ^Wizard_State) {
-	clamp_list_scroll(&wiz.selected_file, &wiz.file_scroll, len(wiz.open_files), WIZ_VISIBLE_FILE_ROWS)
+	clamp_list_scroll(
+		&wiz.selected_file,
+		&wiz.file_scroll,
+		len(wiz.open_files),
+		WIZ_VISIBLE_FILE_ROWS,
+	)
 }
 
 wizard_mouse_up :: proc(wiz: ^Wizard_State) {
@@ -123,12 +119,12 @@ wizard_page_setup :: proc(wiz: ^Wizard_State) -> layer.Page_Setup {
 		dims = dims.yx
 	}
 	return layer.Page_Setup {
-		width_pt       = dims.x,
-		height_pt      = dims.y,
-		margin_top     = 72.0,
-		margin_bottom  = 72.0,
-		margin_left    = 72.0,
-		margin_right   = 54.0,
+		width_pt = dims.x,
+		height_pt = dims.y,
+		margin_top = 72.0,
+		margin_bottom = 72.0,
+		margin_left = 72.0,
+		margin_right = 54.0,
 		staff_space_pt = staff_spaces[wiz.staff_size],
 	}
 }
@@ -219,55 +215,6 @@ wizard_mouse_move :: proc(
 	return false
 }
 
-wizard_apply_ensemble :: proc(wiz: ^Wizard_State, preset: Ensemble_Preset) {
-	clear(&wiz.parts)
-	switch preset {
-	case .Solo:
-		append(&wiz.parts, make_wizard_part("Solo", .Treble, false))
-	case .Grand_Staff:
-		append(&wiz.parts, make_wizard_part("Piano", .Treble, true))
-	case .Choir_SATB:
-		append(&wiz.parts, make_wizard_part("Soprano", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Alto", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Tenor", .Tenor, false))
-		append(&wiz.parts, make_wizard_part("Bass", .Bass, false))
-	case .String_Quartet:
-		append(&wiz.parts, make_wizard_part("Violin I", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Violin II", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Viola", .Alto, false))
-		append(&wiz.parts, make_wizard_part("Violoncello", .Bass, false))
-	case .Brass_Quintet:
-		append(&wiz.parts, make_wizard_part("Trumpet I", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Trumpet II", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Horn in F", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Trombone", .Bass, false))
-		append(&wiz.parts, make_wizard_part("Tuba", .Bass, false))
-	}
-	wiz.selected_part = 0
-	wiz.part_scroll = 0
-	if wiz.focus == .Part_Name {
-		wizard_focus_field(wiz, .Part_Name)
-	}
-}
-
-wizard_add_part :: proc(
-	wiz: ^Wizard_State,
-	name: string,
-	clef: theory.Clef,
-	is_grand := false,
-) -> bool {
-	if len(wiz.parts) >= WIZ_MAX_PARTS {
-		return false
-	}
-	append(&wiz.parts, make_wizard_part(name, clef, is_grand))
-	wiz.selected_part = len(wiz.parts) - 1
-	wizard_clamp_scroll(wiz)
-	if wiz.focus == .Part_Name {
-		wizard_focus_field(wiz, .Part_Name)
-	}
-	return true
-}
-
 @(private = "file")
 wizard_advance_step :: proc(wiz: ^Wizard_State) -> Wizard_Action {
 	switch wiz.step {
@@ -299,13 +246,7 @@ wizard_click_text_field :: proc(
 	r: layer.Rect,
 	mx: f32,
 ) -> Wizard_Action {
-	next_caret := layer.caret_from_click(
-		text_atlas,
-		layer.text_buf_str(tb),
-		r.x + 8.0,
-		mx,
-		13.0,
-	)
+	next_caret := layer.caret_from_click(text_atlas, layer.text_buf_str(tb), r.x + 8.0, mx, 13.0)
 	if wiz.focus != field || !win.shift_held() {
 		wiz.sel_anchor = next_caret
 	}
@@ -644,6 +585,17 @@ wizard_click :: proc(
 					return .Redraw
 				}
 			}
+			preset_count :: len(theory.Transposition_Preset)
+			if layer.rect_contains(wl.btn_part_trans_prev, mx, my) {
+				cur := int(sel_part.transpose)
+				sel_part.transpose = theory.Transposition_Preset((cur - 1 + preset_count) %% preset_count)
+				return .Redraw
+			}
+			if layer.rect_contains(wl.btn_part_trans_next, mx, my) {
+				cur := int(sel_part.transpose)
+				sel_part.transpose = theory.Transposition_Preset((cur + 1) %% preset_count)
+				return .Redraw
+			}
 		}
 	case .Time_And_Key:
 		for ts, i in WIZ_TS_PRESETS {
@@ -713,3 +665,69 @@ wizard_click :: proc(
 	}
 	return .None
 }
+
+make_wizard_part :: proc(
+	name: string,
+	clef: theory.Clef,
+	is_grand := false,
+	transpose: theory.Transposition_Preset = .Concert,
+) -> Wizard_Part {
+	wp := Wizard_Part {
+		clef      = clef,
+		is_grand  = is_grand,
+		transpose = transpose,
+	}
+	layer.text_buf_set(&wp.name, name)
+	return wp
+}
+
+wizard_apply_ensemble :: proc(wiz: ^Wizard_State, preset: Ensemble_Preset) {
+	clear(&wiz.parts)
+	switch preset {
+	case .Solo:
+		append(&wiz.parts, make_wizard_part("Solo", .Treble, false, .Concert))
+	case .Grand_Staff:
+		append(&wiz.parts, make_wizard_part("Piano", .Treble, true, .Concert))
+	case .Choir_SATB:
+		append(&wiz.parts, make_wizard_part("Soprano", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Alto", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Tenor", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Bass", .Bass, false, .Concert))
+	case .String_Quartet:
+		append(&wiz.parts, make_wizard_part("Violin I", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Violin II", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Viola", .Alto, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Violoncello", .Bass, false, .Concert))
+	case .Brass_Quintet:
+		append(&wiz.parts, make_wizard_part("Trumpet I", .Treble, false, .Bb_Treble))
+		append(&wiz.parts, make_wizard_part("Trumpet II", .Treble, false, .Bb_Treble))
+		append(&wiz.parts, make_wizard_part("Horn in F", .Treble, false, .F_Horn))
+		append(&wiz.parts, make_wizard_part("Trombone", .Bass, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Tuba", .Bass, false, .Concert))
+	}
+	wiz.selected_part = 0
+	wiz.part_scroll = 0
+	if wiz.focus == .Part_Name {
+		wizard_focus_field(wiz, .Part_Name)
+	}
+}
+
+wizard_add_part :: proc(
+	wiz: ^Wizard_State,
+	name: string,
+	clef: theory.Clef,
+	is_grand := false,
+	transpose: theory.Transposition_Preset = .Concert,
+) -> bool {
+	if len(wiz.parts) >= WIZ_MAX_PARTS {
+		return false
+	}
+	append(&wiz.parts, make_wizard_part(name, clef, is_grand, transpose))
+	wiz.selected_part = len(wiz.parts) - 1
+	wizard_clamp_scroll(wiz)
+	if wiz.focus == .Part_Name {
+		wizard_focus_field(wiz, .Part_Name)
+	}
+	return true
+}
+

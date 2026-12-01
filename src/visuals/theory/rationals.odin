@@ -197,3 +197,8 @@ inject_remainder_rests :: proc(entries: ^[dynamic]Entry, insert_idx: int, rem: R
 		inject_at(entries, idx, Entry{duration = norm})
 	}
 }
+
+rational_to_seconds :: proc(dur: Rational, bpm: f32) -> f32 {
+	return rational_to_f32(dur) * (240.0 / max(bpm, 1.0))
+}
+

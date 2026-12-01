@@ -63,6 +63,9 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 	if hit(mx, BTN_LOCK_SYS_X) {
 		return .Toggle_System_Lock
 	}
+	if hit(mx, BTN_TRANSPOSE_X) {
+		return .Toggle_Concert_Pitch
+	}
 	if hit(mx, BTN_EXPORT_X) {
 		return .Export_Pdf
 	}
@@ -311,6 +314,54 @@ draw_ui :: proc(
 		divider_col,
 	)
 
+	// Concert Pitch / Transposed View toggle button
+	transposed_view := !s.concert_pitch
+	layer.draw_rect(
+		l,
+		BTN_TRANSPOSE_X,
+		BTN_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		transposed_view ? bg_active : bg_idle,
+	)
+	if transposed_view {
+		b_em: f32 = 13.5
+		flat_em := icon_space * 3.8
+		bw := layer.measure_text(text_atlas, "B", b_em)
+		fw := layer.glyph_advance(atlas, theory.SMUFL_ACCIDENTAL_FLAT, flat_em)
+		total_w := bw + 0.5 + fw
+		tx := BTN_TRANSPOSE_X + (BTN_SIZE - total_w) * 0.5
+		ty := layer.text_baseline_in_rect(text_atlas, BTN_Y, BTN_SIZE, b_em)
+		layer.draw_text(l, text_atlas, "B", tx, ty, b_em, fg_active)
+		layer.draw_glyph(
+			l,
+			atlas,
+			theory.SMUFL_ACCIDENTAL_FLAT,
+			tx + bw + 0.5,
+			ty - 2.5,
+			flat_em,
+			fg_active,
+		)
+	}
+	else {
+		layer.draw_text_centered(
+			l,
+			text_atlas,
+			"C",
+			{BTN_TRANSPOSE_X, BTN_Y, BTN_SIZE, BTN_SIZE},
+			13.5,
+			fg_idle,
+		)
+	}
+	layer.draw_rect(
+		l,
+		BTN_TRANSPOSE_X + BTN_SIZE + 5.0,
+		BTN_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
+
 	// Export PDF button
 	layer.draw_rect(l, BTN_EXPORT_X, BTN_Y, BTN_SIZE, BTN_SIZE, bg_idle)
 	px := BTN_EXPORT_X + 8.0
@@ -328,30 +379,49 @@ draw_ui :: proc(
 	// Bottom status bar
 	status_y := win_h - layer.STATUS_H
 	layer.draw_rect(l, 0, status_y, win_w, layer.STATUS_H, {0.14, 0.15, 0.17, 0.96})
-	status_buf: [192]u8
+	status_buf: [224]u8
 	mode_str := is_playing ? "Playing" : (tool.mode == .Select ? "Select" : "Note Entry")
+	pitch_str := s.concert_pitch ? "Concert" : "Transposed"
 	status_str: string
 	if sel.active {
 		lock_str := sys_locked ? " [Locked]" : ""
 		if sel.start_measure == sel.end_measure && sel.start_staff == sel.end_staff {
 			p_idx, _, p_ok := score.staff_at_flat_index(s, sel.start_staff)
 			part_name := p_ok ? s.parts[p_idx].name : ""
-			status_str = fmt.bprintf(
-				status_buf[:],
-				"%s  |  Bar %d/%d (%s)%s  |  Space: Play  |  Del: Clear  |  Down/Up: Move Line",
-				mode_str,
-				sel.start_measure + 1,
-				total_bars,
-				part_name,
-				lock_str,
-			)
+			tr_tag := p_ok ? theory.transposition_tag(s.parts[p_idx].transpose) : ""
+			if len(tr_tag) > 0 {
+				status_str = fmt.bprintf(
+					status_buf[:],
+					"%s [%s]  |  Bar %d/%d (%s, %s)%s  |  Space: Play  |  C: Pitch  |  Del: Clear",
+					mode_str,
+					pitch_str,
+					sel.start_measure + 1,
+					total_bars,
+					part_name,
+					tr_tag,
+					lock_str,
+				)
+			}
+			else {
+				status_str = fmt.bprintf(
+					status_buf[:],
+					"%s [%s]  |  Bar %d/%d (%s)%s  |  Space: Play  |  C: Pitch  |  Del: Clear",
+					mode_str,
+					pitch_str,
+					sel.start_measure + 1,
+					total_bars,
+					part_name,
+					lock_str,
+				)
+			}
 		}
 		else {
 			staff_cnt := sel.end_staff - sel.start_staff + 1
 			status_str = fmt.bprintf(
 				status_buf[:],
-				"%s  |  Bars %d-%d/%d (%d %s)%s  |  Space: Play  |  Del: Clear",
+				"%s [%s]  |  Bars %d-%d/%d (%d %s)%s  |  Space: Play  |  C: Pitch  |  Del: Clear",
 				mode_str,
+				pitch_str,
 				sel.start_measure + 1,
 				sel.end_measure + 1,
 				total_bars,
@@ -364,8 +434,9 @@ draw_ui :: proc(
 	else {
 		status_str = fmt.bprintf(
 			status_buf[:],
-			"%s  |  %d Bars, %d Pages  |  Space: Play/Stop  |  Ctrl+N: Wizard",
+			"%s [%s]  |  %d Bars, %d Pages  |  Space: Play/Stop  |  C: Pitch  |  Ctrl+N: Wizard",
 			mode_str,
+			pitch_str,
 			total_bars,
 			layout.page_count,
 		)

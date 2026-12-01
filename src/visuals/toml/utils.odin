@@ -72,6 +72,10 @@ get_or :: proc {
 	get_bool,
 }
 
+has_key :: proc(t: ^Table, key: string) -> bool {
+	return key in t.entries
+}
+
 get_table :: proc(t: ^Table, key: string) -> (^Table, bool) {
 	val, ok := t.entries[key]
 	if !ok {

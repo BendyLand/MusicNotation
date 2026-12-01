@@ -14,7 +14,7 @@ apply_layout_action :: proc(
 	s: ^score.Score,
 	fonts: ^layer.Fonts,
 	m_idx: int,
-	op: proc(^score.Score, ^score.Score_Layout, int) -> bool,
+	op: proc(_: ^score.Score, _: ^score.Score_Layout, _: int) -> bool,
 ) -> bool {
 	layout := score.compute_score_layout(s, &fonts.music)
 	if op(s, &layout, m_idx) {
@@ -35,7 +35,8 @@ main_loop :: proc(
 	wiz: ^wizard.Wizard_State,
 	aud: ^audio.Engine,
 	running: ^bool,
-) { for running^ {
+) {
+	for running^ {
 		was_playing := audio.is_playing(aud)
 		events, wait_ok := win.wait_events(scene.window, was_playing ? 30 : -1)
 		if !wait_ok {
@@ -118,6 +119,9 @@ main_loop :: proc(
 					}
 				case .P:
 					audio.trigger_note(aud, 440.0, 0.35)
+				case .C:
+					score.toggle_concert_pitch(s)
+					needs_redraw = true
 				case .Tab:
 					if tool.mode == .Select {
 						tool.mode = .Note_Entry
@@ -130,13 +134,23 @@ main_loop :: proc(
 				case .Down:
 					if tool.mode == .Select &&
 					   sel.active &&
-					   apply_layout_action(s, fonts, sel.start_measure, score.push_measure_next_line) {
+					   apply_layout_action(
+						   s,
+						   fonts,
+						   sel.start_measure,
+						   score.push_measure_next_line,
+					   ) {
 						needs_redraw = true
 					}
 				case .Up:
 					if tool.mode == .Select &&
 					   sel.active &&
-					   apply_layout_action(s, fonts, sel.start_measure, score.pull_measure_prev_line) {
+					   apply_layout_action(
+						   s,
+						   fonts,
+						   sel.start_measure,
+						   score.pull_measure_prev_line,
+					   ) {
 						needs_redraw = true
 					}
 				case .L:
@@ -233,19 +247,37 @@ main_loop :: proc(
 							}
 						case .Push_Measure_Down:
 							if sel.active &&
-							   apply_layout_action(s, fonts, sel.start_measure, score.push_measure_next_line) {
+							   apply_layout_action(
+								   s,
+								   fonts,
+								   sel.start_measure,
+								   score.push_measure_next_line,
+							   ) {
 								needs_redraw = true
 							}
 						case .Pull_Measure_Up:
 							if sel.active &&
-							   apply_layout_action(s, fonts, sel.start_measure, score.pull_measure_prev_line) {
+							   apply_layout_action(
+								   s,
+								   fonts,
+								   sel.start_measure,
+								   score.pull_measure_prev_line,
+							   ) {
 								needs_redraw = true
 							}
 						case .Toggle_System_Lock:
 							if sel.active &&
-							   apply_layout_action(s, fonts, sel.start_measure, score.toggle_system_lock) {
+							   apply_layout_action(
+								   s,
+								   fonts,
+								   sel.start_measure,
+								   score.toggle_system_lock,
+							   ) {
 								needs_redraw = true
 							}
+						case .Toggle_Concert_Pitch:
+							score.toggle_concert_pitch(s)
+							needs_redraw = true
 						case .Export_Pdf:
 							score.export_score_pdf(s, fonts)
 						}
@@ -410,4 +442,3 @@ main :: proc() {
 	visuals.draw_scene(&scene, &s, &fonts, cam, sel, tool, &wiz, drag, false)
 	main_loop(&cam, &scene, &s, &fonts, &sel, &tool, &drag, &wiz, &aud, &running)
 }
-
