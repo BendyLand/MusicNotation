@@ -63,17 +63,14 @@ Formant_Band :: struct {
 	norm:        f32,
 }
 
-// Vocal tract parameters for sawtooth-free choral formant synthesis.
+// Vocal tract parameters for warm, neutral choral synthesis.
 Vocal_Tract :: struct {
-	freq_hz:    f32,
-	inv_f0:     f32,
-	chest_gain: f32,
-	f1_gain:    f32,
-	f2_gain:    f32,
-	f3_gain:    f32,
-	b1:         Formant_Band,
-	b2:         Formant_Band,
-	b3:         Formant_Band,
+	freq_hz: f32,
+	inv_f0:  f32,
+	f1_gain: f32,
+	f2_gain: f32,
+	b1:      Formant_Band,
+	b2:      Formant_Band,
 }
 
 Voice :: struct {
