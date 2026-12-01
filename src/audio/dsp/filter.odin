@@ -4,7 +4,6 @@ import "core:math"
 
 svf_configure :: proc "contextless" (
 	f: ^Svf,
-	freq_hz: f32,
 	cutoff_ratio: f32,
 	cutoff_env_octaves: f32,
 	resonance: f32,
@@ -23,7 +22,8 @@ svf_configure :: proc "contextless" (
 
 	max_fc := sample_rate * 0.45
 	dyn_fc := clamp(0.75 + 0.25 * dyn_scale, 0.55, 1.35)
-	f.base_cutoff_hz = clamp(freq_hz * cutoff_ratio * dyn_fc, 40.0, max_fc)
+	// Multiplying `live_phase_inc` (freq_hz / sample_rate) by `cutoff_scale` yields key-tracked Hz directly.
+	f.cutoff_scale = cutoff_ratio * dyn_fc * sample_rate
 	f.env_octaves = cutoff_env_octaves
 	f.max_cutoff_hz = max_fc
 	f.inv_sr_pi = math.PI / sample_rate
@@ -32,16 +32,23 @@ svf_configure :: proc "contextless" (
 	f.enabled = true
 }
 
-// Steps the linear trapezoidal SVF low-pass output, updating `tan` coefficients every 16 frames.
-svf_step_lp :: proc "contextless" (f: ^Svf, input, mod_contour: f32) -> f32 {
+// Steps the linear trapezoidal SVF low-pass output, gliding cutoff with `live_phase_inc` & `expr` every 16 frames.
+svf_step_lp :: proc "contextless" (
+	f: ^Svf,
+	input: f32,
+	live_phase_inc: f32,
+	mod_contour: f32,
+	expr: f32,
+) -> f32 {
 	if !f.enabled {
 		return input
 	}
 
 	if (f.ctrl_div & 15) == 0 {
-		fc := f.base_cutoff_hz
-		if f.env_octaves != 0.0 {
-			fc *= math.pow_f32(2.0, f.env_octaves * mod_contour)
+		fc := max(live_phase_inc * f.cutoff_scale, 40.0)
+		oct_shift := f.env_octaves * mod_contour + (expr - 1.0) * 1.1
+		if oct_shift != 0.0 {
+			fc *= math.pow_f32(2.0, clamp(oct_shift, -3.0, 4.0))
 		}
 		fc = clamp(fc, 30.0, f.max_cutoff_hz)
 		g := math.tan_f32(fc * f.inv_sr_pi)

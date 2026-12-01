@@ -12,15 +12,27 @@ MAX_VOICES    :: 32
 DEFAULT_BPM  :: f32(120.0)
 DEFAULT_GAIN :: timbre.DEFAULT_GAIN
 
-Instrument :: timbre.Instrument
+Instrument       :: timbre.Instrument
+Articulation     :: timbre.Articulation
+Articulation_Set :: timbre.Articulation_Set
 
 Note_Event :: struct {
+	start_frame:  u64,
+	dur_frames:   u64,
+	freq_hz:      f32,
+	gain:         f32,
+	pan:          f32,              // [-1.0, 1.0]; zero-value 0.0 is dead center
+	instrument:   Instrument,
+	part_id:      u8,               // 0 = ungrouped polyphonic; 1..255 = melodic line identity
+	articulation: Articulation_Set, // Empty {} = normal articulation
+}
+
+// Continuous dynamic expression curve event (crescendos, decrescendos, breath/bow swells).
+Expr_Event :: struct {
 	start_frame: u64,
 	dur_frames:  u64,
-	freq_hz:     f32,
-	gain:        f32,
-	pan:         f32, // [-1.0, 1.0]; zero-value 0.0 is dead center
-	instrument:  Instrument,
+	part_id:     u8,
+	target_expr: f32,
 }
 
 // Heap-allocated so SDL's `userdata` pointer stays valid when `Engine` moves by value.
@@ -29,6 +41,8 @@ Mixer :: struct {
 	reverb:       dsp.Stereo_Reverb,
 	events:       []Note_Event,
 	event_idx:    int,
+	expr_events:  []Expr_Event,
+	expr_idx:     int,
 	frame_cursor: u64,
 	sample_rate:  f32,
 	rng_state:    u32,

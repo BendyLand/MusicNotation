@@ -2,6 +2,9 @@ package audio_dsp
 
 import "../timbre"
 
+WG_BUF_LEN  :: 2048
+WG_BUF_MASK :: WG_BUF_LEN - 1
+
 Waveform :: enum u8 {
 	Sine,
 	Triangle,
@@ -32,18 +35,61 @@ Transient_Shaper :: struct {
 
 // 2-pole linear trapezoidal State-Variable Filter (Cytomic SVF) with 16-frame control-rate decimation.
 Svf :: struct {
-	ic1eq:          f32,
-	ic2eq:          f32,
-	k:              f32,
-	a1:             f32,
-	a2:             f32,
-	a3:             f32,
-	base_cutoff_hz: f32,
-	env_octaves:    f32,
-	max_cutoff_hz:  f32,
-	inv_sr_pi:      f32,
-	ctrl_div:       u8,
-	enabled:        bool,
+	ic1eq:         f32,
+	ic2eq:         f32,
+	k:             f32,
+	a1:            f32,
+	a2:            f32,
+	a3:            f32,
+	cutoff_scale:  f32, // cutoff_ratio * dyn_fc * sample_rate (tracks live gliding phase_inc)
+	env_octaves:   f32,
+	max_cutoff_hz: f32,
+	inv_sr_pi:     f32,
+	ctrl_div:      u8,
+	enabled:       bool,
+}
+
+// Fixed-frequency biquad/trapezoidal band-pass state for wooden soundboard & air-cavity formants.
+Body_Band :: struct {
+	ic1eq: f32,
+	ic2eq: f32,
+	a1:    f32,
+	a2:    f32,
+	a3:    f32,
+}
+
+Body_Resonator :: struct {
+	b1:       Body_Band,
+	b2:       Body_Band,
+	dry_gain: f32,
+	wet_k:    f32,
+	enabled:  bool,
+}
+
+// Karplus-Strong / Thiran fractional-delay circular waveguide string resonator.
+Waveguide :: struct {
+	buf:          [WG_BUF_LEN]f32,
+	write_idx:    u16,
+	delay_int:    u16,
+	pluck_off:    u16,
+	ctrl_div:     u8,
+	ap_coeff:     f32,
+	ap_state:     f32,
+	lp_state:     f32,
+	lp_damp:      f32,
+	lp_delay:     f32,
+	pluck_pos:    f32,
+	feedback:     f32,
+	// Physical pluck displacement pulse + plectrum/finger texture burst
+	pulse_phase:  f32,
+	pulse_step:   f32,
+	pulse_gain:   f32,
+	exc_env:      f32,
+	exc_decay:    f32,
+	exc_lp_state: f32,
+	exc_lp_alpha: f32,
+	exc_gain:     f32,
+	energy_est:   f32,
 }
 
 // Delayed pitch vibrato LFO with hold delay, fade-in ramp, and randomized per-voice phase.
@@ -74,38 +120,50 @@ Vocal_Tract :: struct {
 }
 
 Voice :: struct {
-	stage:           Voice_Stage,
-	mode:            timbre.Osc_Mode,
-	mod_attacking:   bool,
-	has_unison:      bool,
-	// Primary & secondary/modulator oscillators (normalized [0.0, 1.0) phases)
-	phase:           f32,
-	phase_inc:       f32,
-	mod_phase:       f32,
-	mod_phase_inc:   f32,
-	pulse_duty:      f32,
+	stage:            Voice_Stage,
+	mode:             timbre.Osc_Mode,
+	part_id:          u8,
+	mod_attacking:    bool,
+	has_unison:       bool,
+	// Primary & secondary/modulator oscillators + legato/portamento pitch glide
+	phase:            f32,
+	phase_inc:        f32,
+	target_phase_inc: f32,
+	glide_mul:        f32,
+	mod_phase:        f32,
+	mod_phase_inc:    f32,
+	mod_ratio_live:   f32,
+	pulse_duty:       f32,
 	// Amplitude ADSR envelope
-	env:             f32,
-	attack_step:     f32,
-	decay_mul:       f32,
-	sustain_level:   f32,
-	release_mul:     f32,
+	env:              f32,
+	attack_step:      f32,
+	decay_mul:        f32,
+	sustain_level:    f32,
+	release_mul:      f32,
 	// Timbre / brightness contour envelope
-	mod_env:         f32,
-	mod_attack_step: f32,
-	mod_decay_mul:   f32,
-	mod_sustain:     f32,
-	mod_index:       f32,
-	// Physical articulation, subtractive SVF, delayed vibrato & vocal tract
-	transient:       Transient_Shaper,
-	svf:             Svf,
-	vib:             Vibrato,
-	tract:           Vocal_Tract,
-	// Precomputed stereo pan & output gate
-	pan_left:        f32,
-	pan_right:       f32,
-	gain:            f32,
-	frames_rem:      u64,
+	mod_env:          f32,
+	mod_attack_step:  f32,
+	mod_decay_mul:    f32,
+	mod_sustain:      f32,
+	mod_index:        f32,
+	// Continuous mid-note expression curve (crescendos, swells)
+	expr:             f32,
+	expr_target:      f32,
+	expr_step:        f32,
+	// Physical articulation, SVF, body formants, vibrato, vocal tract & waveguide
+	transient:        Transient_Shaper,
+	svf:              Svf,
+	body:             Body_Resonator,
+	vib:              Vibrato,
+	tract:            Vocal_Tract,
+	wg:               Waveguide,
+	// Precomputed stereo pan, smooth gain glide & duration gate
+	pan_left:         f32,
+	pan_right:        f32,
+	gain:             f32,
+	target_gain:      f32,
+	gain_glide_mul:   f32,
+	frames_rem:       u64,
 }
 
 REVERB_COMB_CAP    :: 1792

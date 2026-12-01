@@ -7,7 +7,10 @@ SILENCE_FLOOR :: f32(0.0001) // ~ -80 dB cutoff threshold for exponential tails
 Instrument :: enum u8 {
 	Sine,
 	Piano,
+	Harpsichord,
 	Guitar,
+	Harp,
+	Pizzicato,
 	Mallet,
 	Brass,
 	Flute,
@@ -18,11 +21,21 @@ Instrument :: enum u8 {
 }
 
 Osc_Mode :: enum u8 {
-	Phase_Mod,     // 2-operator phase modulation (Sine, Piano, Guitar, Mallet, Brass, Flute, Clarinet)
+	Phase_Mod,     // 2-operator phase modulation (Sine, Piano, Mallet, Brass, Flute, Clarinet)
 	Poly_Saw,      // PolyBLEP sawtooth (Strings)
 	Poly_Pulse,    // Variable-duty PolyBLEP pulse (Oboe, Bassoon, nasal double reeds)
-	Vocal_Formant, // Smooth glottal + Phase-Aligned Formant vowel synthesis (Choir)
+	Vocal_Formant, // Warm closed-vowel formant synthesis (Choir)
+	Waveguide,     // Karplus-Strong / Thiran fractional-delay physical string resonator (Guitar, Harp, Harpsichord, Pizzicato)
 }
+
+Articulation :: enum u8 {
+	Legato,
+	Portamento,
+	Staccato,
+	Accent,
+}
+
+Articulation_Set :: bit_set[Articulation; u8]
 
 Preset :: struct {
 	mode:               Osc_Mode,
@@ -44,10 +57,18 @@ Preset :: struct {
 	noise_sustain:      f32,
 	noise_decay_sec:    f32,
 	noise_center_hz:    f32,
+	// Waveguide physical string parameters (.Waveguide mode)
+	pluck_pos:          f32,
+	wg_damping:         f32,
 	// Key-tracked subtractive State-Variable Filter
 	cutoff_ratio:       f32,
 	cutoff_env_octaves: f32,
 	resonance:          f32,
+	// Fixed acoustic wooden body formant resonators
+	body_freq_1:        f32,
+	body_freq_2:        f32,
+	body_q:             f32,
+	body_mix:           f32,
 	// Delayed pitch vibrato LFO
 	vib_delay_sec:      f32,
 	vib_rise_sec:       f32,

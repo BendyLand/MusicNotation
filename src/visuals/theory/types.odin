@@ -158,7 +158,10 @@ Sound_Kind :: enum u8 {
 	Auto, // Infer from part name when omitted in legacy TOML files
 	Sine,
 	Piano,
+	Harpsichord,
 	Guitar,
+	Harp,
+	Pizzicato,
 	Mallet,
 	Brass,
 	Flute,

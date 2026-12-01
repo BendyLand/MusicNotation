@@ -44,6 +44,13 @@ transient_configure :: proc "contextless" (
 	ts.a3 = a3
 }
 
+// Triggers a subtle 10% finger/valve/air micro-transient on legato/portamento slurs without full re-attack.
+transient_retrigger_slur :: proc "contextless" (ts: ^Transient_Shaper) {
+	if ts.gain > 0.0 {
+		ts.env = max(ts.env, 0.10)
+	}
+}
+
 // Generates one shaped attack/breath noise sample; skips PRNG and filter math once percussive tail finishes.
 transient_step :: proc "contextless" (
 	ts: ^Transient_Shaper,

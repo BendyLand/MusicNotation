@@ -33,27 +33,103 @@ PRESETS := [Instrument]Preset {
 		cutoff_ratio       = 3.4,
 		cutoff_env_octaves = 2.4,
 		resonance          = 0.75,
-		output_gain        = 1.08,
+		body_freq_1        = 125.0,
+		body_freq_2        = 680.0,
+		body_q             = 2.2,
+		body_mix           = 0.16,
+		output_gain        = 1.10,
+	},
+	.Harpsichord = {
+		mode               = .Waveguide,
+		attack_sec         = 0.001,
+		decay_sec          = 1.450,
+		sustain_level      = 0.0,
+		release_sec        = 0.065, // Crisp felt jack damper on note-off
+		mod_ratio          = 1.0,
+		noise_gain         = 0.62,
+		noise_sustain      = 0.0,
+		noise_decay_sec    = 0.0045,
+		noise_center_hz    = 2600.0,
+		pluck_pos          = 0.09, // Near-bridge quill plectrum nasal bite
+		wg_damping         = 0.11,
+		cutoff_ratio       = 10.0,
+		cutoff_env_octaves = 0.0,
+		resonance          = 0.85,
+		body_freq_1        = 220.0,
+		body_freq_2        = 1750.0,
+		body_q             = 2.6,
+		body_mix           = 0.22,
+		output_gain        = 2.45,
 	},
 	.Guitar = {
-		mode               = .Phase_Mod,
-		attack_sec         = 0.0014,
-		decay_sec          = 1.150,
-		sustain_level      = 0.06,
-		release_sec        = 0.140,
+		mode               = .Waveguide,
+		attack_sec         = 0.0012,
+		decay_sec          = 1.350,
+		sustain_level      = 0.0,
+		release_sec        = 0.160,
 		mod_ratio          = 1.0,
-		mod_index_peak     = 1.45,
-		mod_index_sustain  = 0.18,
-		mod_decay_sec      = 0.095,
-		mod_attack_sec     = 0.001,
-		noise_gain         = 0.22,
+		noise_gain         = 0.42,
 		noise_sustain      = 0.0,
-		noise_decay_sec    = 0.007,
-		noise_center_hz    = 1350.0,
-		cutoff_ratio       = 2.8,
-		cutoff_env_octaves = 2.6,
-		resonance          = 0.95,
-		output_gain        = 1.15,
+		noise_decay_sec    = 0.0065,
+		noise_center_hz    = 1500.0,
+		pluck_pos          = 0.28,
+		wg_damping         = 0.24,
+		cutoff_ratio       = 7.5,
+		cutoff_env_octaves = 0.0,
+		resonance          = 0.80,
+		body_freq_1        = 105.0, // Acoustic guitar Helmholtz air-cavity mode
+		body_freq_2        = 420.0, // Spruce soundboard top-plate resonance
+		body_q             = 2.8,
+		body_mix           = 0.26,
+		vib_delay_sec      = 0.320,
+		vib_rise_sec       = 0.250,
+		vib_rate_hz        = 5.2,
+		vib_depth_cents    = 8.0,
+		output_gain        = 3.35,
+	},
+	.Harp = {
+		mode               = .Waveguide,
+		attack_sec         = 0.0015,
+		decay_sec          = 2.200,
+		sustain_level      = 0.0,
+		release_sec        = 0.380,
+		mod_ratio          = 1.0,
+		noise_gain         = 0.32,
+		noise_sustain      = 0.0,
+		noise_decay_sec    = 0.0075,
+		noise_center_hz    = 1100.0,
+		pluck_pos          = 0.44, // Hollow center-string harp plucking
+		wg_damping         = 0.30,
+		cutoff_ratio       = 6.0,
+		cutoff_env_octaves = 0.0,
+		resonance          = 0.75,
+		body_freq_1        = 140.0,
+		body_freq_2        = 520.0,
+		body_q             = 2.4,
+		body_mix           = 0.24,
+		output_gain        = 3.50,
+	},
+	.Pizzicato = {
+		mode               = .Waveguide,
+		attack_sec         = 0.0012,
+		decay_sec          = 0.380,
+		sustain_level      = 0.0,
+		release_sec        = 0.110,
+		mod_ratio          = 1.0,
+		noise_gain         = 0.45,
+		noise_sustain      = 0.0,
+		noise_decay_sec    = 0.0055,
+		noise_center_hz    = 1050.0,
+		pluck_pos          = 0.32,
+		wg_damping         = 0.38,
+		cutoff_ratio       = 5.5,
+		cutoff_env_octaves = 0.0,
+		resonance          = 0.85,
+		body_freq_1        = 280.0,
+		body_freq_2        = 1950.0,
+		body_q             = 2.8,
+		body_mix           = 0.28,
+		output_gain        = 3.75,
 	},
 	.Mallet = {
 		mode               = .Phase_Mod,
@@ -73,7 +149,11 @@ PRESETS := [Instrument]Preset {
 		cutoff_ratio       = 3.6,
 		cutoff_env_octaves = 1.8,
 		resonance          = 0.80,
-		output_gain        = 1.10,
+		body_freq_1        = 240.0,
+		body_freq_2        = 1080.0,
+		body_q             = 2.2,
+		body_mix           = 0.18,
+		output_gain        = 1.12,
 	},
 	.Brass = {
 		mode               = .Phase_Mod,
@@ -93,7 +173,11 @@ PRESETS := [Instrument]Preset {
 		cutoff_ratio       = 8.5,
 		cutoff_env_octaves = 0.8,
 		resonance          = 0.85,
-		output_gain        = 1.0,
+		body_freq_1        = 680.0,
+		body_freq_2        = 1850.0,
+		body_q             = 2.0,
+		body_mix           = 0.14,
+		output_gain        = 1.02,
 	},
 	.Flute = {
 		mode               = .Phase_Mod,
@@ -107,7 +191,7 @@ PRESETS := [Instrument]Preset {
 		mod_decay_sec      = 0.120,
 		mod_attack_sec     = 0.025,
 		noise_gain         = 0.28,
-		noise_sustain      = 0.11, // ~3% steady air whisper (0.28 * 0.11) after initial 25 ms breath chiff
+		noise_sustain      = 0.11,
 		noise_decay_sec    = 0.025,
 		noise_center_hz    = 2800.0,
 		cutoff_ratio       = 3.0,
@@ -137,11 +221,15 @@ PRESETS := [Instrument]Preset {
 		cutoff_ratio       = 5.0,
 		cutoff_env_octaves = 0.7,
 		resonance          = 1.05,
+		body_freq_1        = 460.0,
+		body_freq_2        = 1480.0,
+		body_q             = 2.2,
+		body_mix           = 0.16,
 		vib_delay_sec      = 0.280,
 		vib_rise_sec       = 0.220,
 		vib_rate_hz        = 5.1,
 		vib_depth_cents    = 8.0,
-		output_gain        = 0.76,
+		output_gain        = 0.78,
 	},
 	.Oboe = {
 		mode               = .Poly_Pulse,
@@ -162,11 +250,15 @@ PRESETS := [Instrument]Preset {
 		cutoff_ratio       = 3.8,
 		cutoff_env_octaves = 0.8,
 		resonance          = 2.40,
+		body_freq_1        = 980.0,
+		body_freq_2        = 2350.0,
+		body_q             = 3.0,
+		body_mix           = 0.22,
 		vib_delay_sec      = 0.250,
 		vib_rise_sec       = 0.200,
 		vib_rate_hz        = 5.6,
 		vib_depth_cents    = 14.0,
-		output_gain        = 1.10,
+		output_gain        = 1.12,
 	},
 	.Strings = {
 		mode               = .Poly_Saw,
@@ -181,17 +273,21 @@ PRESETS := [Instrument]Preset {
 		mod_decay_sec      = 0.240,
 		mod_attack_sec     = 0.045,
 		noise_gain         = 0.14,
-		noise_sustain      = 0.11, // ~1.5% faint continuous high-frequency rosin noise
+		noise_sustain      = 0.11,
 		noise_decay_sec    = 0.030,
 		noise_center_hz    = 3600.0,
 		cutoff_ratio       = 4.5,
 		cutoff_env_octaves = 1.5,
 		resonance          = 1.20,
+		body_freq_1        = 280.0,  // Violin/cello air-cavity Helmholtz resonance
+		body_freq_2        = 2300.0, // Wooden bridge resonance ("bridge hill")
+		body_q             = 2.8,
+		body_mix           = 0.24,
 		vib_delay_sec      = 0.260,
 		vib_rise_sec       = 0.220,
 		vib_rate_hz        = 5.5,
 		vib_depth_cents    = 14.0,
-		output_gain        = 1.30,
+		output_gain        = 1.35,
 	},
 	.Choir = {
 		mode               = .Vocal_Formant,
@@ -256,9 +352,24 @@ contains_ci :: proc "contextless" (s, sub: string) -> bool {
 }
 
 instrument_for_part_name :: proc "contextless" (name: string) -> Instrument {
-	// Check multi-word woodwind/brass/string variants before bare vocal voice names (Alto/Tenor/Bass).
+	// Check specific multi-word / plucked / woodwind variants before bare vocal voice names (Alto/Tenor/Bass).
+	if contains_ci(name, "harpsichord") || contains_ci(name, "clavinet") || contains_ci(name, "cembalo") {
+		return .Harpsichord
+	}
+	if contains_ci(name, "harp") {
+		return .Harp
+	}
+	if contains_ci(name, "pizz") {
+		return .Pizzicato
+	}
 	if contains_ci(name, "flute") || contains_ci(name, "piccolo") || contains_ci(name, "recorder") {
 		return .Flute
+	}
+	if contains_ci(name, "guitar") ||
+	   contains_ci(name, "lute") ||
+	   contains_ci(name, "mandolin") ||
+	   contains_ci(name, "ukulele") {
+		return .Guitar
 	}
 	if contains_ci(name, "oboe") ||
 	   contains_ci(name, "english horn") ||
@@ -278,13 +389,6 @@ instrument_for_part_name :: proc "contextless" (name: string) -> Instrument {
 	   contains_ci(name, "tuba") ||
 	   contains_ci(name, "brass") {
 		return .Brass
-	}
-	if contains_ci(name, "guitar") ||
-	   contains_ci(name, "harp") ||
-	   contains_ci(name, "lute") ||
-	   contains_ci(name, "mandolin") ||
-	   contains_ci(name, "ukulele") {
-		return .Guitar
 	}
 	if contains_ci(name, "violin") ||
 	   contains_ci(name, "viola") ||

@@ -78,13 +78,19 @@ destroy :: proc(e: ^Engine) {
 	}
 	if e.mixer != nil {
 		delete(e.mixer.events)
+		delete(e.mixer.expr_events)
 		free(e.mixer)
 		e.mixer = nil
 	}
 	sdl.QuitSubSystem({.AUDIO})
 }
 
-play_events :: proc(e: ^Engine, events: []Note_Event, start_frame: u64 = 0) {
+play_events :: proc(
+	e: ^Engine,
+	events: []Note_Event,
+	start_frame: u64 = 0,
+	expr_events: []Expr_Event = nil,
+) {
 	if e.dev == 0 || e.mixer == nil {
 		return
 	}
@@ -99,17 +105,34 @@ play_events :: proc(e: ^Engine, events: []Note_Event, start_frame: u64 = 0) {
 		start_idx += 1
 	}
 
+	owned_expr: []Expr_Event
+	expr_start_idx := 0
+	if len(expr_events) > 0 {
+		owned_expr = slice.clone(expr_events)
+		slice.sort_by(owned_expr, proc(a, b: Expr_Event) -> bool {
+			return a.start_frame < b.start_frame
+		})
+		for expr_start_idx < len(owned_expr) && owned_expr[expr_start_idx].start_frame < start_frame {
+			expr_start_idx += 1
+		}
+	}
+
 	old_events: []Note_Event
+	old_expr: []Expr_Event
 	sdl.LockAudioDevice(e.dev)
 	old_events = e.mixer.events
+	old_expr = e.mixer.expr_events
 	mixer_release_all(e.mixer, false)
 	e.mixer.events = owned
 	e.mixer.event_idx = start_idx
+	e.mixer.expr_events = owned_expr
+	e.mixer.expr_idx = expr_start_idx
 	e.mixer.frame_cursor = start_frame
 	e.mixer.playing = len(owned) > start_idx
 	sdl.UnlockAudioDevice(e.dev)
 
 	delete(old_events)
+	delete(old_expr)
 }
 
 stop :: proc(e: ^Engine, hard: bool = false) {
