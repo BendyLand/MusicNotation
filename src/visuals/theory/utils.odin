@@ -499,18 +499,20 @@ key_sig_name :: proc(fifths: i8, is_minor: bool) -> string {
 
 @(rodata)
 CLEF_NAMES := [Clef]string {
-	.Treble = "treble",
-	.Bass   = "bass",
-	.Alto   = "alto",
-	.Tenor  = "tenor",
+	.Treble     = "treble",
+	.Treble_8vb = "treble_8vb",
+	.Bass       = "bass",
+	.Alto       = "alto",
+	.Tenor      = "tenor",
 }
 
 @(rodata)
 CLEF_TOP_LINE_DIATONIC := [Clef]int {
-	.Treble = 5 * 7 + int(Step.F),
-	.Bass   = 3 * 7 + int(Step.A),
-	.Alto   = 4 * 7 + int(Step.G),
-	.Tenor  = 4 * 7 + int(Step.E),
+	.Treble     = 5 * 7 + int(Step.F),
+	.Treble_8vb = 4 * 7 + int(Step.F),
+	.Bass       = 3 * 7 + int(Step.A),
+	.Alto       = 4 * 7 + int(Step.G),
+	.Tenor      = 4 * 7 + int(Step.E),
 }
 
 clef_to_string :: proc(c: Clef) -> string {
@@ -518,6 +520,9 @@ clef_to_string :: proc(c: Clef) -> string {
 }
 
 string_to_clef :: proc(s: string) -> Clef {
+	if s == "treble8vb" {
+		return .Treble_8vb
+	}
 	for name, clef in CLEF_NAMES {
 		if s == name {
 			return clef

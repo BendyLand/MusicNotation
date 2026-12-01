@@ -340,10 +340,11 @@ draw_clef :: proc(
 ) {
 	@(static, rodata)
 	clef_offsets := [theory.Clef]f32 {
-		.Treble = 3.0,
-		.Bass   = 1.0,
-		.Alto   = 2.0,
-		.Tenor  = 1.0,
+		.Treble     = 3.0,
+		.Treble_8vb = 3.0,
+		.Bass       = 1.0,
+		.Alto       = 2.0,
+		.Tenor      = 1.0,
 	}
 	y := top_center_y + clef_offsets[clef] * space
 	draw_glyph(l, atlas, theory.clef_glyph(clef), x, y, em_size, color)
@@ -359,17 +360,19 @@ draw_key_sig :: proc(
 ) -> f32 {
 	@(static, rodata)
 	sharp_steps := [theory.Clef][7]int {
-		.Treble = {0, 3, -1, 2, 5, 1, 4},
-		.Bass   = {2, 5, 1, 4, 7, 3, 6},
-		.Alto   = {1, 4, 0, 3, 6, 2, 5},
-		.Tenor  = {6, 2, 5, 1, 4, 0, 3},
+		.Treble     = {0, 3, -1, 2, 5, 1, 4},
+		.Treble_8vb = {0, 3, -1, 2, 5, 1, 4},
+		.Bass       = {2, 5, 1, 4, 7, 3, 6},
+		.Alto       = {1, 4, 0, 3, 6, 2, 5},
+		.Tenor      = {6, 2, 5, 1, 4, 0, 3},
 	}
 	@(static, rodata)
 	flat_steps := [theory.Clef][7]int {
-		.Treble = {4, 1, 5, 2, 6, 3, 7},
-		.Bass   = {6, 3, 7, 4, 8, 5, 9},
-		.Alto   = {5, 2, 6, 3, 7, 4, 8},
-		.Tenor  = {3, 0, 4, 1, 5, 2, 6},
+		.Treble     = {4, 1, 5, 2, 6, 3, 7},
+		.Treble_8vb = {4, 1, 5, 2, 6, 3, 7},
+		.Bass       = {6, 3, 7, 4, 8, 5, 9},
+		.Alto       = {5, 2, 6, 3, 7, 4, 8},
+		.Tenor      = {3, 0, 4, 1, 5, 2, 6},
 	}
 	x := start_x
 	count := min(abs(int(fifths)), 7)

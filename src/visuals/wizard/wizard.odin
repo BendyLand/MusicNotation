@@ -505,11 +505,12 @@ wizard_click :: proc(
 			is_grand: bool,
 		}
 		@(static, rodata)
-		add_specs := [5]Add_Spec {
+		add_specs := [6]Add_Spec {
 			{"Treble", .Treble, false},
 			{"Bass", .Bass, false},
 			{"Alto", .Alto, false},
 			{"Tenor", .Tenor, false},
+			{"Tenor", .Treble_8vb, false},
 			{"Piano", .Treble, true},
 		}
 		for spec, i in add_specs {
@@ -572,9 +573,9 @@ wizard_click :: proc(
 					mx,
 				)
 			}
-			for i in 0 ..< 5 {
+			for i in 0 ..< 6 {
 				if layer.rect_contains(wl.btn_part_clef[i], mx, my) {
-					if i == 4 {
+					if i == 5 {
 						sel_part.is_grand = true
 						sel_part.clef = .Treble
 					}
@@ -691,7 +692,7 @@ wizard_apply_ensemble :: proc(wiz: ^Wizard_State, preset: Ensemble_Preset) {
 	case .Choir_SATB:
 		append(&wiz.parts, make_wizard_part("Soprano", .Treble, false, .Concert))
 		append(&wiz.parts, make_wizard_part("Alto", .Treble, false, .Concert))
-		append(&wiz.parts, make_wizard_part("Tenor", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Tenor", .Treble_8vb, false, .Concert))
 		append(&wiz.parts, make_wizard_part("Bass", .Bass, false, .Concert))
 	case .String_Quartet:
 		append(&wiz.parts, make_wizard_part("Violin I", .Treble, false, .Concert))

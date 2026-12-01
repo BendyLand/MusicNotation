@@ -2,10 +2,11 @@ package theory
 
 @(rodata)
 CLEF_GLYPHS := [Clef]rune {
-	.Treble = SMUFL_G_CLEF,
-	.Bass   = SMUFL_F_CLEF,
-	.Alto   = SMUFL_C_CLEF,
-	.Tenor  = SMUFL_C_CLEF,
+	.Treble     = SMUFL_G_CLEF,
+	.Treble_8vb = SMUFL_G_CLEF_8VB,
+	.Bass       = SMUFL_F_CLEF,
+	.Alto       = SMUFL_C_CLEF,
+	.Tenor      = SMUFL_C_CLEF,
 }
 
 @(rodata)

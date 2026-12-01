@@ -54,6 +54,7 @@ compute_wizard_layout :: proc(win_w, win_h: f32) -> Wizard_Layout {
 	l.btn_add_part[2] = {body_x, body_y + 230.0, add_w, 26.0}
 	l.btn_add_part[3] = {body_x + add_w + 6.0, body_y + 230.0, add_w, 26.0}
 	l.btn_add_part[4] = {body_x, body_y + 262.0, col1_w, 26.0}
+	l.btn_add_part[5] = {body_x, body_y + 294.0, col1_w, 26.0}
 
 	col2_x := body_x + col1_w + 20.0
 	col2_w := body_w - col1_w - 20.0
@@ -70,8 +71,8 @@ compute_wizard_layout :: proc(win_w, win_h: f32) -> Wizard_Layout {
 	l.btn_part_remove = {col2_x + (ctrl_w + 6.0) * 2.0, ctrl_y, ctrl_w, 26.0}
 
 	l.field_part_name = {col2_x, ctrl_y + 46.0, col2_w, 28.0}
-	clef_w := (col2_w - 16.0) / 5.0
-	for i in 0 ..< 5 {
+	clef_w := (col2_w - 20.0) / 6.0
+	for i in 0 ..< 6 {
 		l.btn_part_clef[i] = {col2_x + f32(i) * (clef_w + 4.0), ctrl_y + 80.0, clef_w, 26.0}
 	}
 	trans_y := ctrl_y + 126.0
@@ -403,8 +404,16 @@ draw_wizard :: proc(
 			12.0,
 			label_col,
 		)
-		add_labels := [5]string{"+ Treble", "+ Bass", "+ Alto", "+ Tenor", "+ Grand Staff"}
-		for i in 0 ..< 5 {
+		@(static, rodata)
+		add_labels := [6]string{
+			"+ Treble",
+			"+ Bass",
+			"+ Alto",
+			"+ Tenor",
+			"+ Treble 8vb (Tenor)",
+			"+ Grand Staff",
+		}
+		for i in 0 ..< 6 {
 			draw_wizard_button(l, text_atlas, add_labels[i], wl.btn_add_part[i], false, false)
 		}
 		hdr_buf: [64]u8
@@ -481,10 +490,11 @@ draw_wizard :: proc(
 				wiz.sel_anchor,
 				wl.field_part_name,
 			)
-			clef_labels := [5]string{"Treble", "Bass", "Alto", "Tenor", "Grand"}
-			for i in 0 ..< 5 {
+			@(static, rodata)
+			clef_labels := [6]string{"Treble", "Tr.8vb", "Bass", "Alto", "Tenor", "Grand"}
+			for i in 0 ..< 6 {
 				is_act :=
-					(i == 4) ? sel_part.is_grand : (!sel_part.is_grand && sel_part.clef == theory.Clef(i))
+					(i == 5) ? sel_part.is_grand : (!sel_part.is_grand && sel_part.clef == theory.Clef(i))
 				draw_wizard_button(
 					l,
 					text_atlas,
