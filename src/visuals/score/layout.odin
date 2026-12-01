@@ -103,81 +103,6 @@ beat_to_x :: proc(notes_x0, usable_w, space: f32, offset, cap: theory.Rational) 
 	return notes_x0 + left_pad + (off_f / cap_f) * span
 }
 
-system_header_width :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, start_m: int) -> f32 {
-	space := s.page.staff_space_pt
-	em_size := space * 4.0
-	fallback_w :=
-		space * 0.8 + layer.glyph_advance(atlas, theory.SMUFL_G_CLEF, em_size) + space * 0.9
-	max_w: f32 = 0.0
-	for &part in s.parts {
-		for &staff in part.staves {
-			w :=
-				space * 0.8 +
-				layer.glyph_advance(atlas, theory.clef_glyph(staff.clef), em_size) +
-				space * 0.9
-			if start_m < len(staff.measures) {
-				meta := staff.measures[start_m].meta
-				fifths := abs(int(meta.key_sig))
-				if fifths > 0 {
-					w += f32(fifths) * space * 1.05 + space * 0.6
-				}
-				show_time :=
-					start_m == 0 ||
-					(start_m > 0 && meta.time_sig != staff.measures[start_m - 1].meta.time_sig)
-				if show_time {
-					ts := meta.time_sig
-					ts_w := max(
-						layer.measure_time_num(atlas, ts.num, em_size),
-						layer.measure_time_num(atlas, ts.den, em_size),
-					)
-					w += ts_w + space * 1.4
-				}
-			}
-			max_w = max(max_w, w)
-		}
-	}
-	return max_w > 0.0 ? max_w : fallback_w
-}
-
-measure_notes_bounds :: proc(
-	staff: ^Staff,
-	m_idx: int,
-	sys: System_Layout,
-	space: f32,
-	atlas: ^layer.Glyph_Atlas,
-) -> (
-	notes_x0, usable_w: f32,
-) {
-	bar_x := sys.music_x0 + f32(m_idx - sys.start_measure) * sys.measure_w
-	notes_x0 = bar_x
-	em_size := space * 4.0
-
-	if m_idx > sys.start_measure && m_idx < len(staff.measures) {
-		sm := &staff.measures[m_idx]
-		prev_meta := staff.measures[m_idx - 1].meta
-		key_changed := sm.meta.key_sig != prev_meta.key_sig
-		time_changed := sm.meta.time_sig != prev_meta.time_sig
-		if key_changed || time_changed {
-			sig_x := bar_x + space * 0.6
-			if key_changed && sm.meta.key_sig != 0 {
-				sig_x += f32(min(abs(int(sm.meta.key_sig)), 7)) * space * 1.05 + space * 0.5
-			}
-			if time_changed {
-				ts := sm.meta.time_sig
-				ts_w := max(
-					layer.measure_time_num(atlas, ts.num, em_size),
-					layer.measure_time_num(atlas, ts.den, em_size),
-				)
-				sig_x += ts_w + space * 0.6
-			}
-			notes_x0 = sig_x
-		}
-	}
-
-	usable_w = max(space * 2.0, (bar_x + sys.measure_w) - notes_x0)
-	return notes_x0, usable_w
-}
-
 select_all_measures :: proc(s: ^Score) -> Selection {
 	staves := total_staff_count(s)
 	bars := measure_count(s)
@@ -281,10 +206,26 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 	return layout
 }
 
-hit_test_measure :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, world_pos: [2]f32) -> Selection {
-	layout := compute_score_layout(s, atlas)
-	hit_pad_y := layout.space * 3.0
+@(private = "file")
+Measure_Hit :: struct {
+	sys:         System_Layout,
+	part_idx:    int,
+	staff_idx:   int,
+	flat_staff:  int,
+	measure_idx: int,
+	staff_y:     f32,
+}
 
+@(private = "file")
+locate_measure_at_world :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	world_pos: [2]f32,
+	pad_y: f32,
+) -> (
+	hit: Measure_Hit,
+	ok: bool,
+) {
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
 		if world_pos.x < sys.music_x0 {
@@ -298,25 +239,41 @@ hit_test_measure :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, world_pos: [2]f32
 
 		staff_y := sys.y
 		flat_s := 0
-		for &part in s.parts {
-			for &staff in part.staves {
+		for &part, p_idx in s.parts {
+			for &staff, s_idx in part.staves {
 				if m_idx < len(staff.measures) &&
-				   world_pos.y >= staff_y - hit_pad_y &&
-				   world_pos.y <= staff_y + layout.staff_h + hit_pad_y {
-					return Selection {
-						active = true,
-						start_staff = flat_s,
-						end_staff = flat_s,
-						start_measure = m_idx,
-						end_measure = m_idx,
-					}
+				   world_pos.y >= staff_y - pad_y &&
+				   world_pos.y <= staff_y + layout.staff_h + pad_y {
+					return Measure_Hit {
+						sys         = sys,
+						part_idx    = p_idx,
+						staff_idx   = s_idx,
+						flat_staff  = flat_s,
+						measure_idx = m_idx,
+						staff_y     = staff_y,
+					}, true
 				}
 				staff_y += layout.staff_step_y
 				flat_s += 1
 			}
 		}
 	}
-	return {}
+	return {}, false
+}
+
+hit_test_measure :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, world_pos: [2]f32) -> Selection {
+	layout := compute_score_layout(s, atlas)
+	hit, ok := locate_measure_at_world(s, &layout, world_pos, layout.space * 3.0)
+	if !ok {
+		return {}
+	}
+	return Selection {
+		active        = true,
+		start_staff   = hit.flat_staff,
+		end_staff     = hit.flat_staff,
+		start_measure = hit.measure_idx,
+		end_measure   = hit.measure_idx,
+	}
 }
 
 select_measures_in_rect :: proc(
@@ -377,6 +334,96 @@ select_measures_in_rect :: proc(
 	}
 }
 
+system_header_width :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, start_m: int) -> f32 {
+	space := s.page.staff_space_pt
+	em_size := space * 4.0
+	fallback_w :=
+		space * 0.8 + layer.glyph_advance(atlas, theory.SMUFL_G_CLEF, em_size) + space * 0.9
+	max_w: f32 = 0.0
+	for &part in s.parts {
+		for &staff in part.staves {
+			w :=
+				space * 0.8 +
+				layer.glyph_advance(atlas, theory.clef_glyph(staff.clef), em_size) +
+				space * 0.9
+			if start_m < len(staff.measures) {
+				meta := staff.measures[start_m].meta
+				_, _, disp_key := theory.effective_transposition(
+					part.transpose,
+					meta.key_sig,
+					!s.concert_pitch,
+				)
+				fifths := abs(int(disp_key))
+				if fifths > 0 {
+					w += f32(fifths) * space * 1.05 + space * 0.6
+				}
+				show_time :=
+					start_m == 0 ||
+					(start_m > 0 && meta.time_sig != staff.measures[start_m - 1].meta.time_sig)
+				if show_time {
+					ts := meta.time_sig
+					ts_w := max(
+						layer.measure_time_num(atlas, ts.num, em_size),
+						layer.measure_time_num(atlas, ts.den, em_size),
+					)
+					w += ts_w + space * 1.4
+				}
+			}
+			max_w = max(max_w, w)
+		}
+	}
+	return max_w > 0.0 ? max_w : fallback_w
+}
+
+measure_notes_bounds :: proc(
+	staff: ^Staff,
+	transpose: theory.Transposition,
+	display_transposed: bool,
+	m_idx: int,
+	sys: System_Layout,
+	space: f32,
+	atlas: ^layer.Glyph_Atlas,
+) -> (
+	notes_x0, usable_w: f32,
+) {
+	bar_x := sys.music_x0 + f32(m_idx - sys.start_measure) * sys.measure_w
+	notes_x0 = bar_x
+	em_size := space * 4.0
+	if m_idx > sys.start_measure && m_idx < len(staff.measures) {
+		sm := &staff.measures[m_idx]
+		prev_meta := staff.measures[m_idx - 1].meta
+		_, _, cur_key := theory.effective_transposition(
+			transpose,
+			sm.meta.key_sig,
+			display_transposed,
+		)
+		_, _, prev_key := theory.effective_transposition(
+			transpose,
+			prev_meta.key_sig,
+			display_transposed,
+		)
+		key_changed := cur_key != prev_key
+		time_changed := sm.meta.time_sig != prev_meta.time_sig
+		if key_changed || time_changed {
+			sig_x := bar_x + space * 0.6
+			if key_changed && cur_key != 0 {
+				sig_x += f32(min(abs(int(cur_key)), 7)) * space * 1.05 + space * 0.5
+			}
+			if time_changed {
+				ts := sm.meta.time_sig
+				ts_w := max(
+					layer.measure_time_num(atlas, ts.num, em_size),
+					layer.measure_time_num(atlas, ts.den, em_size),
+				)
+				sig_x += ts_w + space * 0.6
+			}
+			notes_x0 = sig_x
+		}
+	}
+	usable_w = max(space * 2.0, (bar_x + sys.measure_w) - notes_x0)
+	return notes_x0, usable_w
+}
+
 resolve_note_target :: proc(
 	s: ^Score,
 	atlas: ^layer.Glyph_Atlas,
@@ -387,72 +434,35 @@ resolve_note_target :: proc(
 	if world_pos.x > s.page.margin_left + layout.staff_w {
 		return {}
 	}
-
-	band_pad := layout.space * 4.5
-	found_part := -1
-	found_staff := -1
-	found_m := -1
-	found_staff_y: f32 = 0.0
-	found_sys: System_Layout
-
-	for sys_idx in 0 ..< layout.system_count {
-		sys := layout.systems[sys_idx]
-		if world_pos.x < sys.music_x0 {
-			continue
-		}
-		local_m := int((world_pos.x - sys.music_x0) / sys.measure_w)
-		m_idx := sys.start_measure + local_m
-		if local_m < 0 || m_idx >= sys.end_measure {
-			continue
-		}
-
-		staff_y := sys.y
-		for &part, p_idx in s.parts {
-			for &staff, s_idx in part.staves {
-				if m_idx < len(staff.measures) &&
-				   world_pos.y >= staff_y - band_pad &&
-				   world_pos.y <= staff_y + layout.staff_h + band_pad {
-					found_part = p_idx
-					found_staff = s_idx
-					found_m = m_idx
-					found_staff_y = staff_y
-					found_sys = sys
-					break
-				}
-				staff_y += layout.staff_step_y
-			}
-			if found_part >= 0 {
-				break
-			}
-		}
-		if found_part >= 0 {
-			break
-		}
-	}
-	if found_part < 0 {
+	hit, hit_ok := locate_measure_at_world(s, &layout, world_pos, layout.space * 4.5)
+	if !hit_ok {
 		return {}
 	}
-
-	staff := &s.parts[found_part].staves[found_staff]
-	sm := &staff.measures[found_m]
-	top_center_y := found_staff_y + layout.line_thick * 0.5
+	part := &s.parts[hit.part_idx]
+	staff := &part.staves[hit.staff_idx]
+	sm := &staff.measures[hit.measure_idx]
+	top_center_y := hit.staff_y + layout.line_thick * 0.5
 	half_space := layout.space * 0.5
 	rel := (world_pos.y - top_center_y) / half_space
 	staff_step := clamp(int(rel >= 0.0 ? rel + 0.5 : rel - 0.5), -10, 18)
-
-	notes_x0, usable_w := measure_notes_bounds(staff, found_m, found_sys, layout.space, atlas)
+	notes_x0, usable_w := measure_notes_bounds(
+		staff,
+		part.transpose,
+		!s.concert_pitch,
+		hit.measure_idx,
+		hit.sys,
+		layout.space,
+		atlas,
+	)
 	cap := theory.measure_capacity(sm.meta)
-
 	entries: []theory.Entry
 	if len(sm.voices) > 0 {
 		entries = sm.voices[0].entries[:]
 	}
-
 	used := theory.voice_duration_sum(entries)
 	effective_cap := theory.rational_cmp(used, cap) > 0 ? used : cap
 	rem := theory.rational_sub(cap, used)
 	has_room := theory.rational_cmp(rem, {0, 1}) > 0
-
 	best_idx := -1
 	best_cx: f32 = 0.0
 	best_dist := max(f32)
@@ -467,19 +477,16 @@ resolve_note_target :: proc(
 		}
 		cur_off = theory.rational_add(cur_off, e.duration)
 	}
-
 	target := Note_Target {
-		part_idx     = found_part,
-		staff_idx    = found_staff,
-		measure_idx  = found_m,
+		part_idx     = hit.part_idx,
+		staff_idx    = hit.staff_idx,
+		measure_idx  = hit.measure_idx,
 		top_center_y = top_center_y,
 		staff_step   = staff_step,
 		clef         = staff.clef,
 	}
-
 	req_dur := theory.note_kind_to_rational(tool.duration)
 	stop_idx := len(entries)
-
 	if best_idx >= 0 && (!has_room || best_dist <= layout.space * 1.35) {
 		target.kind = .Existing_Entry
 		target.entry_idx = best_idx
@@ -512,41 +519,46 @@ resolve_note_target :: proc(
 	else {
 		return {}
 	}
-
-	bar_acc := theory.accidental_state_before(sm.meta.key_sig, entries, stop_idx)
-	base_pitch := theory.staff_step_to_pitch(staff_step, staff.clef, 0)
-	oct := clamp(int(base_pitch.octave), 0, len(bar_acc.active) - 1)
-	active_alter := bar_acc.active[oct][base_pitch.step]
-
-	alter := active_alter
-	switch tool.accidental {
-	case .None:
-		alter = active_alter
-	case .Flat:
-		alter = -1
-	case .Natural:
-		alter = 0
-	case .Sharp:
-		alter = 1
+	d_to_written, c_to_written, written_key := theory.effective_transposition(
+		part.transpose,
+		sm.meta.key_sig,
+		!s.concert_pitch,
+	)
+	bar_acc := theory.accidental_state_before(
+		written_key,
+		entries,
+		stop_idx,
+		d_to_written,
+		c_to_written,
+	)
+	base_written := theory.staff_step_to_pitch(staff_step, staff.clef, 0)
+	oct := clamp(int(base_written.octave), 0, len(bar_acc.active) - 1)
+	active_alter := bar_acc.active[oct][base_written.step]
+	acc_alters := [theory.Accidental_Override]i8 {
+		.None    = active_alter,
+		.Flat    = -1,
+		.Natural = 0,
+		.Sharp   = 1,
 	}
-
-	target.pitch = theory.Pitch {
-		step   = base_pitch.step,
-		octave = base_pitch.octave,
-		alter  = alter,
+	written_alter := acc_alters[tool.accidental]
+	target.written_pitch = theory.Pitch {
+		step   = base_written.step,
+		octave = base_written.octave,
+		alter  = written_alter,
 	}
-	target.draw_acc = !tool.is_rest && (alter != active_alter)
-
+	target.pitch = theory.transpose_pitch(target.written_pitch, -d_to_written, -c_to_written)
+	target.draw_acc = !tool.is_rest && (written_alter != active_alter)
 	if target.kind == .Existing_Entry && !tool.is_rest {
 		for n in entries[target.entry_idx].notes {
-			if n.pitch.step == target.pitch.step && n.pitch.octave == target.pitch.octave {
-				if tool.accidental == .None || n.pitch.alter == target.pitch.alter {
+			disp_p := theory.transpose_pitch(n.pitch, d_to_written, c_to_written)
+			if disp_p.step == target.written_pitch.step &&
+			   disp_p.octave == target.written_pitch.octave {
+				if tool.accidental == .None || disp_p.alter == target.written_pitch.alter {
 					target.will_delete = true
 				}
 				break
 			}
 		}
 	}
-
 	return target
 }

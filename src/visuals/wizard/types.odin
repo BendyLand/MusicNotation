@@ -9,6 +9,9 @@ WIZ_MAX_PARTS         :: 16
 WIZ_VISIBLE_PART_ROWS :: 5
 WIZ_VISIBLE_FILE_ROWS :: 9
 
+@(rodata)
+WIZ_TS_PRESETS := [6]theory.Rational{{4, 4}, {3, 4}, {2, 4}, {6, 8}, {2, 2}, {12, 8}}
+
 Wizard_Field :: enum {
 	None,
 	Title,
@@ -52,12 +55,6 @@ Wizard_Action :: enum {
 	Open_File,
 }
 
-Wizard_Part :: struct {
-	name:     layer.Text_Buf,
-	clef:     theory.Clef,
-	is_grand: bool,
-}
-
 Wizard_State :: struct {
 	active:         bool,
 	can_cancel:     bool,
@@ -85,48 +82,59 @@ Wizard_State :: struct {
 	file_scroll:    int,
 }
 
-Wizard_Layout :: struct {
-	card:            layer.Rect,
-	btn_open_mode:   layer.Rect,
-	btn_cancel:      layer.Rect,
-	btn_back:        layer.Rect,
-	btn_next:        layer.Rect,
-	// Step 1: Document
-	field_title:     layer.Rect,
-	field_subtitle:  layer.Rect,
-	field_composer:  layer.Rect,
-	btn_staff_size:  [3]layer.Rect,
-	btn_page_size:   [3]layer.Rect,
-	btn_orient:      [2]layer.Rect,
-	page_preview:    layer.Rect,
-	// Step 2: Instruments
-	btn_ensemble:    [5]layer.Rect,
-	btn_add_part:    [5]layer.Rect,
-	part_list:       layer.Rect,
-	part_rows:       [WIZ_VISIBLE_PART_ROWS]layer.Rect,
-	btn_part_up:     layer.Rect,
-	btn_part_down:   layer.Rect,
-	btn_part_remove: layer.Rect,
-	field_part_name: layer.Rect,
-	btn_part_clef:   [5]layer.Rect,
-	// Step 3: Time & Key
-	btn_ts_preset:   [6]layer.Rect,
-	btn_ts_num_dec:  layer.Rect,
-	btn_ts_num_inc:  layer.Rect,
-	ts_num_box:      layer.Rect,
-	btn_ts_den_dec:  layer.Rect,
-	btn_ts_den_inc:  layer.Rect,
-	ts_den_box:      layer.Rect,
-	ts_preview:      layer.Rect,
-	btn_bars:        [4]layer.Rect,
-	bars_box:        layer.Rect,
-	btn_fill_rests:  layer.Rect,
-	btn_key_mode:    [2]layer.Rect,
-	btn_key_flat:    layer.Rect,
-	btn_key_sharp:   layer.Rect,
-	key_name_box:    layer.Rect,
-	ks_preview:      layer.Rect,
-	// Open File view
-	file_list:       layer.Rect,
-	file_rows:       [WIZ_VISIBLE_FILE_ROWS]layer.Rect,
+Wizard_Part :: struct {
+	name:      layer.Text_Buf,
+	clef:      theory.Clef,
+	is_grand:  bool,
+	transpose: theory.Transposition_Preset,
 }
+
+Wizard_Layout :: struct {
+	card:                layer.Rect,
+	btn_open_mode:       layer.Rect,
+	btn_cancel:          layer.Rect,
+	btn_back:            layer.Rect,
+	btn_next:            layer.Rect,
+	// Step 1: Document
+	field_title:         layer.Rect,
+	field_subtitle:      layer.Rect,
+	field_composer:      layer.Rect,
+	btn_staff_size:      [Staff_Size_Preset]layer.Rect,
+	btn_page_size:       [Page_Size_Preset]layer.Rect,
+	btn_orient:          [2]layer.Rect,
+	page_preview:        layer.Rect,
+	// Step 2: Instruments
+	btn_ensemble:        [Ensemble_Preset]layer.Rect,
+	btn_add_part:        [6]layer.Rect,
+	part_list:           layer.Rect,
+	part_rows:           [WIZ_VISIBLE_PART_ROWS]layer.Rect,
+	btn_part_up:         layer.Rect,
+	btn_part_down:       layer.Rect,
+	btn_part_remove:     layer.Rect,
+	field_part_name:     layer.Rect,
+	btn_part_clef:       [6]layer.Rect,
+	btn_part_trans_prev: layer.Rect,
+	part_trans_box:      layer.Rect,
+	btn_part_trans_next: layer.Rect,
+	// Step 3: Time & Key
+	btn_ts_preset:       [6]layer.Rect,
+	btn_ts_num_dec:      layer.Rect,
+	btn_ts_num_inc:      layer.Rect,
+	ts_num_box:          layer.Rect,
+	btn_ts_den_dec:      layer.Rect,
+	btn_ts_den_inc:      layer.Rect,
+	ts_den_box:          layer.Rect,
+	ts_preview:          layer.Rect,
+	btn_bars:            [4]layer.Rect,
+	bars_box:            layer.Rect,
+	btn_fill_rests:      layer.Rect,
+	btn_key_mode:        [2]layer.Rect,
+	btn_key_flat:        layer.Rect,
+	btn_key_sharp:       layer.Rect,
+	key_name_box:        layer.Rect,
+	ks_preview:          layer.Rect,
+	// Open File view
+	file_list:           layer.Rect,
+	file_rows:           [WIZ_VISIBLE_FILE_ROWS]layer.Rect,
+}
+

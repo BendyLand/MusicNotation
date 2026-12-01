@@ -8,15 +8,6 @@ import "core:slice"
 import "core:strings"
 import sdl "vendor:sdl2"
 
-make_wizard_part :: proc(name: string, clef: theory.Clef, is_grand := false) -> Wizard_Part {
-	wp := Wizard_Part {
-		clef     = clef,
-		is_grand = is_grand,
-	}
-	layer.text_buf_set(&wp.name, name)
-	return wp
-}
-
 wizard_active_buf :: proc(wiz: ^Wizard_State) -> ^layer.Text_Buf {
 	switch wiz.focus {
 	case .None:
@@ -45,38 +36,34 @@ wizard_sel_range :: proc(wiz: ^Wizard_State, tb_len: int) -> (lo, hi: int, has_s
 	return min(a, b), max(a, b), true
 }
 
-wizard_clamp_scroll :: proc(wiz: ^Wizard_State) {
-	if len(wiz.parts) == 0 {
-		wiz.selected_part = 0
-		wiz.part_scroll = 0
+@(private = "file")
+clamp_list_scroll :: proc(selected, scroll: ^int, total, visible: int) {
+	if total == 0 {
+		selected^ = 0
+		scroll^ = 0
 		return
 	}
-	wiz.selected_part = clamp(wiz.selected_part, 0, len(wiz.parts) - 1)
-	max_scroll := max(0, len(wiz.parts) - WIZ_VISIBLE_PART_ROWS)
-	wiz.part_scroll = clamp(wiz.part_scroll, 0, max_scroll)
-	if wiz.selected_part < wiz.part_scroll {
-		wiz.part_scroll = wiz.selected_part
+	selected^ = clamp(selected^, 0, total - 1)
+	if selected^ < scroll^ {
+		scroll^ = selected^
 	}
-	else if wiz.selected_part >= wiz.part_scroll + WIZ_VISIBLE_PART_ROWS {
-		wiz.part_scroll = wiz.selected_part - WIZ_VISIBLE_PART_ROWS + 1
+	else if selected^ >= scroll^ + visible {
+		scroll^ = selected^ - visible + 1
 	}
+	scroll^ = clamp(scroll^, 0, max(0, total - visible))
+}
+
+wizard_clamp_scroll :: proc(wiz: ^Wizard_State) {
+	clamp_list_scroll(&wiz.selected_part, &wiz.part_scroll, len(wiz.parts), WIZ_VISIBLE_PART_ROWS)
 }
 
 wizard_clamp_file_scroll :: proc(wiz: ^Wizard_State) {
-	if len(wiz.open_files) == 0 {
-		wiz.selected_file = 0
-		wiz.file_scroll = 0
-		return
-	}
-	wiz.selected_file = clamp(wiz.selected_file, 0, len(wiz.open_files) - 1)
-	if wiz.selected_file < wiz.file_scroll {
-		wiz.file_scroll = wiz.selected_file
-	}
-	if wiz.selected_file >= wiz.file_scroll + WIZ_VISIBLE_FILE_ROWS {
-		wiz.file_scroll = wiz.selected_file - WIZ_VISIBLE_FILE_ROWS + 1
-	}
-	max_scroll := max(0, len(wiz.open_files) - WIZ_VISIBLE_FILE_ROWS)
-	wiz.file_scroll = clamp(wiz.file_scroll, 0, max_scroll)
+	clamp_list_scroll(
+		&wiz.selected_file,
+		&wiz.file_scroll,
+		len(wiz.open_files),
+		WIZ_VISIBLE_FILE_ROWS,
+	)
 }
 
 wizard_mouse_up :: proc(wiz: ^Wizard_State) {
@@ -115,39 +102,30 @@ wizard_destroy :: proc(wiz: ^Wizard_State) {
 }
 
 wizard_page_setup :: proc(wiz: ^Wizard_State) -> layer.Page_Setup {
-	base_w: f32 = 612.0
-	base_h: f32 = 792.0
-	switch wiz.page_size {
-	case .Letter:
-		base_w = 612.0
-		base_h = 792.0
-	case .A4:
-		base_w = 595.0
-		base_h = 842.0
-	case .Tabloid:
-		base_w = 792.0
-		base_h = 1224.0
+	@(static, rodata)
+	page_dims := [Page_Size_Preset][2]f32 {
+		.Letter  = {612.0, 792.0},
+		.A4      = {595.0, 842.0},
+		.Tabloid = {792.0, 1224.0},
 	}
+	@(static, rodata)
+	staff_spaces := [Staff_Size_Preset]f32 {
+		.Small  = 5.0,
+		.Medium = 6.0,
+		.Large  = 7.0,
+	}
+	dims := page_dims[wiz.page_size]
 	if wiz.landscape {
-		base_w, base_h = base_h, base_w
-	}
-	space: f32 = 6.0
-	switch wiz.staff_size {
-	case .Small:
-		space = 5.0
-	case .Medium:
-		space = 6.0
-	case .Large:
-		space = 7.0
+		dims = dims.yx
 	}
 	return layer.Page_Setup {
-		width_pt = base_w,
-		height_pt = base_h,
+		width_pt = dims.x,
+		height_pt = dims.y,
 		margin_top = 72.0,
 		margin_bottom = 72.0,
 		margin_left = 72.0,
 		margin_right = 54.0,
-		staff_space_pt = space,
+		staff_space_pt = staff_spaces[wiz.staff_size],
 	}
 }
 
@@ -237,53 +215,45 @@ wizard_mouse_move :: proc(
 	return false
 }
 
-wizard_apply_ensemble :: proc(wiz: ^Wizard_State, preset: Ensemble_Preset) {
-	clear(&wiz.parts)
-	switch preset {
-	case .Solo:
-		append(&wiz.parts, make_wizard_part("Solo", .Treble, false))
-	case .Grand_Staff:
-		append(&wiz.parts, make_wizard_part("Piano", .Treble, true))
-	case .Choir_SATB:
-		append(&wiz.parts, make_wizard_part("Soprano", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Alto", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Tenor", .Tenor, false))
-		append(&wiz.parts, make_wizard_part("Bass", .Bass, false))
-	case .String_Quartet:
-		append(&wiz.parts, make_wizard_part("Violin I", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Violin II", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Viola", .Alto, false))
-		append(&wiz.parts, make_wizard_part("Violoncello", .Bass, false))
-	case .Brass_Quintet:
-		append(&wiz.parts, make_wizard_part("Trumpet I", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Trumpet II", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Horn in F", .Treble, false))
-		append(&wiz.parts, make_wizard_part("Trombone", .Bass, false))
-		append(&wiz.parts, make_wizard_part("Tuba", .Bass, false))
+@(private = "file")
+wizard_advance_step :: proc(wiz: ^Wizard_State) -> Wizard_Action {
+	switch wiz.step {
+	case .Document:
+		wiz.step = .Instruments
+		wizard_focus_field(wiz, .None)
+		return .Redraw
+	case .Instruments:
+		wiz.step = .Time_And_Key
+		wizard_focus_field(wiz, .None)
+		return .Redraw
+	case .Time_And_Key:
+		return .Finish
+	case .Open_File:
+		if wiz.selected_file >= 0 && wiz.selected_file < len(wiz.open_files) {
+			return .Open_File
+		}
+		return .None
 	}
-	wiz.selected_part = 0
-	wiz.part_scroll = 0
-	if wiz.focus == .Part_Name {
-		wizard_focus_field(wiz, .Part_Name)
-	}
+	return .None
 }
 
-wizard_add_part :: proc(
+@(private = "file")
+wizard_click_text_field :: proc(
 	wiz: ^Wizard_State,
-	name: string,
-	clef: theory.Clef,
-	is_grand := false,
-) -> bool {
-	if len(wiz.parts) >= WIZ_MAX_PARTS {
-		return false
+	text_atlas: ^layer.Glyph_Atlas,
+	field: Wizard_Field,
+	tb: ^layer.Text_Buf,
+	r: layer.Rect,
+	mx: f32,
+) -> Wizard_Action {
+	next_caret := layer.caret_from_click(text_atlas, layer.text_buf_str(tb), r.x + 8.0, mx, 13.0)
+	if wiz.focus != field || !win.shift_held() {
+		wiz.sel_anchor = next_caret
 	}
-	append(&wiz.parts, make_wizard_part(name, clef, is_grand))
-	wiz.selected_part = len(wiz.parts) - 1
-	wizard_clamp_scroll(wiz)
-	if wiz.focus == .Part_Name {
-		wizard_focus_field(wiz, .Part_Name)
-	}
-	return true
+	wiz.focus = field
+	wiz.caret = next_caret
+	wiz.selecting_text = true
+	return .Redraw
 }
 
 wizard_key_down :: proc(wiz: ^Wizard_State, e: win.Event_Key_Down) -> Wizard_Action {
@@ -370,29 +340,15 @@ wizard_key_down :: proc(wiz: ^Wizard_State, e: win.Event_Key_Down) -> Wizard_Act
 			return .Redraw
 		case .Tab:
 			if wiz.step == .Document {
-				if e.shift {
-					switch wiz.focus {
-					case .Title:
-						wizard_focus_field(wiz, .Composer)
-					case .Subtitle:
-						wizard_focus_field(wiz, .Title)
-					case .Composer:
-						wizard_focus_field(wiz, .Subtitle)
-					case .None, .Part_Name:
-						wizard_focus_field(wiz, .Title)
-					}
-				}
-				else {
-					switch wiz.focus {
-					case .Title:
-						wizard_focus_field(wiz, .Subtitle)
-					case .Subtitle:
-						wizard_focus_field(wiz, .Composer)
-					case .Composer:
-						wizard_focus_field(wiz, .Title)
-					case .None, .Part_Name:
-						wizard_focus_field(wiz, .Title)
-					}
+				switch wiz.focus {
+				case .Title:
+					wizard_focus_field(wiz, e.shift ? .Composer : .Subtitle)
+				case .Subtitle:
+					wizard_focus_field(wiz, e.shift ? .Title : .Composer)
+				case .Composer:
+					wizard_focus_field(wiz, e.shift ? .Subtitle : .Title)
+				case .None, .Part_Name:
+					wizard_focus_field(wiz, .Title)
 				}
 				return .Redraw
 			}
@@ -403,23 +359,7 @@ wizard_key_down :: proc(wiz: ^Wizard_State, e: win.Event_Key_Down) -> Wizard_Act
 	case .Escape:
 		return .Cancel
 	case .Enter:
-		switch wiz.step {
-		case .Document:
-			wiz.step = .Instruments
-			wizard_focus_field(wiz, .None)
-			return .Redraw
-		case .Instruments:
-			wiz.step = .Time_And_Key
-			wizard_focus_field(wiz, .None)
-			return .Redraw
-		case .Time_And_Key:
-			return .Finish
-		case .Open_File:
-			if wiz.selected_file >= 0 && wiz.selected_file < len(wiz.open_files) {
-				return .Open_File
-			}
-			return .None
-		}
+		return wizard_advance_step(wiz)
 	case .Up:
 		if wiz.step == .Instruments && wiz.focus == .None && wiz.selected_part > 0 {
 			wiz.selected_part -= 1
@@ -505,81 +445,42 @@ wizard_click :: proc(
 		return .Redraw
 	}
 	if layer.rect_contains(wl.btn_next, mx, my) {
-		switch wiz.step {
-		case .Document:
-			wiz.step = .Instruments
-			wizard_focus_field(wiz, .None)
-			return .Redraw
-		case .Instruments:
-			wiz.step = .Time_And_Key
-			wizard_focus_field(wiz, .None)
-			return .Redraw
-		case .Time_And_Key:
-			return .Finish
-		case .Open_File:
-			if wiz.selected_file >= 0 && wiz.selected_file < len(wiz.open_files) {
-				return .Open_File
-			}
-			return .None
-		}
+		return wizard_advance_step(wiz)
 	}
 	switch wiz.step {
 	case .Document:
 		if layer.rect_contains(wl.field_title, mx, my) {
-			next_caret := layer.caret_from_click(
-				text_atlas,
-				layer.text_buf_str(&wiz.title),
-				wl.field_title.x + 8.0,
-				mx,
-				13.0,
-			)
-			if wiz.focus != .Title || !win.shift_held() {
-				wiz.sel_anchor = next_caret
-			}
-			wiz.focus = .Title
-			wiz.caret = next_caret
-			wiz.selecting_text = true
-			return .Redraw
+			return wizard_click_text_field(wiz, text_atlas, .Title, &wiz.title, wl.field_title, mx)
 		}
 		if layer.rect_contains(wl.field_subtitle, mx, my) {
-			next_caret := layer.caret_from_click(
+			return wizard_click_text_field(
+				wiz,
 				text_atlas,
-				layer.text_buf_str(&wiz.subtitle),
-				wl.field_subtitle.x + 8.0,
+				.Subtitle,
+				&wiz.subtitle,
+				wl.field_subtitle,
 				mx,
-				13.0,
 			)
-			if wiz.focus != .Subtitle || !win.shift_held() {
-				wiz.sel_anchor = next_caret
-			}
-			wiz.focus = .Subtitle
-			wiz.caret = next_caret
-			wiz.selecting_text = true
-			return .Redraw
 		}
 		if layer.rect_contains(wl.field_composer, mx, my) {
-			next_caret := layer.caret_from_click(
+			return wizard_click_text_field(
+				wiz,
 				text_atlas,
-				layer.text_buf_str(&wiz.composer),
-				wl.field_composer.x + 8.0,
+				.Composer,
+				&wiz.composer,
+				wl.field_composer,
 				mx,
-				13.0,
 			)
-			if wiz.focus != .Composer || !win.shift_held() {
-				wiz.sel_anchor = next_caret
-			}
-			wiz.focus = .Composer
-			wiz.caret = next_caret
-			wiz.selecting_text = true
-			return .Redraw
 		}
-		for i in 0 ..< 3 {
-			if layer.rect_contains(wl.btn_staff_size[i], mx, my) {
-				wiz.staff_size = Staff_Size_Preset(i)
+		for r, preset in wl.btn_staff_size {
+			if layer.rect_contains(r, mx, my) {
+				wiz.staff_size = preset
 				return .Redraw
 			}
-			if layer.rect_contains(wl.btn_page_size[i], mx, my) {
-				wiz.page_size = Page_Size_Preset(i)
+		}
+		for r, preset in wl.btn_page_size {
+			if layer.rect_contains(r, mx, my) {
+				wiz.page_size = preset
 				return .Redraw
 			}
 		}
@@ -592,26 +493,32 @@ wizard_click :: proc(
 			return .Redraw
 		}
 	case .Instruments:
-		for i in 0 ..< 5 {
-			if layer.rect_contains(wl.btn_ensemble[i], mx, my) {
-				wizard_apply_ensemble(wiz, Ensemble_Preset(i))
+		for r, preset in wl.btn_ensemble {
+			if layer.rect_contains(r, mx, my) {
+				wizard_apply_ensemble(wiz, preset)
 				return .Redraw
 			}
 		}
-		if layer.rect_contains(wl.btn_add_part[0], mx, my) {
-			if wizard_add_part(wiz, "Treble", .Treble, false) {return .Redraw}
+		Add_Spec :: struct {
+			name:     string,
+			clef:     theory.Clef,
+			is_grand: bool,
 		}
-		if layer.rect_contains(wl.btn_add_part[1], mx, my) {
-			if wizard_add_part(wiz, "Bass", .Bass, false) {return .Redraw}
+		@(static, rodata)
+		add_specs := [6]Add_Spec {
+			{"Treble", .Treble, false},
+			{"Bass", .Bass, false},
+			{"Alto", .Alto, false},
+			{"Tenor", .Tenor, false},
+			{"Tenor", .Treble_8vb, false},
+			{"Piano", .Treble, true},
 		}
-		if layer.rect_contains(wl.btn_add_part[2], mx, my) {
-			if wizard_add_part(wiz, "Alto", .Alto, false) {return .Redraw}
-		}
-		if layer.rect_contains(wl.btn_add_part[3], mx, my) {
-			if wizard_add_part(wiz, "Tenor", .Tenor, false) {return .Redraw}
-		}
-		if layer.rect_contains(wl.btn_add_part[4], mx, my) {
-			if wizard_add_part(wiz, "Piano", .Treble, true) {return .Redraw}
+		for spec, i in add_specs {
+			if layer.rect_contains(wl.btn_add_part[i], mx, my) {
+				if wizard_add_part(wiz, spec.name, spec.clef, spec.is_grand) {
+					return .Redraw
+				}
+			}
 		}
 		for vis_i in 0 ..< WIZ_VISIBLE_PART_ROWS {
 			p_idx := wiz.part_scroll + vis_i
@@ -657,24 +564,18 @@ wizard_click :: proc(
 		if wiz.selected_part >= 0 && wiz.selected_part < len(wiz.parts) {
 			sel_part := &wiz.parts[wiz.selected_part]
 			if layer.rect_contains(wl.field_part_name, mx, my) {
-				next_caret := layer.caret_from_click(
+				return wizard_click_text_field(
+					wiz,
 					text_atlas,
-					layer.text_buf_str(&sel_part.name),
-					wl.field_part_name.x + 8.0,
+					.Part_Name,
+					&sel_part.name,
+					wl.field_part_name,
 					mx,
-					13.0,
 				)
-				if wiz.focus != .Part_Name || !win.shift_held() {
-					wiz.sel_anchor = next_caret
-				}
-				wiz.focus = .Part_Name
-				wiz.caret = next_caret
-				wiz.selecting_text = true
-				return .Redraw
 			}
-			for i in 0 ..< 5 {
+			for i in 0 ..< 6 {
 				if layer.rect_contains(wl.btn_part_clef[i], mx, my) {
-					if i == 4 {
+					if i == 5 {
 						sel_part.is_grand = true
 						sel_part.clef = .Treble
 					}
@@ -685,10 +586,20 @@ wizard_click :: proc(
 					return .Redraw
 				}
 			}
+			preset_count :: len(theory.Transposition_Preset)
+			if layer.rect_contains(wl.btn_part_trans_prev, mx, my) {
+				cur := int(sel_part.transpose)
+				sel_part.transpose = theory.Transposition_Preset((cur - 1 + preset_count) %% preset_count)
+				return .Redraw
+			}
+			if layer.rect_contains(wl.btn_part_trans_next, mx, my) {
+				cur := int(sel_part.transpose)
+				sel_part.transpose = theory.Transposition_Preset((cur + 1) %% preset_count)
+				return .Redraw
+			}
 		}
 	case .Time_And_Key:
-		ts_presets := [6]theory.Rational{{4, 4}, {3, 4}, {2, 4}, {6, 8}, {2, 2}, {12, 8}}
-		for ts, i in ts_presets {
+		for ts, i in WIZ_TS_PRESETS {
 			if layer.rect_contains(wl.btn_ts_preset[i], mx, my) {
 				wiz.time_sig = ts
 				return .Redraw
@@ -755,3 +666,69 @@ wizard_click :: proc(
 	}
 	return .None
 }
+
+make_wizard_part :: proc(
+	name: string,
+	clef: theory.Clef,
+	is_grand := false,
+	transpose: theory.Transposition_Preset = .Concert,
+) -> Wizard_Part {
+	wp := Wizard_Part {
+		clef      = clef,
+		is_grand  = is_grand,
+		transpose = transpose,
+	}
+	layer.text_buf_set(&wp.name, name)
+	return wp
+}
+
+wizard_apply_ensemble :: proc(wiz: ^Wizard_State, preset: Ensemble_Preset) {
+	clear(&wiz.parts)
+	switch preset {
+	case .Solo:
+		append(&wiz.parts, make_wizard_part("Solo", .Treble, false, .Concert))
+	case .Grand_Staff:
+		append(&wiz.parts, make_wizard_part("Piano", .Treble, true, .Concert))
+	case .Choir_SATB:
+		append(&wiz.parts, make_wizard_part("Soprano", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Alto", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Tenor", .Treble_8vb, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Bass", .Bass, false, .Concert))
+	case .String_Quartet:
+		append(&wiz.parts, make_wizard_part("Violin I", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Violin II", .Treble, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Viola", .Alto, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Violoncello", .Bass, false, .Concert))
+	case .Brass_Quintet:
+		append(&wiz.parts, make_wizard_part("Trumpet I", .Treble, false, .Bb_Treble))
+		append(&wiz.parts, make_wizard_part("Trumpet II", .Treble, false, .Bb_Treble))
+		append(&wiz.parts, make_wizard_part("Horn in F", .Treble, false, .F_Horn))
+		append(&wiz.parts, make_wizard_part("Trombone", .Bass, false, .Concert))
+		append(&wiz.parts, make_wizard_part("Tuba", .Bass, false, .Concert))
+	}
+	wiz.selected_part = 0
+	wiz.part_scroll = 0
+	if wiz.focus == .Part_Name {
+		wizard_focus_field(wiz, .Part_Name)
+	}
+}
+
+wizard_add_part :: proc(
+	wiz: ^Wizard_State,
+	name: string,
+	clef: theory.Clef,
+	is_grand := false,
+	transpose: theory.Transposition_Preset = .Concert,
+) -> bool {
+	if len(wiz.parts) >= WIZ_MAX_PARTS {
+		return false
+	}
+	append(&wiz.parts, make_wizard_part(name, clef, is_grand, transpose))
+	wiz.selected_part = len(wiz.parts) - 1
+	wizard_clamp_scroll(wiz)
+	if wiz.focus == .Part_Name {
+		wizard_focus_field(wiz, .Part_Name)
+	}
+	return true
+}
+

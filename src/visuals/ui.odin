@@ -8,28 +8,30 @@ import win "window"
 import "wizard"
 
 toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
+	hit :: proc(mx, bx: f32) -> bool {
+		return mx >= bx && mx <= bx + BTN_SIZE
+	}
 	if my < BTN_Y || my > BTN_Y + BTN_SIZE {
 		return .None
 	}
-	if mx >= BTN_NEW_X && mx <= BTN_NEW_X + BTN_SIZE {
+	if hit(mx, BTN_NEW_X) {
 		return .New_Score
 	}
-	if mx >= BTN_PLAY_X && mx <= BTN_PLAY_X + BTN_SIZE {
+	if hit(mx, BTN_PLAY_X) {
 		return .Toggle_Playback
 	}
-	if mx >= BTN_SELECT_X && mx <= BTN_SELECT_X + BTN_SIZE {
+	if hit(mx, BTN_SELECT_X) {
 		tool.mode = .Select
 		return .Tool_Changed
 	}
-	for i in 0 ..< 6 {
-		bx := BTN_NOTES_X0 + f32(i) * BTN_STEP_X
-		if mx >= bx && mx <= bx + BTN_SIZE {
+	for kind in theory.Note_Kind {
+		if hit(mx, BTN_NOTES_X0 + f32(int(kind)) * BTN_STEP_X) {
 			tool.mode = .Note_Entry
-			tool.duration = theory.Note_Kind(i)
+			tool.duration = kind
 			return .Tool_Changed
 		}
 	}
-	if mx >= BTN_REST_X && mx <= BTN_REST_X + BTN_SIZE {
+	if hit(mx, BTN_REST_X) {
 		if tool.mode == .Select {
 			tool.mode = .Note_Entry
 			tool.is_rest = true
@@ -41,45 +43,45 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 	}
 	acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
 	for mode, i in acc_modes {
-		bx := BTN_ACC_X0 + f32(i) * BTN_STEP_X
-		if mx >= bx && mx <= bx + BTN_SIZE {
+		if hit(mx, BTN_ACC_X0 + f32(i) * BTN_STEP_X) {
 			score.toggle_accidental(tool, mode)
 			return .Tool_Changed
 		}
 	}
-	if mx >= BTN_ADD_BAR_X && mx <= BTN_ADD_BAR_X + BTN_SIZE {
+	if hit(mx, BTN_ADD_BAR_X) {
 		return .Add_Measure
 	}
-	if mx >= BTN_REM_BAR_X && mx <= BTN_REM_BAR_X + BTN_SIZE {
+	if hit(mx, BTN_REM_BAR_X) {
 		return .Remove_Measure
 	}
-	if mx >= BTN_PUSH_DOWN_X && mx <= BTN_PUSH_DOWN_X + BTN_SIZE {
+	if hit(mx, BTN_PUSH_DOWN_X) {
 		return .Push_Measure_Down
 	}
-	if mx >= BTN_PULL_UP_X && mx <= BTN_PULL_UP_X + BTN_SIZE {
+	if hit(mx, BTN_PULL_UP_X) {
 		return .Pull_Measure_Up
 	}
-	if mx >= BTN_LOCK_SYS_X && mx <= BTN_LOCK_SYS_X + BTN_SIZE {
+	if hit(mx, BTN_LOCK_SYS_X) {
 		return .Toggle_System_Lock
 	}
-	if mx >= BTN_EXPORT_X && mx <= BTN_EXPORT_X + BTN_SIZE {
+	if hit(mx, BTN_TRANSPOSE_X) {
+		return .Toggle_Concert_Pitch
+	}
+	if hit(mx, BTN_EXPORT_X) {
 		return .Export_Pdf
 	}
 	return .None
 }
 
 draw_marquee :: proc(l: ^layer.Layer, drag: Drag_State) {
-	x0 := f32(min(drag.press_pos.x, drag.cur_pos.x))
-	y0 := f32(min(drag.press_pos.y, drag.cur_pos.y))
-	x1 := f32(max(drag.press_pos.x, drag.cur_pos.x))
-	y1 := f32(max(drag.press_pos.y, drag.cur_pos.y))
-	w := x1 - x0
-	h := y1 - y0
-	if w <= 0.0 || h <= 0.0 {
+	p0 := [2]f32{f32(min(drag.press_pos.x, drag.cur_pos.x)), f32(min(drag.press_pos.y, drag.cur_pos.y))}
+	p1 := [2]f32{f32(max(drag.press_pos.x, drag.cur_pos.x)), f32(max(drag.press_pos.y, drag.cur_pos.y))}
+	sz := p1 - p0
+	if sz.x <= 0.0 || sz.y <= 0.0 {
 		return
 	}
-	layer.draw_rect(l, x0, y0, w, h, {0.22, 0.54, 0.96, 0.14})
-	layer.draw_rect_outline(l, x0, y0, w, h, 1.0, {0.28, 0.60, 1.0, 0.85})
+	r := layer.Rect{p0.x, p0.y, sz.x, sz.y}
+	layer.draw_rect(l, r, {0.22, 0.54, 0.96, 0.14})
+	layer.draw_rect_outline(l, r, 1.0, {0.28, 0.60, 1.0, 0.85})
 }
 
 draw_ui :: proc(
@@ -312,6 +314,54 @@ draw_ui :: proc(
 		divider_col,
 	)
 
+	// Concert Pitch / Transposed View toggle button
+	transposed_view := !s.concert_pitch
+	layer.draw_rect(
+		l,
+		BTN_TRANSPOSE_X,
+		BTN_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		transposed_view ? bg_active : bg_idle,
+	)
+	if transposed_view {
+		b_em: f32 = 13.5
+		flat_em := icon_space * 3.8
+		bw := layer.measure_text(text_atlas, "B", b_em)
+		fw := layer.glyph_advance(atlas, theory.SMUFL_ACCIDENTAL_FLAT, flat_em)
+		total_w := bw + 0.5 + fw
+		tx := BTN_TRANSPOSE_X + (BTN_SIZE - total_w) * 0.5
+		ty := layer.text_baseline_in_rect(text_atlas, BTN_Y, BTN_SIZE, b_em)
+		layer.draw_text(l, text_atlas, "B", tx, ty, b_em, fg_active)
+		layer.draw_glyph(
+			l,
+			atlas,
+			theory.SMUFL_ACCIDENTAL_FLAT,
+			tx + bw + 0.5,
+			ty - 2.5,
+			flat_em,
+			fg_active,
+		)
+	}
+	else {
+		layer.draw_text_centered(
+			l,
+			text_atlas,
+			"C",
+			{BTN_TRANSPOSE_X, BTN_Y, BTN_SIZE, BTN_SIZE},
+			13.5,
+			fg_idle,
+		)
+	}
+	layer.draw_rect(
+		l,
+		BTN_TRANSPOSE_X + BTN_SIZE + 5.0,
+		BTN_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
+
 	// Export PDF button
 	layer.draw_rect(l, BTN_EXPORT_X, BTN_Y, BTN_SIZE, BTN_SIZE, bg_idle)
 	px := BTN_EXPORT_X + 8.0
@@ -329,30 +379,49 @@ draw_ui :: proc(
 	// Bottom status bar
 	status_y := win_h - layer.STATUS_H
 	layer.draw_rect(l, 0, status_y, win_w, layer.STATUS_H, {0.14, 0.15, 0.17, 0.96})
-	status_buf: [192]u8
+	status_buf: [224]u8
 	mode_str := is_playing ? "Playing" : (tool.mode == .Select ? "Select" : "Note Entry")
+	pitch_str := s.concert_pitch ? "Concert" : "Transposed"
 	status_str: string
 	if sel.active {
 		lock_str := sys_locked ? " [Locked]" : ""
 		if sel.start_measure == sel.end_measure && sel.start_staff == sel.end_staff {
 			p_idx, _, p_ok := score.staff_at_flat_index(s, sel.start_staff)
 			part_name := p_ok ? s.parts[p_idx].name : ""
-			status_str = fmt.bprintf(
-				status_buf[:],
-				"%s  |  Bar %d/%d (%s)%s  |  Space: Play  |  Del: Clear  |  Down/Up: Move Line",
-				mode_str,
-				sel.start_measure + 1,
-				total_bars,
-				part_name,
-				lock_str,
-			)
+			tr_tag := p_ok ? theory.transposition_tag(s.parts[p_idx].transpose) : ""
+			if len(tr_tag) > 0 {
+				status_str = fmt.bprintf(
+					status_buf[:],
+					"%s [%s]  |  Bar %d/%d (%s, %s)%s  |  Space: Play  |  C: Pitch  |  Del: Clear",
+					mode_str,
+					pitch_str,
+					sel.start_measure + 1,
+					total_bars,
+					part_name,
+					tr_tag,
+					lock_str,
+				)
+			}
+			else {
+				status_str = fmt.bprintf(
+					status_buf[:],
+					"%s [%s]  |  Bar %d/%d (%s)%s  |  Space: Play  |  C: Pitch  |  Del: Clear",
+					mode_str,
+					pitch_str,
+					sel.start_measure + 1,
+					total_bars,
+					part_name,
+					lock_str,
+				)
+			}
 		}
 		else {
 			staff_cnt := sel.end_staff - sel.start_staff + 1
 			status_str = fmt.bprintf(
 				status_buf[:],
-				"%s  |  Bars %d-%d/%d (%d %s)%s  |  Space: Play  |  Del: Clear",
+				"%s [%s]  |  Bars %d-%d/%d (%d %s)%s  |  Space: Play  |  C: Pitch  |  Del: Clear",
 				mode_str,
+				pitch_str,
 				sel.start_measure + 1,
 				sel.end_measure + 1,
 				total_bars,
@@ -365,8 +434,9 @@ draw_ui :: proc(
 	else {
 		status_str = fmt.bprintf(
 			status_buf[:],
-			"%s  |  %d Bars, %d Pages  |  Space: Play/Stop  |  Ctrl+N: Wizard",
+			"%s [%s]  |  %d Bars, %d Pages  |  Space: Play/Stop  |  C: Pitch  |  Ctrl+N: Wizard",
 			mode_str,
+			pitch_str,
 			total_bars,
 			layout.page_count,
 		)

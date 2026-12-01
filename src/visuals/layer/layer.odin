@@ -168,7 +168,7 @@ renderer_flush :: proc(r: ^Renderer, cam: Camera, win_w, win_h: f32) {
 	gl.UseProgram(0)
 }
 
-draw_rect :: proc(l: ^Layer, x, y, w, h: f32, color: [4]f32) {
+draw_rect_xywh :: proc(l: ^Layer, x, y, w, h: f32, color: [4]f32) {
 	if l.pdf_cmds != nil {
 		append(l.pdf_cmds, Pdf_Rect{x = x, y = y, w = w, h = h, color = color})
 		return
@@ -186,6 +186,15 @@ draw_rect :: proc(l: ^Layer, x, y, w, h: f32, color: [4]f32) {
 		Vertex{{x1, y1}, {0, 0}, color, 0.0, 0},
 		Vertex{{x0, y1}, {0, 0}, color, 0.0, 0},
 	)
+}
+
+draw_rect_bounds :: proc(l: ^Layer, r: Rect, color: [4]f32) {
+	draw_rect_xywh(l, r.x, r.y, r.w, r.h, color)
+}
+
+draw_rect :: proc {
+	draw_rect_xywh,
+	draw_rect_bounds,
 }
 
 draw_glyph :: proc(
@@ -234,11 +243,20 @@ draw_glyph :: proc(
 	)
 }
 
-draw_rect_outline :: proc(l: ^Layer, x, y, w, h, thick: f32, color: [4]f32) {
+draw_rect_outline_xywh :: proc(l: ^Layer, x, y, w, h, thick: f32, color: [4]f32) {
 	draw_rect(l, x, y, w, thick, color)
 	draw_rect(l, x, y + h - thick, w, thick, color)
 	draw_rect(l, x, y + thick, thick, max(0.0, h - thick * 2.0), color)
 	draw_rect(l, x + w - thick, y + thick, thick, max(0.0, h - thick * 2.0), color)
+}
+
+draw_rect_outline_bounds :: proc(l: ^Layer, r: Rect, thick: f32, color: [4]f32) {
+	draw_rect_outline_xywh(l, r.x, r.y, r.w, r.h, thick, color)
+}
+
+draw_rect_outline :: proc {
+	draw_rect_outline_xywh,
+	draw_rect_outline_bounds,
 }
 
 draw_page :: proc(l: ^Layer, page: Page_Setup, page_count: int) {
@@ -320,17 +338,15 @@ draw_clef :: proc(
 	x, top_center_y, space, em_size: f32,
 	color: [4]f32,
 ) {
-	y := top_center_y
-	switch clef {
-	case .Treble:
-		y += 3.0 * space
-	case .Bass:
-		y += 1.0 * space
-	case .Alto:
-		y += 2.0 * space
-	case .Tenor:
-		y += 1.0 * space
+	@(static, rodata)
+	clef_offsets := [theory.Clef]f32 {
+		.Treble     = 3.0,
+		.Treble_8vb = 3.0,
+		.Bass       = 1.0,
+		.Alto       = 2.0,
+		.Tenor      = 1.0,
 	}
+	y := top_center_y + clef_offsets[clef] * space
 	draw_glyph(l, atlas, theory.clef_glyph(clef), x, y, em_size, color)
 }
 
@@ -342,17 +358,21 @@ draw_key_sig :: proc(
 	start_x, top_center_y, space, em_size: f32,
 	color: [4]f32,
 ) -> f32 {
+	@(static, rodata)
 	sharp_steps := [theory.Clef][7]int {
-		.Treble = {0, 3, -1, 2, 5, 1, 4},
-		.Bass   = {2, 5, 1, 4, 7, 3, 6},
-		.Alto   = {1, 4, 0, 3, 6, 2, 5},
-		.Tenor  = {6, 2, 5, 1, 4, 0, 3},
+		.Treble     = {0, 3, -1, 2, 5, 1, 4},
+		.Treble_8vb = {0, 3, -1, 2, 5, 1, 4},
+		.Bass       = {2, 5, 1, 4, 7, 3, 6},
+		.Alto       = {1, 4, 0, 3, 6, 2, 5},
+		.Tenor      = {6, 2, 5, 1, 4, 0, 3},
 	}
+	@(static, rodata)
 	flat_steps := [theory.Clef][7]int {
-		.Treble = {4, 1, 5, 2, 6, 3, 7},
-		.Bass   = {6, 3, 7, 4, 8, 5, 9},
-		.Alto   = {5, 2, 6, 3, 7, 4, 8},
-		.Tenor  = {3, 0, 4, 1, 5, 2, 6},
+		.Treble     = {4, 1, 5, 2, 6, 3, 7},
+		.Treble_8vb = {4, 1, 5, 2, 6, 3, 7},
+		.Bass       = {6, 3, 7, 4, 8, 5, 9},
+		.Alto       = {5, 2, 6, 3, 7, 4, 8},
+		.Tenor      = {3, 0, 4, 1, 5, 2, 6},
 	}
 	x := start_x
 	count := min(abs(int(fifths)), 7)
@@ -374,23 +394,8 @@ draw_rest :: proc(
 	cx, top_center_y, space, em_size: f32,
 	color: [4]f32,
 ) {
-	cp: rune
-	ry := top_center_y + 2.0 * space
-	switch kind {
-	case .Whole:
-		cp = theory.SMUFL_REST_WHOLE
-		ry = top_center_y + 1.0 * space
-	case .Half:
-		cp = theory.SMUFL_REST_HALF
-	case .Quarter:
-		cp = theory.SMUFL_REST_QUARTER
-	case .Eighth:
-		cp = theory.SMUFL_REST_8TH
-	case .Sixteenth:
-		cp = theory.SMUFL_REST_16TH
-	case .Thirty_Second:
-		cp = theory.SMUFL_REST_32ND
-	}
+	cp := theory.rest_glyph(kind)
+	ry := top_center_y + (kind == .Whole ? f32(1.0) : f32(2.0)) * space
 	rw := glyph_advance(atlas, cp, em_size)
 	rx := cx - rw * 0.5
 	draw_glyph(l, atlas, cp, rx, ry, em_size, color)
@@ -449,7 +454,7 @@ draw_text_centered :: proc(
 ) {
 	tw := measure_text(atlas, text, em_size)
 	tx := r.x + (r.w - tw) * 0.5
-	ty := text_baseline_in_rect(atlas, r.y, r.h, em_size)
+	ty := text_baseline_in_rect(atlas, r, em_size)
 	draw_text(l, atlas, text, tx, ty, em_size, color)
 }
 
@@ -497,6 +502,55 @@ draw_time_num :: proc(
 	}
 }
 
+draw_ledger_lines_range :: proc(
+	l: ^Layer,
+	cx, top_center_y: f32,
+	min_step, max_step: int,
+	head_w, space, line_thick: f32,
+	color: [4]f32,
+) {
+	ledger_w := head_w + space * 0.75
+	ledger_thick := line_thick * 1.15
+	x := cx - ledger_w * 0.5
+	for st := -2; st >= min_step; st -= 2 {
+		ly := top_center_y + f32(st) * (space * 0.5) - ledger_thick * 0.5
+		draw_rect(l, x, ly, ledger_w, ledger_thick, color)
+	}
+	for st := 10; st <= max_step; st += 2 {
+		ly := top_center_y + f32(st) * (space * 0.5) - ledger_thick * 0.5
+		draw_rect(l, x, ly, ledger_w, ledger_thick, color)
+	}
+}
+
+draw_ledger_lines_step :: proc(
+	l: ^Layer,
+	cx, top_center_y: f32,
+	staff_step: int,
+	head_w, space, line_thick: f32,
+	color: [4]f32,
+) {
+	draw_ledger_lines_range(l, cx, top_center_y, staff_step, staff_step, head_w, space, line_thick, color)
+}
+
+draw_ledger_lines :: proc {
+	draw_ledger_lines_range,
+	draw_ledger_lines_step,
+}
+
+draw_time_sig :: proc(
+	l: ^Layer,
+	atlas: ^Glyph_Atlas,
+	ts: theory.Rational,
+	x, top_center_y, space, em_size: f32,
+	color: [4]f32,
+) {
+	num_w := measure_time_num(atlas, ts.num, em_size)
+	den_w := measure_time_num(atlas, ts.den, em_size)
+	cx := x + max(num_w, den_w) * 0.5
+	draw_time_num(l, atlas, ts.num, cx, top_center_y + 1.0 * space, em_size, color)
+	draw_time_num(l, atlas, ts.den, cx, top_center_y + 3.0 * space, em_size, color)
+}
+
 draw_entry :: proc(
 	l: ^Layer,
 	atlas: ^Glyph_Atlas,
@@ -505,6 +559,8 @@ draw_entry :: proc(
 	bar_acc: ^theory.Bar_Accidental_State,
 	cx, top_center_y, space, line_thick, em_size: f32,
 	color: [4]f32,
+	diatonic_delta: int = 0,
+	chromatic_delta: int = 0,
 ) {
 	kind, dots := theory.classify_duration(entry.duration)
 	if len(entry.notes) == 0 {
@@ -514,7 +570,8 @@ draw_entry :: proc(
 	min_step := max(int)
 	max_step := min(int)
 	for note in entry.notes {
-		st := theory.pitch_to_staff_step(note.pitch, clef)
+		disp_p := theory.transpose_pitch(note.pitch, diatonic_delta, chromatic_delta)
+		st := theory.pitch_to_staff_step(disp_p, clef)
 		if st < min_step {min_step = st}
 		if st > max_step {max_step = st}
 	}
@@ -524,26 +581,15 @@ draw_entry :: proc(
 	head_cp := theory.notehead_glyph(kind)
 	head_w := glyph_advance(atlas, head_cp, em_size)
 	head_x := cx - head_w * 0.5
-	ledger_w := head_w + space * 0.75
-	ledger_thick := line_thick * 1.15
-	if min_step <= -2 {
-		for st := -2; st >= min_step; st -= 2 {
-			ly := top_center_y + f32(st) * (space * 0.5) - ledger_thick * 0.5
-			draw_rect(l, cx - ledger_w * 0.5, ly, ledger_w, ledger_thick, color)
-		}
-	}
-	if max_step >= 10 {
-		for st := 10; st <= max_step; st += 2 {
-			ly := top_center_y + f32(st) * (space * 0.5) - ledger_thick * 0.5
-			draw_rect(l, cx - ledger_w * 0.5, ly, ledger_w, ledger_thick, color)
-		}
-	}
+	draw_ledger_lines(l, cx, top_center_y, min_step, max_step, head_w, space, line_thick, color)
 	for note in entry.notes {
-		st := theory.pitch_to_staff_step(note.pitch, clef)
+		disp_note := note
+		disp_note.pitch = theory.transpose_pitch(note.pitch, diatonic_delta, chromatic_delta)
+		st := theory.pitch_to_staff_step(disp_note.pitch, clef)
 		cy := top_center_y + f32(st) * (space * 0.5)
 		draw_glyph(l, atlas, head_cp, head_x, cy, em_size, color)
-		if theory.should_draw_accidental(bar_acc, note) {
-			acc_cp := theory.accidental_glyph(note.pitch.alter)
+		if theory.should_draw_accidental(bar_acc, disp_note) {
+			acc_cp := theory.accidental_glyph(disp_note.pitch.alter)
 			acc_w := glyph_advance(atlas, acc_cp, em_size)
 			draw_glyph(l, atlas, acc_cp, head_x - acc_w - space * 0.25, cy, em_size, color)
 		}
@@ -579,18 +625,4 @@ draw_entry :: proc(
 			draw_glyph(l, atlas, flag_cp, stem_x, tip_y, em_size, color)
 		}
 	}
-}
-
-draw_time_sig :: proc(
-	l: ^Layer,
-	atlas: ^Glyph_Atlas,
-	ts: theory.Rational,
-	x, top_center_y, space, em_size: f32,
-	color: [4]f32,
-) {
-	num_w := measure_time_num(atlas, ts.num, em_size)
-	den_w := measure_time_num(atlas, ts.den, em_size)
-	cx := x + max(num_w, den_w) * 0.5
-	draw_time_num(l, atlas, ts.num, cx, top_center_y + 1.0 * space, em_size, color)
-	draw_time_num(l, atlas, ts.den, cx, top_center_y + 3.0 * space, em_size, color)
 }

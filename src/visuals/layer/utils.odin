@@ -8,8 +8,17 @@ import "core:strings"
 import gl "vendor:OpenGL"
 import stbtt "vendor:stb/truetype"
 
-rect_contains :: proc(r: Rect, mx, my: f32) -> bool {
+rect_contains_xy :: proc(r: Rect, mx, my: f32) -> bool {
 	return mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h
+}
+
+rect_contains_pt :: proc(r: Rect, pt: [2]f32) -> bool {
+	return rect_contains_xy(r, pt.x, pt.y)
+}
+
+rect_contains :: proc {
+	rect_contains_xy,
+	rect_contains_pt,
 }
 
 rects_overlap :: proc(a, b: Rect) -> bool {
@@ -18,7 +27,9 @@ rects_overlap :: proc(a, b: Rect) -> bool {
 
 point_in_triangle :: proc(p, a, b, c: [2]f32) -> bool {
 	cross :: proc(o, u, v: [2]f32) -> f32 {
-		return (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x)
+		du := u - o
+		dv := v - o
+		return du.x * dv.y - du.y * dv.x
 	}
 	d1 := cross(p, a, b)
 	d2 := cross(p, b, c)
@@ -29,10 +40,7 @@ point_in_triangle :: proc(p, a, b, c: [2]f32) -> bool {
 }
 
 screen_to_world :: proc(cam: Camera, win_w, win_h: f32, screen_pos: [2]f32) -> [2]f32 {
-	return {
-		cam.pos.x + (screen_pos.x - win_w * 0.5) / cam.zoom,
-		cam.pos.y + (screen_pos.y - win_h * 0.5) / cam.zoom,
-	}
+	return cam.pos + (screen_pos - {win_w, win_h} * 0.5) / cam.zoom
 }
 
 fit_camera_to_page :: proc(page: Page_Setup, win_w, win_h: f32) -> Camera {
@@ -165,8 +173,17 @@ glyph_advance :: proc(atlas: ^Glyph_Atlas, cp: rune, em_size: f32) -> f32 {
 	return 0
 }
 
-text_baseline_in_rect :: proc(atlas: ^Glyph_Atlas, y, h, em_size: f32) -> f32 {
+text_baseline_yh :: proc(atlas: ^Glyph_Atlas, y, h, em_size: f32) -> f32 {
 	return y + h * 0.5 + (atlas.ascent + atlas.descent) * 0.5 * em_size
+}
+
+text_baseline_bounds :: proc(atlas: ^Glyph_Atlas, r: Rect, em_size: f32) -> f32 {
+	return text_baseline_yh(atlas, r.y, r.h, em_size)
+}
+
+text_baseline_in_rect :: proc {
+	text_baseline_yh,
+	text_baseline_bounds,
 }
 
 atlas_create :: proc(
@@ -311,44 +328,35 @@ write_pdf_glyph :: proc(
 	defer stbtt.FreeShape(font, raw_verts)
 
 	sc := unit_scale * cmd.em_size
-	ox := cmd.origin_x
-	oy := page_h - cmd.origin_y
-
-	cur_x := ox
-	cur_y := oy
+	origin := [2]f32{cmd.origin_x, page_h - cmd.origin_y}
+	cur := origin
 	has_path := false
 
 	for v in raw_verts[:num_verts] {
-		px := ox + f32(v.x) * sc
-		py := oy + f32(v.y) * sc
+		p := origin + {f32(v.x), f32(v.y)} * sc
 
 		switch stbtt.vmove(v.type) {
 		case .none:
 		case .vmove:
-			fmt.sbprintf(b, "%.3f %.3f m\n", px, py)
-			cur_x, cur_y = px, py
+			fmt.sbprintf(b, "%.3f %.3f m\n", p.x, p.y)
+			cur = p
 			has_path = true
 		case .vline:
-			fmt.sbprintf(b, "%.3f %.3f l\n", px, py)
-			cur_x, cur_y = px, py
+			fmt.sbprintf(b, "%.3f %.3f l\n", p.x, p.y)
+			cur = p
 			has_path = true
 		case .vcurve:
-			qx := ox + f32(v.cx) * sc
-			qy := oy + f32(v.cy) * sc
-			c1x := (cur_x + 2.0 * qx) / 3.0
-			c1y := (cur_y + 2.0 * qy) / 3.0
-			c2x := (px + 2.0 * qx) / 3.0
-			c2y := (py + 2.0 * qy) / 3.0
-			fmt.sbprintf(b, "%.3f %.3f %.3f %.3f %.3f %.3f c\n", c1x, c1y, c2x, c2y, px, py)
-			cur_x, cur_y = px, py
+			q := origin + {f32(v.cx), f32(v.cy)} * sc
+			c1 := (cur + 2.0 * q) / 3.0
+			c2 := (p + 2.0 * q) / 3.0
+			fmt.sbprintf(b, "%.3f %.3f %.3f %.3f %.3f %.3f c\n", c1.x, c1.y, c2.x, c2.y, p.x, p.y)
+			cur = p
 			has_path = true
 		case .vcubic:
-			c1x := ox + f32(v.cx) * sc
-			c1y := oy + f32(v.cy) * sc
-			c2x := ox + f32(v.cx1) * sc
-			c2y := oy + f32(v.cy1) * sc
-			fmt.sbprintf(b, "%.3f %.3f %.3f %.3f %.3f %.3f c\n", c1x, c1y, c2x, c2y, px, py)
-			cur_x, cur_y = px, py
+			c1 := origin + {f32(v.cx), f32(v.cy)} * sc
+			c2 := origin + {f32(v.cx1), f32(v.cy1)} * sc
+			fmt.sbprintf(b, "%.3f %.3f %.3f %.3f %.3f %.3f c\n", c1.x, c1.y, c2.x, c2.y, p.x, p.y)
+			cur = p
 			has_path = true
 		}
 	}
@@ -456,6 +464,13 @@ write_pdf_document :: proc(
 	cur_font_ptr: rawptr = nil
 	cur_unit_scale: f32 = 0.0
 
+	set_page_rgb :: proc(b: ^strings.Builder, cur: ^[3]f32, rgb: [3]f32) {
+		if rgb != cur^ {
+			fmt.sbprintf(b, "%.4f %.4f %.4f rg\n", rgb.r, rgb.g, rgb.b)
+			cur^ = rgb
+		}
+	}
+
 	for cmd in cmds {
 		switch c in cmd {
 		case Pdf_Rect:
@@ -464,11 +479,7 @@ write_pdf_document :: proc(
 			}
 			p_idx := clamp(int(c.y / page_step_y), 0, n_pages - 1)
 			local_y := c.y - f32(p_idx) * page_step_y
-			rgb := [3]f32{c.color.r, c.color.g, c.color.b}
-			if rgb != cur_rgbs[p_idx] {
-				fmt.sbprintf(&streams[p_idx], "%.4f %.4f %.4f rg\n", rgb.r, rgb.g, rgb.b)
-				cur_rgbs[p_idx] = rgb
-			}
+			set_page_rgb(&streams[p_idx], &cur_rgbs[p_idx], c.color.rgb)
 			pdf_x := c.x
 			pdf_y := page_h - (local_y + c.h)
 			fmt.sbprintf(&streams[p_idx], "%.3f %.3f %.3f %.3f re f\n", pdf_x, pdf_y, c.w, c.h)
@@ -488,11 +499,7 @@ write_pdf_document :: proc(
 			p_idx := clamp(int(c.origin_y / page_step_y), 0, n_pages - 1)
 			local_cmd := c
 			local_cmd.origin_y = c.origin_y - f32(p_idx) * page_step_y
-			rgb := [3]f32{c.color.r, c.color.g, c.color.b}
-			if rgb != cur_rgbs[p_idx] {
-				fmt.sbprintf(&streams[p_idx], "%.4f %.4f %.4f rg\n", rgb.r, rgb.g, rgb.b)
-				cur_rgbs[p_idx] = rgb
-			}
+			set_page_rgb(&streams[p_idx], &cur_rgbs[p_idx], c.color.rgb)
 			write_pdf_glyph(&streams[p_idx], &cur_font, cur_unit_scale, page_h, local_cmd)
 		}
 	}

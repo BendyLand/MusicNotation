@@ -2,6 +2,7 @@ package theory
 
 // SMuFL codepoints (Bravura)
 SMUFL_G_CLEF                  :: rune(0xE050)
+SMUFL_G_CLEF_8VB              :: rune(0xE052)
 SMUFL_C_CLEF                  :: rune(0xE05C)
 SMUFL_F_CLEF                  :: rune(0xE062)
 SMUFL_TIME_SIG_0              :: rune(0xE080)
@@ -29,6 +30,7 @@ SMUFL_REST_32ND               :: rune(0xE4E8)
 
 SMUFL_GLYPHS := [?]rune {
 	SMUFL_G_CLEF,
+	SMUFL_G_CLEF_8VB,
 	SMUFL_C_CLEF,
 	SMUFL_F_CLEF,
 	SMUFL_TIME_SIG_0 + 0,
@@ -90,6 +92,7 @@ Step :: enum {
 
 Clef :: enum {
 	Treble,
+	Treble_8vb,
 	Bass,
 	Alto,
 	Tenor,
@@ -131,4 +134,22 @@ Entry :: struct {
 
 Voice :: struct {
 	entries: [dynamic]Entry,
+}
+
+Transposition :: struct {
+	diatonic:  i8, // Steps from written to concert (e.g., -1 for Bb Trumpet)
+	chromatic: i8, // Semitones from written to concert (e.g., -2 for Bb Trumpet)
+}
+
+Transposition_Preset :: enum {
+	Concert,
+	Bb_Treble,
+	Bb_Tenor,
+	Eb_Alto,
+	Eb_Sop,
+	F_Horn,
+	A_Clarinet,
+	G_Alto_Flute,
+	Octave_Up,
+	Octave_Down,
 }

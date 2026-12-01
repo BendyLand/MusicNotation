@@ -157,41 +157,45 @@ parse_file :: proc(
 	return parse(string(data), allocator)
 }
 
-destroy :: proc(t: ^Table, allocator := context.allocator) {
+destroy_table :: proc(t: ^Table, allocator := context.allocator) {
 	if t == nil {
 		return
 	}
 	for k, v in t.entries {
 		delete(k, allocator)
-		destroy_value(v, allocator)
+		destroy(v, allocator)
 	}
 	delete(t.entries)
 	free(t, allocator)
 }
 
-@(private = "file")
-destroy_array :: proc(a: ^Array, allocator: mem.Allocator) {
+destroy_array :: proc(a: ^Array, allocator := context.allocator) {
 	if a == nil {
 		return
 	}
 	for v in a.items {
-		destroy_value(v, allocator)
+		destroy(v, allocator)
 	}
 	delete(a.items)
 	free(a, allocator)
 }
 
-@(private = "file")
-destroy_value :: proc(v: Value, allocator: mem.Allocator) {
+destroy_value :: proc(v: Value, allocator := context.allocator) {
 	switch val in v {
 	case string:
 		delete(val, allocator)
 	case ^Table:
-		destroy(val, allocator)
+		destroy_table(val, allocator)
 	case ^Array:
 		destroy_array(val, allocator)
 	case i64, f64, bool, Date_Time:
 	}
+}
+
+destroy :: proc {
+	destroy_table,
+	destroy_array,
+	destroy_value,
 }
 
 // ---------------------------------------------------------------------------
@@ -522,12 +526,12 @@ parse_key_value :: proc(p: ^Parser, table: ^Table, in_inline: bool) -> bool {
 			delete(key, p.allocator)
 			sub, is_tbl := existing.(^Table)
 			if !is_tbl {
-				destroy_value(val, p.allocator)
+				destroy(val, p.allocator)
 				free_key_slice(keys[i + 1:], p.allocator)
 				return fail(p, "Cannot traverse non-table with dotted key")
 			}
 			if sub.kind != .Dotted {
-				destroy_value(val, p.allocator)
+				destroy(val, p.allocator)
 				free_key_slice(keys[i + 1:], p.allocator)
 				return fail(p, "Cannot add dotted key to already-defined table")
 			}
@@ -538,7 +542,7 @@ parse_key_value :: proc(p: ^Parser, table: ^Table, in_inline: bool) -> bool {
 	last_key := keys[len(keys) - 1]
 	if last_key in cur.entries {
 		delete(last_key, p.allocator)
-		destroy_value(val, p.allocator)
+		destroy(val, p.allocator)
 		return fail(p, "Duplicate key")
 	}
 
@@ -981,7 +985,7 @@ parse_array :: proc(p: ^Parser) -> (^Array, bool) {
 	arr := new(Array, p.allocator)
 	arr.items = make([dynamic]Value, p.allocator)
 	success := false
-	defer if !success {destroy_array(arr, p.allocator)}
+	defer if !success {destroy(arr, p.allocator)}
 
 	for {
 		if !skip_ws_and_newlines(p) {

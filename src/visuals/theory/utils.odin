@@ -5,6 +5,459 @@ import "core:math"
 import "core:strconv"
 import "core:strings"
 
+@(rodata)
+STEP_SEMITONES := [Step]int {
+	.C = 0,
+	.D = 2,
+	.E = 4,
+	.F = 5,
+	.G = 7,
+	.A = 9,
+	.B = 11,
+}
+
+@(rodata)
+TRANSPOSITION_PRESETS := [Transposition_Preset]Transposition {
+	.Concert      = {0, 0},
+	.Bb_Treble    = {-1, -2},
+	.Bb_Tenor     = {-8, -14},
+	.Eb_Alto      = {-5, -9},
+	.Eb_Sop       = {2, 3},
+	.F_Horn       = {-4, -7},
+	.A_Clarinet   = {-2, -3},
+	.G_Alto_Flute = {-3, -5},
+	.Octave_Up    = {7, 12},
+	.Octave_Down  = {-7, -12},
+}
+
+@(rodata)
+TRANSPOSITION_LABELS := [Transposition_Preset]string {
+	.Concert      = "C (Concert)",
+	.Bb_Treble    = "Bb (-M2, Tpt / Clar)",
+	.Bb_Tenor     = "Bb (-M9, Ten Sax / B.Cl)",
+	.Eb_Alto      = "Eb (-M6, Alto Sax)",
+	.Eb_Sop       = "Eb (+m3, Eb Clar / Tpt)",
+	.F_Horn       = "F (-P5, Horn / Eng Hn)",
+	.A_Clarinet   = "A (-m3, A Clar / Tpt)",
+	.G_Alto_Flute = "G (-P4, Alto Flute)",
+	.Octave_Up    = "8va (+P8, Piccolo)",
+	.Octave_Down  = "8vb (-P8, Tenor / Gtr / Bass)",
+}
+
+@(rodata)
+TRANSPOSITION_TAGS := [Transposition_Preset]string {
+	.Concert      = "",
+	.Bb_Treble    = "in Bb",
+	.Bb_Tenor     = "in Bb 8vb",
+	.Eb_Alto      = "in Eb",
+	.Eb_Sop       = "in Eb+",
+	.F_Horn       = "in F",
+	.A_Clarinet   = "in A",
+	.G_Alto_Flute = "in G",
+	.Octave_Up    = "8va",
+	.Octave_Down  = "8vb",
+}
+
+transposition_from_preset :: proc(p: Transposition_Preset) -> Transposition {
+	return TRANSPOSITION_PRESETS[p]
+}
+
+preset_from_transposition :: proc(tr: Transposition) -> (Transposition_Preset, bool) {
+	for val, preset in TRANSPOSITION_PRESETS {
+		if val == tr {
+			return preset, true
+		}
+	}
+	return .Concert, false
+}
+
+transposition_label :: proc(p: Transposition_Preset) -> string {
+	return TRANSPOSITION_LABELS[p]
+}
+
+transposition_tag :: proc(tr: Transposition) -> string {
+	if preset, ok := preset_from_transposition(tr); ok {
+		return TRANSPOSITION_TAGS[preset]
+	}
+	return tr == {} ? "" : "transposed"
+}
+
+@(private = "file")
+contains_ci :: proc(s, sub: string) -> bool {
+	if len(sub) == 0 {
+		return true
+	}
+	if len(sub) > len(s) {
+		return false
+	}
+	for i in 0 ..= len(s) - len(sub) {
+		match := true
+		for j in 0 ..< len(sub) {
+			ca := s[i + j]
+			cb := sub[j]
+			if ca >= 'A' && ca <= 'Z' {
+				ca += 'a' - 'A'
+			}
+			if cb >= 'A' && cb <= 'Z' {
+				cb += 'a' - 'A'
+			}
+			if ca != cb {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+default_transposition_for_name :: proc(name: string) -> Transposition {
+	if contains_ci(name, "in c") {
+		return TRANSPOSITION_PRESETS[.Concert]
+	}
+	if contains_ci(name, "bass clarinet") || contains_ci(name, "tenor sax") {
+		return TRANSPOSITION_PRESETS[.Bb_Tenor]
+	}
+	if contains_ci(name, "eb clarinet") || contains_ci(name, "sopranino") {
+		return TRANSPOSITION_PRESETS[.Eb_Sop]
+	}
+	if contains_ci(name, "alto sax") ||
+	   contains_ci(name, "baritone sax") ||
+	   contains_ci(name, "bari sax") {
+		return TRANSPOSITION_PRESETS[.Eb_Alto]
+	}
+	if contains_ci(name, "a clarinet") || contains_ci(name, "clarinet in a") {
+		return TRANSPOSITION_PRESETS[.A_Clarinet]
+	}
+	if contains_ci(name, "trumpet") ||
+	   contains_ci(name, "cornet") ||
+	   contains_ci(name, "flugel") ||
+	   contains_ci(name, "clarinet") ||
+	   contains_ci(name, "soprano sax") {
+		return TRANSPOSITION_PRESETS[.Bb_Treble]
+	}
+	if contains_ci(name, "horn in f") ||
+	   contains_ci(name, "french horn") ||
+	   contains_ci(name, "english horn") ||
+	   contains_ci(name, "cor anglais") {
+		return TRANSPOSITION_PRESETS[.F_Horn]
+	}
+	if contains_ci(name, "alto flute") {
+		return TRANSPOSITION_PRESETS[.G_Alto_Flute]
+	}
+	if contains_ci(name, "piccolo") {
+		return TRANSPOSITION_PRESETS[.Octave_Up]
+	}
+	if contains_ci(name, "guitar") ||
+	   contains_ci(name, "contrabass") ||
+	   contains_ci(name, "double bass") {
+		return TRANSPOSITION_PRESETS[.Octave_Down]
+	}
+	return TRANSPOSITION_PRESETS[.Concert]
+}
+
+@(private = "file")
+equal_ci :: proc(a, b: string) -> bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i in 0 ..< len(a) {
+		ca := a[i]
+		cb := b[i]
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return false
+		}
+	}
+	return true
+}
+
+@(private = "file")
+is_key_token :: proc(tok: string) -> bool {
+	if len(tok) == 0 || len(tok) > 3 {
+		return false
+	}
+	c0 := tok[0]
+	if c0 >= 'a' && c0 <= 'z' {
+		c0 -= 'a' - 'A'
+	}
+	if c0 < 'A' || c0 > 'G' {
+		return false
+	}
+	for i in 1 ..< len(tok) {
+		if tok[i] != 'b' && tok[i] != '#' {
+			return false
+		}
+	}
+	return true
+}
+
+@(private = "file")
+is_part_numeral :: proc(tok: string) -> bool {
+	if len(tok) == 0 || len(tok) > 4 {
+		return false
+	}
+	all_digits := true
+	for i in 0 ..< len(tok) {
+		if tok[i] < '0' || tok[i] > '9' {
+			all_digits = false
+			break
+		}
+	}
+	if all_digits {
+		return true
+	}
+	@(static, rodata)
+	romans := [8]string{"I", "II", "III", "IV", "V", "VI", "VII", "VIII"}
+	for r in romans {
+		if equal_ci(tok, r) {
+			return true
+		}
+	}
+	return false
+}
+
+abbreviate_part_name :: proc(name: string, buf: []u8) -> string {
+	Word_Abbr :: struct {
+		full: string,
+		abbr: string,
+	}
+	@(static, rodata)
+	word_abbrs := [?]Word_Abbr {
+		{"piano", "Pno."},
+		{"violin", "Vln."},
+		{"viola", "Vla."},
+		{"violoncello", "Vc."},
+		{"cello", "Vc."},
+		{"contrabass", "Cb."},
+		{"trumpet", "Tpt."},
+		{"cornet", "Cnt."},
+		{"flugelhorn", "Flug."},
+		{"horn", "Hn."},
+		{"trombone", "Tbn."},
+		{"euphonium", "Euph."},
+		{"tuba", "Tba."},
+		{"flute", "Fl."},
+		{"piccolo", "Picc."},
+		{"oboe", "Ob."},
+		{"clarinet", "Cl."},
+		{"bassoon", "Bsn."},
+		{"saxophone", "Sax."},
+		{"sax", "Sax."},
+		{"soprano", "Sop."},
+		{"alto", "Alt."},
+		{"tenor", "Ten."},
+		{"baritone", "Bar."},
+		{"bass", "Bs."},
+		{"guitar", "Gtr."},
+		{"harp", "Hp."},
+		{"timpani", "Timp."},
+		{"percussion", "Perc."},
+		{"treble", "Tr."},
+		{"grand", "Gr."},
+	}
+	raw_words: [8]string
+	raw_count := 0
+	idx := 0
+	for idx < len(name) && raw_count < len(raw_words) {
+		for idx < len(name) && (name[idx] == ' ' || name[idx] == '\t') {
+			idx += 1
+		}
+		start := idx
+		for idx < len(name) && name[idx] != ' ' && name[idx] != '\t' {
+			idx += 1
+		}
+		if idx > start {
+			raw_words[raw_count] = name[start:idx]
+			raw_count += 1
+		}
+	}
+	if raw_count == 0 || len(buf) == 0 {
+		return ""
+	}
+	words: [8]string
+	word_count := 0
+	w_i := 0
+	for w_i < raw_count {
+		if word_count > 0 &&
+		   w_i + 1 < raw_count &&
+		   equal_ci(raw_words[w_i], "in") &&
+		   is_key_token(raw_words[w_i + 1]) {
+			w_i += 2
+			continue
+		}
+		words[word_count] = raw_words[w_i]
+		word_count += 1
+		w_i += 1
+	}
+	suffix := ""
+	if word_count >= 2 && is_part_numeral(words[word_count - 1]) {
+		suffix = words[word_count - 1]
+		word_count -= 1
+	}
+	pos := 0
+	push_byte :: proc(dst: []u8, p: ^int, b: u8) {
+		if p^ < len(dst) {
+			dst[p^] = b
+			p^ += 1
+		}
+	}
+	push_str :: proc(dst: []u8, p: ^int, s: string) {
+		for i in 0 ..< len(s) {
+			if p^ >= len(dst) {
+				break
+			}
+			dst[p^] = s[i]
+			p^ += 1
+		}
+	}
+	if word_count == 2 && equal_ci(words[0], "french") && equal_ci(words[1], "horn") {
+		push_str(buf, &pos, "Hn.")
+	}
+	else if word_count == 2 && equal_ci(words[0], "double") && equal_ci(words[1], "bass") {
+		push_str(buf, &pos, "Cb.")
+	}
+	else if word_count == 2 && equal_ci(words[0], "cor") && equal_ci(words[1], "anglais") {
+		push_str(buf, &pos, "E. Hn.")
+	}
+	else {
+		for i in 0 ..< word_count - 1 {
+			c0 := words[i][0]
+			if c0 >= 'a' && c0 <= 'z' {
+				c0 -= 'a' - 'A'
+			}
+			push_byte(buf, &pos, c0)
+			push_str(buf, &pos, ". ")
+		}
+		last := words[word_count - 1]
+		matched := false
+		for entry in word_abbrs {
+			if equal_ci(last, entry.full) {
+				push_str(buf, &pos, entry.abbr)
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			if len(last) <= 4 {
+				push_str(buf, &pos, last)
+			}
+			else {
+				c0 := last[0]
+				if c0 >= 'a' && c0 <= 'z' {
+					c0 -= 'a' - 'A'
+				}
+				push_byte(buf, &pos, c0)
+				push_str(buf, &pos, last[1:3])
+				push_byte(buf, &pos, '.')
+			}
+		}
+	}
+	if len(suffix) > 0 {
+		push_byte(buf, &pos, ' ')
+		push_str(buf, &pos, suffix)
+	}
+	return string(buf[:pos])
+}
+
+pitch_to_midi :: proc(p: Pitch) -> int {
+	return (int(p.octave) + 1) * 12 + STEP_SEMITONES[p.step] + int(p.alter)
+}
+
+pitch_to_hz :: proc(p: Pitch) -> f32 {
+	midi := pitch_to_midi(p)
+	return 440.0 * math.pow_f32(2.0, f32(midi - 69) / 12.0)
+}
+
+// Returns the Concert -> Written interval (diatonic_delta, chromatic_delta) and written key signature.
+effective_transposition :: proc(
+	tr: Transposition,
+	concert_key_sig: i8,
+	display_transposed: bool,
+) -> (
+	diatonic_delta: int,
+	chromatic_delta: int,
+	written_key_sig: i8,
+) {
+	if !display_transposed || (tr.diatonic == 0 && tr.chromatic == 0) {
+		return 0, 0, concert_key_sig
+	}
+	d := -int(tr.diatonic)
+	c := -int(tr.chromatic)
+	fifths := int(concert_key_sig) + (7 * c - 12 * d)
+	for fifths > 6 {
+		fifths -= 12
+		d += 1
+	}
+	for fifths < -6 {
+		fifths += 12
+		d -= 1
+	}
+	return d, c, i8(clamp(fifths, -7, 7))
+}
+
+transpose_pitch :: proc(p: Pitch, diatonic_delta, chromatic_delta: int) -> Pitch {
+	if diatonic_delta == 0 && chromatic_delta == 0 {
+		return p
+	}
+	max_diatonic :: 10 * 7 + 6
+	src_diatonic := int(p.octave) * 7 + int(p.step)
+	src_midi := pitch_to_midi(p)
+
+	dst_diatonic := clamp(src_diatonic + diatonic_delta, 0, max_diatonic)
+	dst_midi := src_midi + chromatic_delta
+
+	step := Step(dst_diatonic %% 7)
+	oct := dst_diatonic / 7
+	raw_alter := dst_midi - ((oct + 1) * 12 + STEP_SEMITONES[step])
+
+	// Respell enharmonically if an extreme accidental exceeds double-sharp / double-flat.
+	for raw_alter > 2 && dst_diatonic < max_diatonic {
+		dst_diatonic += 1
+		step = Step(dst_diatonic %% 7)
+		oct = dst_diatonic / 7
+		raw_alter = dst_midi - ((oct + 1) * 12 + STEP_SEMITONES[step])
+	}
+	for raw_alter < -2 && dst_diatonic > 0 {
+		dst_diatonic -= 1
+		step = Step(dst_diatonic %% 7)
+		oct = dst_diatonic / 7
+		raw_alter = dst_midi - ((oct + 1) * 12 + STEP_SEMITONES[step])
+	}
+
+	return Pitch {
+		step   = step,
+		octave = i8(oct),
+		alter  = i8(clamp(raw_alter, -2, 2)),
+	}
+}
+
+accidental_state_before :: proc(
+	key_sig: i8,
+	entries: []Entry,
+	stop_idx: int,
+	diatonic_delta := 0,
+	chromatic_delta := 0,
+) -> Bar_Accidental_State {
+	state := bar_accidentals_init(key_sig)
+	limit := clamp(stop_idx, 0, len(entries))
+	for i in 0 ..< limit {
+		for note in entries[i].notes {
+			p := transpose_pitch(note.pitch, diatonic_delta, chromatic_delta)
+			oct := clamp(int(p.octave), 0, len(state.active) - 1)
+			state.active[oct][p.step] = p.alter
+		}
+	}
+	return state
+}
+
 key_sig_name :: proc(fifths: i8, is_minor: bool) -> string {
 	idx := clamp(int(fifths) + 7, 0, 14)
 	major_names := [15]string {
@@ -44,62 +497,47 @@ key_sig_name :: proc(fifths: i8, is_minor: bool) -> string {
 	return is_minor ? minor_names[idx] : major_names[idx]
 }
 
+@(rodata)
+CLEF_NAMES := [Clef]string {
+	.Treble     = "treble",
+	.Treble_8vb = "treble_8vb",
+	.Bass       = "bass",
+	.Alto       = "alto",
+	.Tenor      = "tenor",
+}
+
+@(rodata)
+CLEF_TOP_LINE_DIATONIC := [Clef]int {
+	.Treble     = 5 * 7 + int(Step.F),
+	.Treble_8vb = 4 * 7 + int(Step.F),
+	.Bass       = 3 * 7 + int(Step.A),
+	.Alto       = 4 * 7 + int(Step.G),
+	.Tenor      = 4 * 7 + int(Step.E),
+}
+
 clef_to_string :: proc(c: Clef) -> string {
-	switch c {
-	case .Treble:
-		return "treble"
-	case .Bass:
-		return "bass"
-	case .Alto:
-		return "alto"
-	case .Tenor:
-		return "tenor"
-	}
-	return "treble"
+	return CLEF_NAMES[c]
 }
 
 string_to_clef :: proc(s: string) -> Clef {
-	switch s {
-	case "bass":
-		return .Bass
-	case "alto":
-		return .Alto
-	case "tenor":
-		return .Tenor
-	case:
-		return .Treble
+	if s == "treble8vb" {
+		return .Treble_8vb
 	}
+	for name, clef in CLEF_NAMES {
+		if s == name {
+			return clef
+		}
+	}
+	return .Treble
 }
 
 pitch_to_staff_step :: proc(p: Pitch, clef: Clef) -> int {
-	top_line_diatonic: int
-	switch clef {
-	case .Treble:
-		top_line_diatonic = 5 * 7 + int(Step.F)
-	case .Bass:
-		top_line_diatonic = 3 * 7 + int(Step.A)
-	case .Alto:
-		top_line_diatonic = 4 * 7 + int(Step.G)
-	case .Tenor:
-		top_line_diatonic = 4 * 7 + int(Step.E)
-	}
 	note_diatonic := int(p.octave) * 7 + int(p.step)
-	return top_line_diatonic - note_diatonic
+	return CLEF_TOP_LINE_DIATONIC[clef] - note_diatonic
 }
 
 staff_step_to_pitch :: proc(staff_step: int, clef: Clef, alter: i8) -> Pitch {
-	top_line_diatonic: int
-	switch clef {
-	case .Treble:
-		top_line_diatonic = 5 * 7 + int(Step.F)
-	case .Bass:
-		top_line_diatonic = 3 * 7 + int(Step.A)
-	case .Alto:
-		top_line_diatonic = 4 * 7 + int(Step.G)
-	case .Tenor:
-		top_line_diatonic = 4 * 7 + int(Step.E)
-	}
-	diatonic := clamp(top_line_diatonic - staff_step, 0, 10 * 7 + 6)
+	diatonic := clamp(CLEF_TOP_LINE_DIATONIC[clef] - staff_step, 0, 10 * 7 + 6)
 	return Pitch{step = Step(diatonic %% 7), octave = i8(diatonic / 7), alter = alter}
 }
 
@@ -240,23 +678,6 @@ parse_note :: proc(tok: string) -> (n: Note, ok: bool) {
 	return n, true
 }
 
-accidental_state_before :: proc(
-	key_sig: i8,
-	entries: []Entry,
-	stop_idx: int,
-) -> Bar_Accidental_State {
-	state := bar_accidentals_init(key_sig)
-	limit := clamp(stop_idx, 0, len(entries))
-	for i in 0 ..< limit {
-		for note in entries[i].notes {
-			p := note.pitch
-			oct := clamp(int(p.octave), 0, len(state.active) - 1)
-			state.active[oct][p.step] = p.alter
-		}
-	}
-	return state
-}
-
 write_entry :: proc(b: ^strings.Builder, entry: ^Entry, include_dur: bool) {
 	if len(entry.notes) == 0 {
 		strings.write_byte(b, 'r')
@@ -306,20 +727,3 @@ parse_bar :: proc(bar_text: string, voice: ^Voice) {
 	}
 }
 
-pitch_to_hz :: proc(p: Pitch) -> f32 {
-	step_semitones := [Step]int {
-		.C = 0,
-		.D = 2,
-		.E = 4,
-		.F = 5,
-		.G = 7,
-		.A = 9,
-		.B = 11,
-	}
-	midi := (int(p.octave) + 1) * 12 + step_semitones[p.step] + int(p.alter)
-	return 440.0 * math.pow_f32(2.0, f32(midi - 69) / 12.0)
-}
-
-rational_to_seconds :: proc(dur: Rational, bpm: f32) -> f32 {
-	return rational_to_f32(dur) * (240.0 / max(bpm, 1.0))
-}

@@ -14,7 +14,8 @@ BTN_REM_BAR_X   :: BTN_ADD_BAR_X + BTN_STEP_X
 BTN_PUSH_DOWN_X :: BTN_REM_BAR_X + BTN_SIZE + 12.0
 BTN_PULL_UP_X   :: BTN_PUSH_DOWN_X + BTN_STEP_X
 BTN_LOCK_SYS_X  :: BTN_PULL_UP_X + BTN_STEP_X
-BTN_EXPORT_X    :: BTN_LOCK_SYS_X + BTN_SIZE + 12.0
+BTN_TRANSPOSE_X :: BTN_LOCK_SYS_X + BTN_SIZE + 12.0
+BTN_EXPORT_X    :: BTN_TRANSPOSE_X + BTN_SIZE + 12.0
 
 Drag_State :: struct {
 	panning:   bool,
@@ -34,5 +35,6 @@ Toolbar_Action :: enum {
 	Push_Measure_Down,
 	Pull_Measure_Up,
 	Toggle_System_Lock,
+	Toggle_Concert_Pitch,
 	Export_Pdf,
 }

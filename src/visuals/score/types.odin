@@ -66,6 +66,16 @@ Editor_Tool :: struct {
 	accidental: theory.Accidental_Override,
 }
 
+Staff_Measure :: struct {
+	meta:   theory.Measure_Meta,
+	voices: [dynamic]theory.Voice,
+}
+
+Staff :: struct {
+	clef:     theory.Clef,
+	measures: [dynamic]Staff_Measure,
+}
+
 Note_Target :: struct {
 	kind:          Note_Target_Kind,
 	part_idx:      int,
@@ -77,33 +87,27 @@ Note_Target :: struct {
 	staff_step:    int,
 	clef:          theory.Clef,
 	pitch:         theory.Pitch,
+	written_pitch: theory.Pitch,
 	draw_acc:      bool,
 	will_delete:   bool,
 	effective_dur: theory.Rational,
 }
 
-Staff_Measure :: struct {
-	meta:   theory.Measure_Meta,
-	voices: [dynamic]theory.Voice,
-}
-
-Staff :: struct {
-	clef:     theory.Clef,
-	measures: [dynamic]Staff_Measure,
-}
-
 Part :: struct {
-	name:   string,
-	staves: [dynamic]Staff,
+	name:      string,
+	transpose: theory.Transposition,
+	staves:    [dynamic]Staff,
 }
 
 Score :: struct {
-	version:   int,
-	file_path: string,
-	title:     string,
-	subtitle:  string,
-	composer:  string,
-	page:      layer.Page_Setup,
-	parts:     [dynamic]Part,
-	breaks:    [dynamic]Measure_Break,
+	version:       int,
+	file_path:     string,
+	title:         string,
+	subtitle:      string,
+	composer:      string,
+	page:          layer.Page_Setup,
+	parts:         [dynamic]Part,
+	breaks:        [dynamic]Measure_Break,
+	concert_pitch: bool,
 }
+

@@ -9,6 +9,21 @@ import "visuals/theory"
 import win "visuals/window"
 import "visuals/wizard"
 
+@(private = "file")
+apply_layout_action :: proc(
+	s: ^score.Score,
+	fonts: ^layer.Fonts,
+	m_idx: int,
+	op: proc(_: ^score.Score, _: ^score.Score_Layout, _: int) -> bool,
+) -> bool {
+	layout := score.compute_score_layout(s, &fonts.music)
+	if op(s, &layout, m_idx) {
+		score.save_score(s)
+		return true
+	}
+	return false
+}
+
 main_loop :: proc(
 	cam: ^layer.Camera,
 	scene: ^win.Scene,
@@ -20,7 +35,8 @@ main_loop :: proc(
 	wiz: ^wizard.Wizard_State,
 	aud: ^audio.Engine,
 	running: ^bool,
-) { for running^ {
+) {
+	for running^ {
 		was_playing := audio.is_playing(aud)
 		events, wait_ok := win.wait_events(scene.window, was_playing ? 30 : -1)
 		if !wait_ok {
@@ -103,6 +119,9 @@ main_loop :: proc(
 					}
 				case .P:
 					audio.trigger_note(aud, 440.0, 0.35)
+				case .C:
+					score.toggle_concert_pitch(s)
+					needs_redraw = true
 				case .Tab:
 					if tool.mode == .Select {
 						tool.mode = .Note_Entry
@@ -113,36 +132,38 @@ main_loop :: proc(
 					}
 					needs_redraw = true
 				case .Down:
-					if tool.mode == .Select && sel.active {
-						layout := score.compute_score_layout(s, &fonts.music)
-						if score.push_measure_next_line(s, &layout, sel.start_measure) {
-							score.save_score(s)
-							needs_redraw = true
-						}
+					if tool.mode == .Select &&
+					   sel.active &&
+					   apply_layout_action(
+						   s,
+						   fonts,
+						   sel.start_measure,
+						   score.push_measure_next_line,
+					   ) {
+						needs_redraw = true
 					}
 				case .Up:
-					if tool.mode == .Select && sel.active {
-						layout := score.compute_score_layout(s, &fonts.music)
-						if score.pull_measure_prev_line(s, &layout, sel.start_measure) {
-							score.save_score(s)
-							needs_redraw = true
-						}
+					if tool.mode == .Select &&
+					   sel.active &&
+					   apply_layout_action(
+						   s,
+						   fonts,
+						   sel.start_measure,
+						   score.pull_measure_prev_line,
+					   ) {
+						needs_redraw = true
 					}
 				case .L:
-					if tool.mode == .Select && sel.active {
-						layout := score.compute_score_layout(s, &fonts.music)
-						if score.lock_system(s, &layout, sel.start_measure) {
-							score.save_score(s)
-							needs_redraw = true
-						}
+					if tool.mode == .Select &&
+					   sel.active &&
+					   apply_layout_action(s, fonts, sel.start_measure, score.lock_system) {
+						needs_redraw = true
 					}
 				case .U:
-					if tool.mode == .Select && sel.active {
-						layout := score.compute_score_layout(s, &fonts.music)
-						if score.unlock_system(s, &layout, sel.start_measure) {
-							score.save_score(s)
-							needs_redraw = true
-						}
+					if tool.mode == .Select &&
+					   sel.active &&
+					   apply_layout_action(s, fonts, sel.start_measure, score.unlock_system) {
+						needs_redraw = true
 					}
 				case .Backspace, .Delete:
 					if tool.mode == .Select && sel.active {
@@ -164,34 +185,9 @@ main_loop :: proc(
 				case .Num_0:
 					cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
 					needs_redraw = true
-				case .Num_1:
+				case .Num_1 ..= .Num_6:
 					tool.mode = .Note_Entry
-					tool.duration = .Whole
-					sel^ = {}
-					needs_redraw = true
-				case .Num_2:
-					tool.mode = .Note_Entry
-					tool.duration = .Half
-					sel^ = {}
-					needs_redraw = true
-				case .Num_3:
-					tool.mode = .Note_Entry
-					tool.duration = .Quarter
-					sel^ = {}
-					needs_redraw = true
-				case .Num_4:
-					tool.mode = .Note_Entry
-					tool.duration = .Eighth
-					sel^ = {}
-					needs_redraw = true
-				case .Num_5:
-					tool.mode = .Note_Entry
-					tool.duration = .Sixteenth
-					sel^ = {}
-					needs_redraw = true
-				case .Num_6:
-					tool.mode = .Note_Entry
-					tool.duration = .Thirty_Second
+					tool.duration = theory.Note_Kind(int(e.key) - int(win.Key.Num_1))
 					sel^ = {}
 					needs_redraw = true
 				case .R:
@@ -250,29 +246,38 @@ main_loop :: proc(
 								needs_redraw = true
 							}
 						case .Push_Measure_Down:
-							if sel.active {
-								layout := score.compute_score_layout(s, &fonts.music)
-								if score.push_measure_next_line(s, &layout, sel.start_measure) {
-									score.save_score(s)
-									needs_redraw = true
-								}
+							if sel.active &&
+							   apply_layout_action(
+								   s,
+								   fonts,
+								   sel.start_measure,
+								   score.push_measure_next_line,
+							   ) {
+								needs_redraw = true
 							}
 						case .Pull_Measure_Up:
-							if sel.active {
-								layout := score.compute_score_layout(s, &fonts.music)
-								if score.pull_measure_prev_line(s, &layout, sel.start_measure) {
-									score.save_score(s)
-									needs_redraw = true
-								}
+							if sel.active &&
+							   apply_layout_action(
+								   s,
+								   fonts,
+								   sel.start_measure,
+								   score.pull_measure_prev_line,
+							   ) {
+								needs_redraw = true
 							}
 						case .Toggle_System_Lock:
-							if sel.active {
-								layout := score.compute_score_layout(s, &fonts.music)
-								if score.toggle_system_lock(s, &layout, sel.start_measure) {
-									score.save_score(s)
-									needs_redraw = true
-								}
+							if sel.active &&
+							   apply_layout_action(
+								   s,
+								   fonts,
+								   sel.start_measure,
+								   score.toggle_system_lock,
+							   ) {
+								needs_redraw = true
 							}
+						case .Toggle_Concert_Pitch:
+							score.toggle_concert_pitch(s)
+							needs_redraw = true
 						case .Export_Pdf:
 							score.export_score_pdf(s, fonts)
 						}
@@ -321,8 +326,7 @@ main_loop :: proc(
 				}
 			case win.Event_Mouse_Move:
 				if drag.panning {
-					cam.pos.x -= f32(e.dx) / cam.zoom
-					cam.pos.y -= f32(e.dy) / cam.zoom
+					cam.pos -= {f32(e.dx), f32(e.dy)} / cam.zoom
 					needs_redraw = true
 				}
 				else {
@@ -438,4 +442,3 @@ main :: proc() {
 	visuals.draw_scene(&scene, &s, &fonts, cam, sel, tool, &wiz, drag, false)
 	main_loop(&cam, &scene, &s, &fonts, &sel, &tool, &drag, &wiz, &aud, &running)
 }
-

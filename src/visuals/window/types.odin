@@ -30,6 +30,7 @@ Key :: enum {
 	Num_5,
 	Num_6,
 	A,
+	C,
 	R,
 	S,
 	E,
