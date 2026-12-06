@@ -757,6 +757,24 @@ parse_note :: proc(tok: string) -> (n: Note, ok: bool) {
 	return n, true
 }
 
+@(private = "file")
+write_compact_f32 :: proc(b: ^strings.Builder, val: f32) {
+	buf: [32]u8
+	raw := fmt.bprintf(buf[:], "%.4f", val)
+	end := len(raw)
+	for end > 0 && raw[end - 1] == '0' {
+		end -= 1
+	}
+	if end > 0 && raw[end - 1] == '.' {
+		end -= 1
+	}
+	if end == 0 || (end == 1 && raw[0] == '-') {
+		strings.write_byte(b, '0')
+		return
+	}
+	strings.write_string(b, raw[:end])
+}
+
 write_entry :: proc(b: ^strings.Builder, entry: ^Entry, include_dur: bool) {
 	if len(entry.notes) == 0 {
 		strings.write_byte(b, 'r')
@@ -772,6 +790,10 @@ write_entry :: proc(b: ^strings.Builder, entry: ^Entry, include_dur: bool) {
 	if include_dur {
 		fmt.sbprintf(b, ":%d/%d", entry.duration.num, entry.duration.den)
 	}
+	if abs(entry.x_offset) >= 0.0005 {
+		strings.write_byte(b, '@')
+		write_compact_f32(b, entry.x_offset)
+	}
 }
 
 parse_bar :: proc(bar_text: string, voice: ^Voice) {
@@ -782,17 +804,26 @@ parse_bar :: proc(bar_text: string, voice: ^Voice) {
 	defer delete(tokens)
 	last_dur := Rational{1, 4}
 	for tok in tokens {
-		body := tok
+		raw_tok := tok
+		x_off: f32 = 0.0
+		if at := strings.last_index_byte(raw_tok, '@'); at >= 0 {
+			if parsed_off, ok := strconv.parse_f32(raw_tok[at + 1:]); ok {
+				x_off = clamp(parsed_off, -2.0, 2.0)
+			}
+			raw_tok = raw_tok[:at]
+		}
+		body := raw_tok
 		dur := last_dur
-		if colon := strings.index_byte(tok, ':'); colon >= 0 {
-			body = tok[:colon]
-			if parsed, ok := parse_rational(tok[colon + 1:]); ok {
+		if colon := strings.index_byte(raw_tok, ':'); colon >= 0 {
+			body = raw_tok[:colon]
+			if parsed, ok := parse_rational(raw_tok[colon + 1:]); ok {
 				dur = parsed
 				last_dur = parsed
 			}
 		}
 		entry := Entry {
 			duration = dur,
+			x_offset = x_off,
 		}
 		if body != "r" && body != "R" {
 			note_rest := body

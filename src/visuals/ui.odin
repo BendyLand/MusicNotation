@@ -24,6 +24,10 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 		tool.mode = .Select
 		return .Tool_Changed
 	}
+	if hit(mx, BTN_LAYOUT_X) {
+		tool.mode = tool.mode == .Layout ? .Select : .Layout
+		return .Tool_Changed
+	}
 	for kind in theory.Note_Kind {
 		if hit(mx, BTN_NOTES_X0 + f32(int(kind)) * BTN_STEP_X) {
 			tool.mode = .Note_Entry
@@ -32,7 +36,7 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 		}
 	}
 	if hit(mx, BTN_REST_X) {
-		if tool.mode == .Select {
+		if tool.mode != .Note_Entry {
 			tool.mode = .Note_Entry
 			tool.is_rest = true
 		}
@@ -163,9 +167,25 @@ draw_ui :: proc(
 	layer.draw_rect(l, rx0, ry1 - arm, th, arm, ret_col)
 	layer.draw_rect(l, rx1 - arm, ry1 - th, arm, th, ret_col)
 	layer.draw_rect(l, rx1 - th, ry1 - arm, th, arm, ret_col)
+
+	// Layout Mode button (barline + handle + lateral arrows)
+	lay_active := tool.mode == .Layout
+	layer.draw_rect(l, BTN_LAYOUT_X, BTN_Y, BTN_SIZE, BTN_SIZE, lay_active ? bg_active : bg_idle)
+	lay_col := lay_active ? fg_active : fg_idle
+	lcx := BTN_LAYOUT_X + BTN_SIZE * 0.5
+	layer.draw_rect(l, lcx - 0.75, BTN_Y + 8.5, 1.5, 14.0, lay_col)
+	layer.draw_rect_outline(l, lcx - 2.5, BTN_Y + 4.5, 5.0, 5.0, 1.3, lay_col)
+	// Left & right lateral arrowheads
+	ay := BTN_Y + 15.5
+	layer.draw_rect(l, BTN_LAYOUT_X + 5.0, ay - 0.75, 5.5, 1.5, lay_col)
+	layer.draw_rect(l, BTN_LAYOUT_X + 5.0, ay - 2.0, 1.5, 4.0, lay_col)
+	layer.draw_rect(l, BTN_LAYOUT_X + 6.5, ay - 3.0, 1.5, 6.0, lay_col)
+	layer.draw_rect(l, BTN_LAYOUT_X + BTN_SIZE - 10.5, ay - 0.75, 5.5, 1.5, lay_col)
+	layer.draw_rect(l, BTN_LAYOUT_X + BTN_SIZE - 6.5, ay - 2.0, 1.5, 4.0, lay_col)
+	layer.draw_rect(l, BTN_LAYOUT_X + BTN_SIZE - 8.0, ay - 3.0, 1.5, 6.0, lay_col)
 	layer.draw_rect(
 		l,
-		BTN_SELECT_X + BTN_SIZE + 5.0,
+		BTN_LAYOUT_X + BTN_SIZE + 5.0,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -187,7 +207,7 @@ draw_ui :: proc(
 
 	// Rest Toggle button
 	rest_active := tool.mode == .Note_Entry && tool.is_rest
-	rest_armed := tool.mode == .Select && tool.is_rest
+	rest_armed := tool.mode != .Note_Entry && tool.is_rest
 	rest_bg := rest_active ? bg_active : (rest_armed ? bg_armed : bg_idle)
 	layer.draw_rect(l, BTN_REST_X, BTN_Y, BTN_SIZE, BTN_SIZE, rest_bg)
 	rest_em := icon_space * 4.2
@@ -381,7 +401,12 @@ draw_ui :: proc(
 	status_y := win_h - layer.STATUS_H
 	layer.draw_rect(l, 0, status_y, win_w, layer.STATUS_H, {0.14, 0.15, 0.17, 0.96})
 	status_buf: [224]u8
-	mode_str := is_playing ? "Playing" : (tool.mode == .Select ? "Select" : "Note Entry")
+	tool_names := [score.Edit_Mode]string {
+		.Select     = "Select",
+		.Note_Entry = "Note Entry",
+		.Layout     = "Layout",
+	}
+	mode_str := is_playing ? "Playing" : tool_names[tool.mode]
 	pitch_str := s.concert_pitch ? "Concert" : "Transposed"
 	status_str: string
 	if playhead.active {
@@ -392,6 +417,13 @@ draw_ui :: proc(
 			playhead.measure_idx + 1,
 			total_bars,
 			playhead.beat_num,
+		)
+	}
+	else if tool.mode == .Layout {
+		status_str = fmt.bprintf(
+			status_buf[:],
+			"Layout [%s]  |  Drag boxes/barlines  |  Right/Dbl-Click Box: Value  |  Del: Reset  |  M: Exit",
+			pitch_str,
 		)
 	}
 	else if sel.active {
@@ -445,7 +477,7 @@ draw_ui :: proc(
 	else {
 		status_str = fmt.bprintf(
 			status_buf[:],
-			"%s [%s]  |  %d Bars, %d Pages  |  Space: Play/Stop  |  C: Pitch  |  Ctrl+N: Wizard",
+			"%s [%s]  |  %d Bars, %d Pages  |  M: Layout  |  Space: Play  |  C: Pitch  |  Ctrl+N: Wizard",
 			mode_str,
 			pitch_str,
 			total_bars,
@@ -482,7 +514,21 @@ draw_scene :: proc(
 	overlay := win.scene_layer(scene, layer.LAYER_OVERLAY)
 	score.draw_overlay(overlay, s, &fonts.music, sel)
 	score.draw_playhead(overlay, s, &fonts.music, playhead)
-	if !wiz_open && tool.mode == .Note_Entry && !drag.panning && !inspecting {
+	if !wiz_open && tool.mode == .Layout {
+		hovered := score.Layout_Target{}
+		if !drag.panning &&
+		   !inspecting &&
+		   !drag.layout.active &&
+		   !drag.popup.active &&
+		   mouse.y > layer.TOOLBAR_H &&
+		   mouse.y < win_h - layer.STATUS_H {
+			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
+			hovered = score.resolve_layout_target(s, &fonts.music, world_mouse)
+		}
+		popup_target := drag.popup.active ? drag.popup.target : score.Layout_Target{}
+		score.draw_layout_overlay(overlay, s, &fonts.music, drag.layout, hovered, popup_target)
+	}
+	else if !wiz_open && tool.mode == .Note_Entry && !drag.panning && !inspecting {
 		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
 			score.draw_note_cursor(overlay, s, &fonts.music, tool, world_mouse)
@@ -494,6 +540,14 @@ draw_scene :: proc(
 		draw_marquee(ui_layer, drag)
 	}
 	draw_ui(ui_layer, s, fonts, tool, sel, is_playing, playhead, win_w, win_h)
+
+	pushed_popup := false
+	if !wiz_open && drag.popup.active {
+		popup_copy := drag.popup
+		win.scene_push(scene, .Screen)
+		draw_layout_popup(win.scene_peek(scene), &popup_copy, fonts, cam, win_w, win_h)
+		pushed_popup = true
+	}
 
 	pushed_wizard := false
 	if wiz_open {
@@ -516,6 +570,9 @@ draw_scene :: proc(
 		win.scene_pop(scene)
 	}
 	if pushed_wizard {
+		win.scene_pop(scene)
+	}
+	if pushed_popup {
 		win.scene_pop(scene)
 	}
 }

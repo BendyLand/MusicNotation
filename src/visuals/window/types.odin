@@ -22,6 +22,7 @@ Key :: enum {
 	Down,
 	Home,
 	End,
+	Insert,
 	Num_0,
 	Num_1,
 	Num_2,
@@ -31,11 +32,14 @@ Key :: enum {
 	Num_6,
 	A,
 	C,
+	V,
+	X,
 	R,
 	S,
 	E,
 	P,
 	N,
+	M,
 	L,
 	U,
 	Minus,
@@ -76,6 +80,7 @@ Event_Key_Down :: struct {
 Event_Mouse_Down :: struct {
 	button: Mouse_Button,
 	x, y:   i32,
+	clicks: u8,
 }
 
 Event_Mouse_Up :: struct {

@@ -107,6 +107,23 @@ main_loop :: proc(
 				}
 				continue
 			}
+			if drag.popup.active {
+				handled, popup_redraw := visuals.handle_layout_popup_event(
+					event,
+					&drag.popup,
+					s,
+					fonts,
+					cam^,
+					win_w,
+					win_h,
+				)
+				if popup_redraw {
+					needs_redraw = true
+				}
+				if handled {
+					continue
+				}
+			}
 			switch e in event {
 			case win.Event_Quit:
 				running^ = false
@@ -117,11 +134,13 @@ main_loop :: proc(
 				if e.ctrl {
 					#partial switch e.key {
 					case .A:
+						score.cancel_layout_drag(s, &drag.layout)
 						tool.mode = .Select
 						sel^ = score.select_all_measures(s)
 						needs_redraw = true
 					case .N:
 						audio.stop(aud)
+						score.cancel_layout_drag(s, &drag.layout)
 						drag^ = {}
 						wizard.wizard_init(wiz, true)
 						needs_redraw = true
@@ -130,10 +149,12 @@ main_loop :: proc(
 					case .E, .P:
 						score.export_score_pdf(s, fonts)
 					case .Equals:
+						score.cancel_layout_drag(s, &drag.layout)
 						if score.add_measure_action(s, sel) {
 							needs_redraw = true
 						}
 					case .Minus, .Backspace, .Delete:
+						score.cancel_layout_drag(s, &drag.layout)
 						if score.remove_measure_action(s, sel) {
 							needs_redraw = true
 						}
@@ -142,11 +163,14 @@ main_loop :: proc(
 				}
 				#partial switch e.key {
 				case .Escape:
-					if audio.is_playing(aud) {
+					if score.cancel_layout_drag(s, &drag.layout) {
+						needs_redraw = true
+					}
+					else if audio.is_playing(aud) {
 						audio.stop(aud)
 						needs_redraw = true
 					}
-					else if tool.mode == .Note_Entry {
+					else if tool.mode == .Note_Entry || tool.mode == .Layout {
 						tool.mode = .Select
 						needs_redraw = true
 					}
@@ -167,8 +191,23 @@ main_loop :: proc(
 				case .C:
 					score.toggle_concert_pitch(s)
 					needs_redraw = true
+				case .M:
+					score.cancel_layout_drag(s, &drag.layout)
+					if tool.mode == .Layout {
+						tool.mode = .Select
+					}
+					else {
+						tool.mode = .Layout
+						sel^ = {}
+					}
+					needs_redraw = true
 				case .Tab:
-					if tool.mode == .Select {
+					score.cancel_layout_drag(s, &drag.layout)
+					if e.shift {
+						tool.mode = tool.mode == .Layout ? .Select : .Layout
+						sel^ = {}
+					}
+					else if tool.mode == .Select {
 						tool.mode = .Note_Entry
 						sel^ = {}
 					}
@@ -227,16 +266,28 @@ main_loop :: proc(
 							}
 						}
 					}
+					else if tool.mode == .Layout && !drag.layout.active {
+						mouse := win.mouse_pos()
+						if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+							world := layer.screen_to_world(cam^, win_w, win_h, mouse)
+							if score.reset_layout_at_world(s, &fonts.music, world) {
+								score.save_score(s)
+								needs_redraw = true
+							}
+						}
+					}
 				case .Num_0:
 					cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
 					needs_redraw = true
 				case .Num_1 ..= .Num_6:
+					score.cancel_layout_drag(s, &drag.layout)
 					tool.mode = .Note_Entry
 					tool.duration = theory.Note_Kind(int(e.key) - int(win.Key.Num_1))
 					sel^ = {}
 					needs_redraw = true
 				case .R:
-					if tool.mode == .Select {
+					score.cancel_layout_drag(s, &drag.layout)
+					if tool.mode != .Note_Entry {
 						tool.mode = .Note_Entry
 						tool.is_rest = true
 						sel^ = {}
@@ -246,20 +297,38 @@ main_loop :: proc(
 					}
 					needs_redraw = true
 				case .Minus:
+					score.cancel_layout_drag(s, &drag.layout)
 					score.toggle_accidental(tool, .Flat)
 					sel^ = {}
 					needs_redraw = true
 				case .N:
+					score.cancel_layout_drag(s, &drag.layout)
 					score.toggle_accidental(tool, .Natural)
 					sel^ = {}
 					needs_redraw = true
 				case .Equals:
+					score.cancel_layout_drag(s, &drag.layout)
 					score.toggle_accidental(tool, .Sharp)
 					sel^ = {}
 					needs_redraw = true
 				}
 			case win.Event_Mouse_Down:
 				if e.button == .Right {
+					mx := f32(e.x)
+					my := f32(e.y)
+					if tool.mode == .Layout &&
+					   my > layer.TOOLBAR_H &&
+					   my < win_h - layer.STATUS_H {
+						world := layer.screen_to_world(cam^, win_w, win_h, {mx, my})
+						box_target := score.hit_test_layout_box(s, &fonts.music, world)
+						if box_target.kind != .None {
+							score.cancel_layout_drag(s, &drag.layout)
+							if visuals.open_layout_popup(&drag.popup, s, &fonts.music, box_target) {
+								needs_redraw = true
+								continue
+							}
+						}
+					}
 					drag.panning = true
 					needs_redraw = true
 				}
@@ -271,6 +340,7 @@ main_loop :: proc(
 						case .None:
 						case .New_Score:
 							audio.stop(aud)
+							score.cancel_layout_drag(s, &drag.layout)
 							drag^ = {}
 							wizard.wizard_init(wiz, true)
 							needs_redraw = true
@@ -278,15 +348,21 @@ main_loop :: proc(
 							toggle_score_playback(aud, &pb_cursor, s, sel^)
 							needs_redraw = true
 						case .Tool_Changed:
-							if tool.mode == .Note_Entry {
+							score.cancel_layout_drag(s, &drag.layout)
+							visuals.close_layout_popup(&drag.popup)
+							drag.left_down = false
+							drag.marquee = false
+							if tool.mode != .Select {
 								sel^ = {}
 							}
 							needs_redraw = true
 						case .Add_Measure:
+							score.cancel_layout_drag(s, &drag.layout)
 							if score.add_measure_action(s, sel) {
 								needs_redraw = true
 							}
 						case .Remove_Measure:
+							score.cancel_layout_drag(s, &drag.layout)
 							if score.remove_measure_action(s, sel) {
 								needs_redraw = true
 							}
@@ -356,6 +432,28 @@ main_loop :: proc(
 								needs_redraw = true
 							}
 						}
+						else if tool.mode == .Layout {
+							if e.clicks >= 2 {
+								box_target := score.hit_test_layout_box(s, &fonts.music, world)
+								if box_target.kind != .None {
+									score.cancel_layout_drag(s, &drag.layout)
+									if visuals.open_layout_popup(
+										&drag.popup,
+										s,
+										&fonts.music,
+										box_target,
+									) {
+										needs_redraw = true
+										continue
+									}
+								}
+							}
+							target := score.resolve_layout_target(s, &fonts.music, world)
+							if target.kind != .None {
+								drag.layout = score.begin_layout_drag(s, target)
+								needs_redraw = true
+							}
+						}
 					}
 				}
 			case win.Event_Mouse_Up:
@@ -364,6 +462,12 @@ main_loop :: proc(
 					needs_redraw = true
 				}
 				else if e.button == .Left {
+					if drag.layout.active {
+						if score.finish_layout_drag(s, &fonts.music, &drag.layout) {
+							score.save_score(s)
+						}
+						needs_redraw = true
+					}
 					if drag.marquee {
 						needs_redraw = true
 					}
@@ -376,7 +480,18 @@ main_loop :: proc(
 					needs_redraw = true
 				}
 				else {
-					if drag.left_down && tool.mode == .Select {
+					if drag.layout.active && tool.mode == .Layout {
+						world := layer.screen_to_world(
+							cam^,
+							win_w,
+							win_h,
+							{f32(e.x), f32(e.y)},
+						)
+						if score.update_layout_drag(s, &fonts.music, &drag.layout, world.x) {
+							needs_redraw = true
+						}
+					}
+					else if drag.left_down && tool.mode == .Select {
 						drag.cur_pos = {e.x, e.y}
 						dx := abs(drag.cur_pos.x - drag.press_pos.x)
 						dy := abs(drag.cur_pos.y - drag.press_pos.y)
@@ -406,7 +521,7 @@ main_loop :: proc(
 							needs_redraw = true
 						}
 					}
-					if tool.mode == .Note_Entry || win.ctrl_held() {
+					if tool.mode == .Note_Entry || tool.mode == .Layout || win.ctrl_held() {
 						needs_redraw = true
 					}
 				}
@@ -429,11 +544,12 @@ main_loop :: proc(
 			follow_playhead_camera(cam, s, &fonts.music, playhead, win_w, win_h)
 		}
 
-		win.set_text_input(scene.window, wiz.active && wiz.focus != .None)
+		win.set_text_input(scene.window, (wiz.active && wiz.focus != .None) || drag.popup.active)
 		mouse := win.mouse_pos()
 		in_canvas := mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H
 		hide_os_cursor :=
 			!wiz.active &&
+			!drag.popup.active &&
 			tool.mode == .Note_Entry &&
 			in_canvas &&
 			!drag.panning &&

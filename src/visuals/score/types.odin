@@ -6,6 +6,8 @@ import "../theory"
 FORMAT_VERSION          :: 2
 DEFAULT_BARS_PER_SYSTEM :: 4
 MAX_SYSTEMS             :: 64
+MAX_MEASURES            :: 256
+MAX_VOICE_ENTRIES       :: 128
 
 Measure_Break :: enum {
 	Auto,
@@ -20,6 +22,7 @@ System_Layout :: struct {
 	y:             f32,
 	header_w:      f32,
 	music_x0:      f32,
+	staff_w:       f32,
 	measure_w:     f32,
 }
 
@@ -41,12 +44,55 @@ Playhead :: struct {
 Edit_Mode :: enum {
 	Select,
 	Note_Entry,
+	Layout,
 }
 
 Note_Target_Kind :: enum {
 	None,
 	Append_Entry,
 	Existing_Entry,
+}
+
+Entry_Span :: struct {
+	cx:        f32,
+	left_ext:  f32,
+	right_ext: f32,
+}
+
+Layout_Target_Kind :: enum {
+	None,
+	Barline,
+	Note_Handle,
+}
+
+Layout_Target :: struct {
+	kind:        Layout_Target_Kind,
+	sys_idx:     int,
+	part_idx:    int,
+	staff_idx:   int,
+	measure_idx: int,
+	voice_idx:   int,
+	entry_idx:   int,
+	x:           f32,
+	y:           f32,
+	min_x:       f32,
+	max_x:       f32,
+}
+
+Layout_Drag :: struct {
+	active:        bool,
+	target:        Layout_Target,
+	cur_x:         f32,
+	orig_x_offset: f32,
+	moved:         bool,
+}
+
+Layout_Target_Metrics :: struct {
+	cur_val:     f32,
+	default_val: f32,
+	min_val:     f32,
+	max_val:     f32,
+	world_pos:   [2]f32,
 }
 
 Score_Layout :: struct {
@@ -64,6 +110,8 @@ Score_Layout :: struct {
 	page_step_y:    f32,
 	systems:        [MAX_SYSTEMS]System_Layout,
 	system_count:   int,
+	measure_x:      [MAX_MEASURES]f32,
+	measure_w:      [MAX_MEASURES]f32,
 }
 
 Editor_Tool :: struct {
@@ -108,14 +156,16 @@ Part :: struct {
 }
 
 Score :: struct {
-	version:       int,
-	file_path:     string,
-	title:         string,
-	subtitle:      string,
-	composer:      string,
-	page:          layer.Page_Setup,
-	parts:         [dynamic]Part,
-	breaks:        [dynamic]Measure_Break,
-	concert_pitch: bool,
+	version:         int,
+	file_path:       string,
+	title:           string,
+	subtitle:        string,
+	composer:        string,
+	page:            layer.Page_Setup,
+	parts:           [dynamic]Part,
+	breaks:          [dynamic]Measure_Break,
+	measure_weights: [dynamic]f32,
+	sys_widths:      [dynamic]f32,
+	concert_pitch:   bool,
 }
 

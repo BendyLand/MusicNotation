@@ -2,8 +2,14 @@ package window
 
 import "../layer"
 import "core:fmt"
+import "core:strings"
 import gl "vendor:OpenGL"
 import sdl "vendor:sdl2"
+
+@(private = "file")
+fallback_clipboard_buf: [layer.TEXT_BUF_MAX]u8
+@(private = "file")
+fallback_clipboard_len: int
 
 compute_initial_size :: proc(target_w, target_h, min_w, min_h: i32) -> (w, h: i32) {
 	usable: sdl.Rect
@@ -61,6 +67,48 @@ set_text_input :: proc(w: ^Window, active: bool) {
 	else {
 		sdl.StopTextInput()
 	}
+}
+
+set_clipboard_text :: proc(text: string) -> bool {
+	n := min(len(text), len(fallback_clipboard_buf))
+	copy(fallback_clipboard_buf[:n], text[:n])
+	fallback_clipboard_len = n
+
+	if sdl.WasInit({.VIDEO}) == {} {
+		return true
+	}
+	if len(text) < 256 {
+		buf: [256]u8
+		copy(buf[:len(text)], text)
+		buf[len(text)] = 0
+		return sdl.SetClipboardText(cstring(&buf[0])) == 0
+	}
+	cstr := strings.clone_to_cstring(text)
+	defer delete(cstr)
+	return sdl.SetClipboardText(cstr) == 0
+}
+
+get_clipboard_text :: proc(dst: []u8) -> int {
+	if len(dst) == 0 {
+		return 0
+	}
+	if sdl.WasInit({.VIDEO}) == {} {
+		n := min(fallback_clipboard_len, len(dst))
+		copy(dst[:n], fallback_clipboard_buf[:n])
+		return n
+	}
+	if !sdl.HasClipboardText() {
+		return 0
+	}
+	raw := sdl.GetClipboardText()
+	if raw == nil {
+		return 0
+	}
+	defer sdl.free(rawptr(raw))
+	s := string(raw)
+	n := min(len(s), len(dst))
+	copy(dst[:n], s[:n])
+	return n
 }
 
 begin_frame :: proc(w: ^Window, clear_color: [4]f32) {
@@ -204,6 +252,8 @@ wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 					key = .Home
 				case .END:
 					key = .End
+				case .INSERT:
+					key = .Insert
 				case .NUM0:
 					key = .Num_0
 				case .NUM1:
@@ -222,6 +272,10 @@ wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 					key = .A
 				case .C:
 					key = .C
+				case .V:
+					key = .V
+				case .X:
+					key = .X
 				case .R:
 					key = .R
 				case .S:
@@ -232,6 +286,8 @@ wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 					key = .P
 				case .N:
 					key = .N
+				case .M:
+					key = .M
 				case .L:
 					key = .L
 				case .U:
@@ -276,6 +332,7 @@ wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 					button = translate_mouse_button(ev.button.button),
 					x      = ev.button.x,
 					y      = ev.button.y,
+					clicks = ev.button.clicks,
 				},
 			)
 		case .MOUSEBUTTONUP:

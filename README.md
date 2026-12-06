@@ -29,14 +29,16 @@ lash run
 
 | Input | Action |
 | :--- | :--- |
-| **Left Click** | Select measure (Select mode) / Place or remove note (Note Entry mode) |
+| **Left Click / Drag** | Select measure (Select mode) / Place or remove note (Note Entry) / Drag barlines & note handles (Layout mode) |
+| **Right / Double Click (Handle Box)** | Open numeric coordinate popup for a note or barline handle in Layout mode |
 | **Right Drag** | Pan canvas |
 | **Mouse Wheel** | Zoom in / out (`0` to reset camera) |
-| **`Tab`** | Toggle Select and Note Entry modes |
+| **`Tab`** | Toggle Select and Note Entry modes (`Shift + Tab` or `M` for Layout mode) |
+| **`M`** | Toggle Layout mode (drag vertical barlines to reflow on release, or individual note handles between neighbors) |
 | **`1` – `6`** | Switch to Note Entry with Whole, Half, Quarter, 8th, 16th, or 32nd duration |
 | **`R`** | Toggle rest input |
 | **`-` / `N` / `=`** | Toggle Flat, Natural, or Sharp accidental override |
-| **`Backspace` / `Delete`** | Pop last entry in hovered measure (Note Entry) or clear measure (Select) |
+| **`Backspace` / `Delete`** | Pop last entry (Note Entry), clear measure (Select), or reset hovered barline/note spacing (Layout) |
 | **`Ctrl + S`** | Save score to `demo.toml` |
 | **`Ctrl + E` / `Ctrl + P`** | Export page to `score.pdf` |
 | **Hold `Ctrl`** | Inspect hovered render layer |

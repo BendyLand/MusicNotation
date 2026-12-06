@@ -130,6 +130,7 @@ Note :: struct {
 Entry :: struct {
 	duration: Rational,
 	notes:    [dynamic]Note,
+	x_offset: f32,
 }
 
 Voice :: struct {

@@ -43,6 +43,10 @@ screen_to_world :: proc(cam: Camera, win_w, win_h: f32, screen_pos: [2]f32) -> [
 	return cam.pos + (screen_pos - {win_w, win_h} * 0.5) / cam.zoom
 }
 
+world_to_screen :: proc(cam: Camera, win_w, win_h: f32, world_pos: [2]f32) -> [2]f32 {
+	return (world_pos - cam.pos) * cam.zoom + {win_w, win_h} * 0.5
+}
+
 fit_camera_to_page :: proc(page: Page_Setup, win_w, win_h: f32) -> Camera {
 	avail_w := max(f32(120.0), win_w - 48.0)
 	avail_h := max(f32(120.0), win_h - TOOLBAR_H - STATUS_H - 48.0)
