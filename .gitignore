@@ -6,3 +6,5 @@ tests
 *.toml
 *.pdf
 *_plan.txt
+plan.txt
+structure.txt
