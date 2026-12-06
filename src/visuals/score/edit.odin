@@ -85,6 +85,111 @@ toggle_measure_break :: proc(s: ^Score, m_idx: int, target: Measure_Break) -> bo
 	return true
 }
 
+set_measure_barline :: proc(s: ^Score, m_idx: int, style: theory.Barline_Style) -> bool {
+	if m_idx == -1 {
+		if s.start_barline == style {
+			return false
+		}
+		s.start_barline = style
+		return true
+	}
+	total := measure_count(s)
+	if m_idx < 0 || m_idx >= total {
+		return false
+	}
+	if barline_style_at(s, m_idx) == style {
+		return false
+	}
+	ensure_barlines_len(s, total)
+	s.barlines[m_idx] = style
+	return true
+}
+
+apply_selection_barline :: proc(
+	s: ^Score,
+	sel: Selection,
+	style: theory.Barline_Style,
+) -> bool {
+	if !sel.active {
+		return false
+	}
+	total := measure_count(s)
+	if total <= 0 {
+		return false
+	}
+	m_start := clamp(sel.start_measure, 0, total - 1)
+	m_end := clamp(sel.end_measure, m_start, total - 1)
+
+	if style == .Repeat_Start {
+		if m_start == 0 {
+			return set_measure_barline(s, -1, .Repeat_Start)
+		}
+		prev := barline_style_at(s, m_start - 1)
+		combined: theory.Barline_Style =
+			(prev == .Repeat_End || prev == .Repeat_Both) ? .Repeat_Both : .Repeat_Start
+		return set_measure_barline(s, m_start - 1, combined)
+	}
+
+	if style == .Repeat_End {
+		cur := barline_style_at(s, m_end)
+		combined: theory.Barline_Style =
+			(cur == .Repeat_Start || cur == .Repeat_Both) ? .Repeat_Both : .Repeat_End
+		return set_measure_barline(s, m_end, combined)
+	}
+
+	if style == .Single_Thin {
+		changed := false
+		cur_end := barline_style_at(s, m_end)
+		if cur_end == .Repeat_Both {
+			changed = set_measure_barline(s, m_end, .Repeat_Start) || changed
+		}
+		else if cur_end != .Single_Thin {
+			changed = set_measure_barline(s, m_end, .Single_Thin) || changed
+		}
+		if m_start == 0 && s.start_barline != .Single_Thin {
+			changed = set_measure_barline(s, -1, .Single_Thin) || changed
+		}
+		else if m_start > 0 {
+			prev := barline_style_at(s, m_start - 1)
+			if prev == .Repeat_Start {
+				changed = set_measure_barline(s, m_start - 1, .Single_Thin) || changed
+			}
+			else if prev == .Repeat_Both {
+				changed = set_measure_barline(s, m_start - 1, .Repeat_End) || changed
+			}
+		}
+		return changed
+	}
+
+	return set_measure_barline(s, m_end, style)
+}
+
+selection_barline_preview :: proc(s: ^Score, sel: Selection) -> theory.Barline_Style {
+	if !sel.active {
+		return .Final
+	}
+	total := measure_count(s)
+	if total <= 0 {
+		return .Single_Thin
+	}
+	m_start := clamp(sel.start_measure, 0, total - 1)
+	m_end := clamp(sel.end_measure, m_start, total - 1)
+	end_style := barline_style_at(s, m_end)
+	if end_style != .Single_Thin {
+		return end_style
+	}
+	if m_start == 0 && s.start_barline != .Single_Thin {
+		return s.start_barline
+	}
+	if m_start > 0 {
+		prev := barline_style_at(s, m_start - 1)
+		if prev == .Repeat_Start || prev == .Repeat_Both {
+			return .Repeat_Start
+		}
+	}
+	return .Single_Thin
+}
+
 push_measure_next_line :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
 	total := measure_count(s)
 	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
@@ -309,6 +414,13 @@ set_entry_world_x :: proc(
 	staff := &part.staves[staff_idx]
 	sm := &staff.measures[measure_idx]
 	bar_x, bar_w := measure_x_and_w(layout, measure_idx)
+	left_inset, right_inset := measure_barline_insets(
+		s,
+		measure_idx,
+		sys.start_measure,
+		sys.end_measure,
+		layout.space,
+	)
 	notes_x0, usable_w := staff_measure_notes_bounds(
 		staff,
 		measure_idx,
@@ -320,6 +432,8 @@ set_entry_world_x :: proc(
 		part.transpose.chromatic,
 		!s.concert_pitch,
 		atlas,
+		right_inset,
+		left_inset,
 	)
 	cap := theory.measure_capacity(sm.meta)
 	return set_voice_entry_world_x(
@@ -554,11 +668,19 @@ reset_layout_target :: proc(
 		entry_ptr.x_offset = 0.0
 		return true
 	case .Barline:
+		if target.measure_idx == -1 {
+			return set_measure_barline(s, -1, .Single_Thin)
+		}
 		if target.sys_idx < 0 || target.sys_idx >= layout.system_count {
 			return false
 		}
 		sys := layout.systems[target.sys_idx]
 		changed := false
+		def_style: theory.Barline_Style =
+			target.measure_idx == layout.total_measures - 1 ? .Final : .Single_Thin
+		if set_measure_barline(s, target.measure_idx, def_style) {
+			changed = true
+		}
 		for m in sys.start_measure ..< min(sys.end_measure, len(s.measure_weights)) {
 			if abs(s.measure_weights[m] - 1.0) >= 0.0005 {
 				s.measure_weights[m] = 1.0

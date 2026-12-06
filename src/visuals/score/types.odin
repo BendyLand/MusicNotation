@@ -176,6 +176,8 @@ Score :: struct {
 	page:            layer.Page_Setup,
 	parts:           [dynamic]Part,
 	breaks:          [dynamic]Measure_Break,
+	start_barline:   theory.Barline_Style,
+	barlines:        [dynamic]theory.Barline_Style,
 	measure_weights: [dynamic]f32,
 	sys_widths:      [dynamic]f32,
 	concert_pitch:   bool,

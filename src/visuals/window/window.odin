@@ -274,6 +274,8 @@ wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 					key = .Num_6
 				case .A:
 					key = .A
+				case .B:
+					key = .B
 				case .C:
 					key = .C
 				case .V:

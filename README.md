@@ -30,11 +30,12 @@ lash run
 | Input | Action |
 | :--- | :--- |
 | **Left Click / Drag** | Select measure (Select mode) / Place or remove note (Note Entry) / Drag barlines & note handles (Layout mode) |
-| **Right / Double Click (Handle Box)** | Open numeric coordinate popup for a note or barline handle in Layout mode |
+| **Right / Double Click (Handle Box)** | Open numeric coordinate & barline style popup in Layout mode |
 | **Right Drag** | Pan canvas |
 | **Mouse Wheel** | Zoom in / out (`0` to reset camera) |
 | **`Tab`** | Toggle Select and Note Entry modes (`Shift + Tab` or `M` for Layout mode) |
 | **`M`** | Toggle Layout mode (drag vertical barlines to reflow on release, or individual note handles between neighbors) |
+| **`B` / Toolbar Barline Button** | Open graphical barline picker popup menu (Single Thin, Single Thick, Double Thin, Final, Double Thick, Dashed, Forward Repeat, End Repeat, Start/End Repeat, Invisible) |
 | **`1` – `6`** | Switch to Note Entry with Whole, Half, Quarter, 8th, 16th, or 32nd duration |
 | **`R`** | Toggle rest input |
 | **`-` / `N` / `=`** | Toggle Flat, Natural, or Sharp accidental override |

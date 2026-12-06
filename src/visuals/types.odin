@@ -19,7 +19,8 @@ BTN_REM_BAR_X   :: BTN_ADD_BAR_X + BTN_STEP_X
 BTN_PUSH_DOWN_X :: BTN_REM_BAR_X + BTN_SIZE + 12.0
 BTN_PULL_UP_X   :: BTN_PUSH_DOWN_X + BTN_STEP_X
 BTN_LOCK_SYS_X  :: BTN_PULL_UP_X + BTN_STEP_X
-BTN_TRANSPOSE_X :: BTN_LOCK_SYS_X + BTN_SIZE + 12.0
+BTN_BARLINE_X   :: BTN_LOCK_SYS_X + BTN_STEP_X
+BTN_TRANSPOSE_X :: BTN_BARLINE_X + BTN_SIZE + 12.0
 BTN_EXPORT_X    :: BTN_TRANSPOSE_X + BTN_SIZE + 12.0
 
 Toolbar_Action :: enum {
@@ -32,6 +33,7 @@ Toolbar_Action :: enum {
 	Push_Measure_Down,
 	Pull_Measure_Up,
 	Toggle_System_Lock,
+	Open_Barline_Picker,
 	Toggle_Concert_Pitch,
 	Export_Pdf,
 }
@@ -39,32 +41,45 @@ Toolbar_Action :: enum {
 Popup_Action :: enum {
 	None,
 	Redraw,
+	Select_Style,
 	Apply,
 	Reset,
 	Cancel,
 	Outside_Right_Click,
 }
 
+Popup_Style_Target :: enum {
+	None,
+	Selection,
+	Layout_Barline,
+}
+
 Popup_Event_Result :: struct {
-	handled:   bool,
-	action:    Popup_Action,
-	value:     f32,
-	click_pos: [2]f32,
+	handled:        bool,
+	action:         Popup_Action,
+	value:          f32,
+	selected_style: theory.Barline_Style,
+	click_pos:      [2]f32,
 }
 
 Layout_Popup :: struct {
-	active:         bool,
-	title_buf:      [64]u8,
-	title_len:      int,
-	cur_val:        f32,
-	default_val:    f32,
-	min_val:        f32,
-	max_val:        f32,
-	anchor_world:   [2]f32,
-	input:          layer.Text_Buf,
-	caret:          int,
-	sel_anchor:     int,
-	selecting_text: bool,
+	active:           bool,
+	title_buf:        [64]u8,
+	title_len:        int,
+	cur_val:          f32,
+	default_val:      f32,
+	min_val:          f32,
+	max_val:          f32,
+	anchor_pos:       [2]f32,
+	anchor_in_screen: bool,
+	has_styles:       bool,
+	style_only:       bool,
+	cur_style:        theory.Barline_Style,
+	hovered_style:    int,
+	input:            layer.Text_Buf,
+	caret:            int,
+	sel_anchor:       int,
+	selecting_text:   bool,
 }
 
 Wizard_Bridge_Result :: struct {
@@ -89,12 +104,13 @@ Editor_Event_Result :: struct {
 }
 
 Drag_State :: struct {
-	panning:      bool,
-	left_down:    bool,
-	marquee:      bool,
-	press_pos:    [2]i32,
-	cur_pos:      [2]i32,
-	layout:       score.Layout_Drag,
-	popup_target: score.Layout_Target,
-	popup:        Layout_Popup,
+	panning:            bool,
+	left_down:          bool,
+	marquee:            bool,
+	press_pos:          [2]i32,
+	cur_pos:            [2]i32,
+	layout:             score.Layout_Drag,
+	popup_target:       score.Layout_Target,
+	popup_style_target: Popup_Style_Target,
+	popup:              Layout_Popup,
 }

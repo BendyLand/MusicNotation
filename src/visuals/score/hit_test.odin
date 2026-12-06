@@ -170,6 +170,13 @@ resolve_note_target :: proc(
 	rel := (world_pos.y - top_center_y) / half_space
 	staff_step := clamp(int(rel >= 0.0 ? rel + 0.5 : rel - 0.5), -10, 18)
 	bar_x, bar_w := measure_x_and_w(layout, measure_idx)
+	left_inset, right_inset := measure_barline_insets(
+		s,
+		measure_idx,
+		sys.start_measure,
+		sys.end_measure,
+		layout.space,
+	)
 	notes_x0, usable_w := staff_measure_notes_bounds(
 		staff,
 		measure_idx,
@@ -181,6 +188,8 @@ resolve_note_target :: proc(
 		part.transpose.chromatic,
 		!s.concert_pitch,
 		atlas,
+		right_inset,
+		left_inset,
 	)
 	d_to_written, c_to_written, written_key := theory.effective_transposition(
 		part.transpose,
@@ -338,6 +347,13 @@ hit_test_layout_box :: proc(
 							continue
 						}
 						sm := &staff.measures[m_idx]
+						left_inset, right_inset := measure_barline_insets(
+							s,
+							m_idx,
+							sys.start_measure,
+							sys.end_measure,
+							space,
+						)
 						notes_x0, usable_w := staff_measure_notes_bounds(
 							&staff,
 							m_idx,
@@ -349,6 +365,8 @@ hit_test_layout_box :: proc(
 							part.transpose.chromatic,
 							disp_transposed,
 							atlas,
+							right_inset,
+							left_inset,
 						)
 						d_to_written, c_to_written, written_key := theory.effective_transposition(
 							part.transpose,
@@ -424,14 +442,43 @@ hit_test_layout_box :: proc(
 		bhy := barline_handle_y(sys.y, space)
 		if abs(world_pos.y - bhy) <= box_tol {
 			sys_right_x := s.page.margin_left + sys.staff_w
-			for m_idx in sys.start_measure ..< sys.end_measure {
-				bx, bw := measure_x_and_w(layout, m_idx)
-				_, line_cx, _ := barline_geometry(
-					bx,
-					bw,
+			if sys_idx == 0 {
+				open_style, has_open := system_opening_barline(s, 0)
+				_, _, open_cx := barline_geometry(
+					has_open ? open_style : .Single_Thin,
+					sys.music_x0 + space * 0.25,
 					sys_right_x,
 					space,
-					m_idx == sys.end_measure - 1,
+					false,
+					true,
+				)
+				dx := abs(world_pos.x - open_cx)
+				dy := abs(world_pos.y - bhy)
+				if dx <= box_tol && dy <= box_tol {
+					dist_sq := dx * dx + dy * dy
+					if dist_sq < best_dist_sq {
+						best_dist_sq = dist_sq
+						best_target = Layout_Target {
+							kind        = .Barline,
+							sys_idx     = 0,
+							measure_idx = -1,
+							x           = open_cx,
+							y           = bhy,
+							min_x       = open_cx,
+							max_x       = open_cx,
+						}
+					}
+				}
+			}
+			for m_idx in sys.start_measure ..< sys.end_measure {
+				bx, bw := measure_x_and_w(layout, m_idx)
+				is_sys_end := m_idx == sys.end_measure - 1
+				_, _, line_cx := barline_geometry(
+					effective_right_barline(s, m_idx, is_sys_end),
+					bx + bw,
+					sys_right_x,
+					space,
+					is_sys_end,
 				)
 				dx := abs(world_pos.x - line_cx)
 				dy := abs(world_pos.y - bhy)
@@ -493,6 +540,13 @@ resolve_layout_target :: proc(
 							continue
 						}
 						sm := &staff.measures[m_idx]
+						left_inset, right_inset := measure_barline_insets(
+							s,
+							m_idx,
+							sys.start_measure,
+							sys.end_measure,
+							space,
+						)
 						notes_x0, usable_w := staff_measure_notes_bounds(
 							&staff,
 							m_idx,
@@ -504,6 +558,8 @@ resolve_layout_target :: proc(
 							part.transpose.chromatic,
 							disp_transposed,
 							atlas,
+							right_inset,
+							left_inset,
 						)
 						d_to_written, c_to_written, written_key := theory.effective_transposition(
 							part.transpose,
@@ -609,13 +665,22 @@ resolve_layout_target :: proc(
 		   world_pos.y > sys.y + layout.system_h + space * 1.0 {
 			continue
 		}
+		sys_right_x := s.page.margin_left + sys.staff_w
 		best_m := -1
 		best_dx := max(f32)
 		best_bx: f32 = 0.0
 		for m_idx in sys.start_measure ..< sys.end_measure {
 			bx, bw := measure_x_and_w(layout, m_idx)
 			right_x := bx + bw
-			dx := abs(world_pos.x - right_x)
+			is_sys_end := m_idx == sys.end_measure - 1
+			_, _, line_cx := barline_geometry(
+				effective_right_barline(s, m_idx, is_sys_end),
+				right_x,
+				sys_right_x,
+				space,
+				is_sys_end,
+			)
+			dx := abs(world_pos.x - line_cx)
 			if dx <= bar_tol && dx < best_dx {
 				best_dx = dx
 				best_m = m_idx
@@ -657,6 +722,28 @@ layout_target_metrics :: proc(
 			return {}, false
 		}
 		sys := layout.systems[target.sys_idx]
+		bhy := barline_handle_y(sys.y, space)
+		if target.measure_idx == -1 {
+			if target.sys_idx != 0 {
+				return {}, false
+			}
+			open_style, has_open := system_opening_barline(s, 0)
+			_, _, open_cx := barline_geometry(
+				has_open ? open_style : .Single_Thin,
+				sys.music_x0 + space * 0.25,
+				s.page.margin_left + sys.staff_w,
+				space,
+				false,
+				true,
+			)
+			return Layout_Target_Metrics {
+				cur_val     = 0.0,
+				default_val = 0.0,
+				min_val     = 0.0,
+				max_val     = 0.0,
+				world_pos   = {open_cx, bhy},
+			}, true
+		}
 		if target.measure_idx < sys.start_measure || target.measure_idx >= sys.end_measure {
 			return {}, false
 		}
@@ -664,7 +751,6 @@ layout_target_metrics :: proc(
 		lo_x, hi_x := barline_drag_bounds(s, layout, atlas, target.sys_idx, target.measure_idx)
 		bars_in_sys := f32(max(1, sys.end_measure - sys.start_measure))
 		def_w := max(space * 4.0, (layout.staff_w - sys.header_w) / bars_in_sys)
-		bhy := barline_handle_y(sys.y, space)
 		return Layout_Target_Metrics {
 			cur_val     = bar_w,
 			default_val = def_w,
@@ -700,6 +786,13 @@ layout_target_metrics :: proc(
 		voice := &sm.voices[target.voice_idx]
 
 		bar_x, bar_w := measure_x_and_w(layout, target.measure_idx)
+		left_inset, right_inset := measure_barline_insets(
+			s,
+			target.measure_idx,
+			sys.start_measure,
+			sys.end_measure,
+			space,
+		)
 		disp_transposed := !s.concert_pitch
 		notes_x0, usable_w := staff_measure_notes_bounds(
 			staff,
@@ -712,6 +805,8 @@ layout_target_metrics :: proc(
 			part.transpose.chromatic,
 			disp_transposed,
 			atlas,
+			right_inset,
+			left_inset,
 		)
 		d_to_written, c_to_written, written_key := theory.effective_transposition(
 			part.transpose,

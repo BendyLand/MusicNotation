@@ -58,6 +58,39 @@ augmentation_dots_span :: proc(dots: int, space: f32) -> f32 {
 	return space * (0.45 + f32(dots) * 0.55)
 }
 
+barline_bounds :: proc(
+	boundary_x, sys_right_x, thin_w, total_w: f32,
+	is_sys_end, is_opening, dots_left, dots_right: bool,
+) -> (
+	left_x, right_x, center_x: f32,
+) {
+	eff_w := max(thin_w, total_w)
+	if is_opening {
+		left_x = boundary_x
+		right_x = left_x + eff_w
+	}
+	else if is_sys_end {
+		right_x = sys_right_x
+		left_x = right_x - eff_w
+	}
+	else if dots_left && dots_right {
+		center_x = boundary_x + thin_w * 0.5
+		left_x = center_x - eff_w * 0.5
+		right_x = center_x + eff_w * 0.5
+		return left_x, right_x, center_x
+	}
+	else if dots_right {
+		left_x = boundary_x
+		right_x = left_x + eff_w
+	}
+	else {
+		right_x = boundary_x + thin_w
+		left_x = right_x - eff_w
+	}
+	center_x = (left_x + right_x) * 0.5
+	return left_x, right_x, center_x
+}
+
 stem_geometry :: proc(
 	min_step, max_step: int,
 	head_x, head_w, top_center_y, space: f32,

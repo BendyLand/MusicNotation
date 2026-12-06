@@ -107,6 +107,55 @@ ensure_breaks_len :: proc(s: ^Score, total: int) {
 	}
 }
 
+barline_style_at :: proc(s: ^Score, m_idx: int) -> theory.Barline_Style {
+	if m_idx == -1 {
+		return s.start_barline
+	}
+	if m_idx >= 0 && m_idx < len(s.barlines) {
+		return s.barlines[m_idx]
+	}
+	return .Single_Thin
+}
+
+system_opening_barline :: proc(s: ^Score, sys_start_m: int) -> (theory.Barline_Style, bool) {
+	if sys_start_m == 0 {
+		if s.start_barline != .Single_Thin && s.start_barline != .Invisible {
+			return s.start_barline, true
+		}
+		return .Single_Thin, false
+	}
+	if sys_start_m > 0 {
+		prev := barline_style_at(s, sys_start_m - 1)
+		if prev == .Repeat_Start || prev == .Repeat_Both {
+			return .Repeat_Start, true
+		}
+	}
+	return .Single_Thin, false
+}
+
+effective_right_barline :: proc(
+	s: ^Score,
+	m_idx: int,
+	is_sys_end: bool,
+) -> theory.Barline_Style {
+	raw := barline_style_at(s, m_idx)
+	if is_sys_end && m_idx + 1 < measure_count(s) {
+		if raw == .Repeat_Start {
+			return .Single_Thin
+		}
+		if raw == .Repeat_Both {
+			return .Repeat_End
+		}
+	}
+	return raw
+}
+
+ensure_barlines_len :: proc(s: ^Score, total: int) {
+	for len(s.barlines) < total {
+		append(&s.barlines, theory.Barline_Style.Single_Thin)
+	}
+}
+
 ensure_weights_len :: proc(s: ^Score, total: int) {
 	for len(s.measure_weights) < total {
 		append(&s.measure_weights, 1.0)
@@ -159,6 +208,7 @@ destroy_score :: proc(s: ^Score) {
 	}
 	delete(s.parts)
 	delete(s.breaks)
+	delete(s.barlines)
 	delete(s.measure_weights)
 	delete(s.sys_widths)
 }
@@ -190,6 +240,8 @@ make_demo :: proc() -> Score {
 	}
 	append(&part.staves, treble)
 	append(&s.parts, part)
+	ensure_barlines_len(&s, 4)
+	s.barlines[3] = .Final
 	return s
 }
 
@@ -245,6 +297,16 @@ insert_measure :: proc(s: ^Score, at_idx: int) -> bool {
 
 	ensure_breaks_len(s, total)
 	inject_at(&s.breaks, idx, Measure_Break.Auto)
+	if len(s.barlines) > 0 {
+		ensure_barlines_len(s, total)
+		if idx == total && total > 0 && s.barlines[total - 1] == .Final {
+			s.barlines[total - 1] = .Single_Thin
+			append(&s.barlines, theory.Barline_Style.Final)
+		}
+		else {
+			inject_at(&s.barlines, idx, theory.Barline_Style.Single_Thin)
+		}
+	}
 	if len(s.measure_weights) > 0 {
 		ensure_weights_len(s, total)
 		inject_at(&s.measure_weights, idx, 1.0)
@@ -269,6 +331,16 @@ remove_measure :: proc(s: ^Score, at_idx: int) -> bool {
 
 	if at_idx < len(s.breaks) {
 		ordered_remove(&s.breaks, at_idx)
+	}
+	if at_idx < len(s.barlines) {
+		removed_style := s.barlines[at_idx]
+		ordered_remove(&s.barlines, at_idx)
+		if at_idx == total - 1 &&
+		   removed_style == .Final &&
+		   len(s.barlines) > 0 &&
+		   s.barlines[len(s.barlines) - 1] == .Single_Thin {
+			s.barlines[len(s.barlines) - 1] = .Final
+		}
 	}
 	if at_idx < len(s.measure_weights) {
 		ordered_remove(&s.measure_weights, at_idx)

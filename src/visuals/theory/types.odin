@@ -171,3 +171,16 @@ Sound_Kind :: enum u8 {
 	Strings,
 	Choir,
 }
+
+Barline_Style :: enum u8 {
+	Single_Thin,
+	Single_Thick,
+	Double_Thin,
+	Final,
+	Double_Thick,
+	Dashed,
+	Repeat_Start,
+	Repeat_End,
+	Repeat_Both,
+	Invisible,
+}

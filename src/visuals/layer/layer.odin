@@ -551,6 +551,150 @@ draw_time_sig :: proc(
 	draw_time_num(l, atlas, ts.den, cx, top_center_y + 3.0 * space, em_size, color)
 }
 
+@(private = "file")
+draw_dashed_vline :: proc(
+	l: ^Layer,
+	x, top_y, w, span_h, dash_h, gap_h: f32,
+	color: [4]f32,
+) {
+	if w <= 0.0 || span_h <= 0.0 {
+		return
+	}
+	step := max(1.0, dash_h + gap_h)
+	end_y := top_y + span_h
+	cur_y := top_y
+	for cur_y < end_y {
+		seg_h := min(dash_h, end_y - cur_y)
+		if seg_h > 0.0 {
+			draw_rect(l, x, cur_y, w, seg_h, color)
+		}
+		cur_y += step
+	}
+}
+
+draw_barline_strokes :: proc(
+	l: ^Layer,
+	style: theory.Barline_Style,
+	left_x, top_y, span_h, space: f32,
+	color: [4]f32,
+) {
+	w0, w1, w2, gap_w, dot_span, is_dashed, dots_left, _ := theory.barline_spec(style, space)
+	if w0 <= 0.0 || span_h <= 0.0 {
+		return
+	}
+	cur_x := left_x + (dots_left ? dot_span : 0.0)
+	if is_dashed {
+		draw_dashed_vline(
+			l,
+			cur_x,
+			top_y,
+			w0,
+			span_h,
+			max(1.6, space * 0.68),
+			max(1.1, space * 0.44),
+			color,
+		)
+	}
+	else {
+		draw_rect(l, cur_x, top_y, w0, span_h, color)
+	}
+	cur_x += w0
+	if w1 > 0.0 {
+		cur_x += gap_w
+		draw_rect(l, cur_x, top_y, w1, span_h, color)
+		cur_x += w1
+	}
+	if w2 > 0.0 {
+		cur_x += gap_w
+		draw_rect(l, cur_x, top_y, w2, span_h, color)
+	}
+}
+
+draw_barline_dots :: proc(
+	l: ^Layer,
+	atlas: ^Glyph_Atlas,
+	style: theory.Barline_Style,
+	left_x, top_center_y, space, em_size: f32,
+	color: [4]f32,
+) {
+	w0, w1, w2, gap_w, dot_span, _, dots_left, dots_right := theory.barline_spec(style, space)
+	if (!dots_left && !dots_right) || atlas == nil || w0 <= 0.0 {
+		return
+	}
+	strokes_x0 := left_x + (dots_left ? dot_span : 0.0)
+	strokes_w := w0 + (w1 > 0.0 ? (gap_w + w1) : 0.0) + (w2 > 0.0 ? (gap_w + w2) : 0.0)
+	dot_w := max(space * 0.36, glyph_advance(atlas, theory.SMUFL_AUGMENTATION_DOT, em_size))
+	y1 := top_center_y + 1.5 * space
+	y2 := top_center_y + 2.5 * space
+	if dots_left {
+		dx := strokes_x0 - space * 0.42 - dot_w
+		draw_glyph(l, atlas, theory.SMUFL_AUGMENTATION_DOT, dx, y1, em_size, color)
+		draw_glyph(l, atlas, theory.SMUFL_AUGMENTATION_DOT, dx, y2, em_size, color)
+	}
+	if dots_right {
+		dx := strokes_x0 + strokes_w + space * 0.42
+		draw_glyph(l, atlas, theory.SMUFL_AUGMENTATION_DOT, dx, y1, em_size, color)
+		draw_glyph(l, atlas, theory.SMUFL_AUGMENTATION_DOT, dx, y2, em_size, color)
+	}
+}
+
+draw_barline_icon :: proc(
+	l: ^Layer,
+	style: theory.Barline_Style,
+	cx, top_y, h: f32,
+	color: [4]f32,
+) {
+	if h <= 0.0 {
+		return
+	}
+	if style == .Invisible {
+		faint := [4]f32{color.r, color.g, color.b, color.a * 0.42}
+		draw_dashed_vline(l, cx - 0.6, top_y, 1.2, h, max(1.6, h * 0.16), max(1.6, h * 0.18), faint)
+		return
+	}
+	unit := max(2.8, h * 0.24)
+	w0, w1, w2, gap_w, _, is_dashed, dots_left, dots_right := theory.barline_spec(style, unit)
+	dot_sz := max(1.9, unit * 0.44)
+	dot_pad := unit * 0.38
+	dot_extra := dot_pad + dot_sz
+	strokes_w := w0 + (w1 > 0.0 ? (gap_w + w1) : 0.0) + (w2 > 0.0 ? (gap_w + w2) : 0.0)
+	total_w := strokes_w + (dots_left ? dot_extra : 0.0) + (dots_right ? dot_extra : 0.0)
+	left_x := cx - total_w * 0.5
+	strokes_x0 := left_x + (dots_left ? dot_extra : 0.0)
+
+	cur_x := strokes_x0
+	if is_dashed {
+		draw_dashed_vline(l, cur_x, top_y, w0, h, max(2.0, h * 0.22), max(1.5, h * 0.16), color)
+	}
+	else {
+		draw_rect(l, cur_x, top_y, w0, h, color)
+	}
+	cur_x += w0
+	if w1 > 0.0 {
+		cur_x += gap_w
+		draw_rect(l, cur_x, top_y, w1, h, color)
+		cur_x += w1
+	}
+	if w2 > 0.0 {
+		cur_x += gap_w
+		draw_rect(l, cur_x, top_y, w2, h, color)
+		cur_x += w2
+	}
+
+	y1 := top_y + h * 0.375 - dot_sz * 0.5
+	y2 := top_y + h * 0.625 - dot_sz * 0.5
+	if dots_left {
+		dx := strokes_x0 - dot_pad - dot_sz
+		draw_rect(l, dx, y1, dot_sz, dot_sz, color)
+		draw_rect(l, dx, y2, dot_sz, dot_sz, color)
+	}
+	if dots_right {
+		dx := cur_x + dot_pad
+		draw_rect(l, dx, y1, dot_sz, dot_sz, color)
+		draw_rect(l, dx, y2, dot_sz, dot_sz, color)
+	}
+}
+
 draw_entry :: proc(
 	l: ^Layer,
 	atlas: ^Glyph_Atlas,

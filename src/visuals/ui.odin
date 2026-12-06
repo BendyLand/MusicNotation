@@ -67,6 +67,9 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 	if hit(mx, BTN_LOCK_SYS_X) {
 		return .Toggle_System_Lock
 	}
+	if hit(mx, BTN_BARLINE_X) {
+		return .Open_Barline_Picker
+	}
 	if hit(mx, BTN_TRANSPOSE_X) {
 		return .Toggle_Concert_Pitch
 	}
@@ -99,6 +102,7 @@ draw_ui :: proc(
 	is_playing: bool,
 	playhead: score.Playhead,
 	win_w, win_h: f32,
+	picker_open: bool = false,
 ) {
 	atlas := &fonts.music
 	text_atlas := &fonts.text
@@ -329,9 +333,41 @@ draw_ui :: proc(
 	layer.draw_rect(l, BTN_LOCK_SYS_X, BTN_Y, BTN_SIZE, BTN_SIZE, lock_bg)
 	layer.draw_rect_outline(l, BTN_LOCK_SYS_X + 10.0, BTN_Y + 7.0, 8.0, 6.5, 1.5, lock_col)
 	layer.draw_rect(l, BTN_LOCK_SYS_X + 8.0, BTN_Y + 12.5, 12.0, 8.5, lock_col)
+
+	// Barline Style Graphical Picker button
+	cur_bar_style := score.selection_barline_preview(s, sel)
+	bar_styled := sel.active && cur_bar_style != .Single_Thin
+	bar_bg := picker_open ? bg_active : (bar_styled ? bg_armed : bg_idle)
+	bar_col := (picker_open || bar_styled) ? fg_active : fg_idle
+	layer.draw_rect(l, BTN_BARLINE_X, BTN_Y, BTN_SIZE, BTN_SIZE, bar_bg)
+	for line_i in 0 ..< 3 {
+		ly := BTN_Y + 8.0 + f32(line_i) * 4.5
+		layer.draw_rect(
+			l,
+			BTN_BARLINE_X + 4.5,
+			ly,
+			BTN_SIZE - 11.0,
+			1.0,
+			{bar_col.r, bar_col.g, bar_col.b, bar_col.a * 0.28},
+		)
+	}
+	layer.draw_barline_icon(
+		l,
+		cur_bar_style,
+		BTN_BARLINE_X + BTN_SIZE * 0.5 - 1.5,
+		BTN_Y + 6.0,
+		BTN_SIZE - 14.0,
+		bar_col,
+	)
+	// Small dropdown arrow in bottom-right corner
+	tri_x := BTN_BARLINE_X + BTN_SIZE - 6.5
+	tri_y := BTN_Y + BTN_SIZE - 5.5
+	layer.draw_rect(l, tri_x - 1.5, tri_y, 5.0, 1.2, bar_col)
+	layer.draw_rect(l, tri_x - 0.5, tri_y + 1.2, 3.0, 1.2, bar_col)
+	layer.draw_rect(l, tri_x + 0.5, tri_y + 2.4, 1.0, 1.2, bar_col)
 	layer.draw_rect(
 		l,
-		BTN_LOCK_SYS_X + BTN_SIZE + 5.0,
+		BTN_BARLINE_X + BTN_SIZE + 5.0,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -425,7 +461,7 @@ draw_ui :: proc(
 	else if tool.mode == .Layout {
 		status_str = fmt.bprintf(
 			status_buf[:],
-			"Layout [%s]  |  Drag boxes/barlines  |  Right/Dbl-Click Box: Value  |  Del: Reset  |  M: Exit",
+			"Layout [%s]  |  Drag boxes/barlines  |  Right/Dbl-Click Box: Value & Style  |  B: Barline  |  M: Exit",
 			pitch_str,
 		)
 	}
@@ -438,7 +474,7 @@ draw_ui :: proc(
 			if len(tr_tag) > 0 {
 				status_str = fmt.bprintf(
 					status_buf[:],
-					"%s [%s]  |  Bar %d/%d (%s, %s)%s  |  Space: Play  |  C: Pitch  |  Del: Clear",
+					"%s [%s]  |  Bar %d/%d (%s, %s)%s  |  B: Barline  |  Space: Play  |  Del: Clear",
 					mode_str,
 					pitch_str,
 					sel.start_measure + 1,
@@ -451,7 +487,7 @@ draw_ui :: proc(
 			else {
 				status_str = fmt.bprintf(
 					status_buf[:],
-					"%s [%s]  |  Bar %d/%d (%s)%s  |  Space: Play  |  C: Pitch  |  Del: Clear",
+					"%s [%s]  |  Bar %d/%d (%s)%s  |  B: Barline  |  Space: Play  |  Del: Clear",
 					mode_str,
 					pitch_str,
 					sel.start_measure + 1,
@@ -465,7 +501,7 @@ draw_ui :: proc(
 			staff_cnt := sel.end_staff - sel.start_staff + 1
 			status_str = fmt.bprintf(
 				status_buf[:],
-				"%s [%s]  |  Bars %d-%d/%d (%d %s)%s  |  Space: Play  |  C: Pitch  |  Del: Clear",
+				"%s [%s]  |  Bars %d-%d/%d (%d %s)%s  |  B: Barline  |  Space: Play  |  Del: Clear",
 				mode_str,
 				pitch_str,
 				sel.start_measure + 1,
@@ -574,12 +610,30 @@ draw_scene :: proc(
 			f32(drag.cur_pos.y),
 		)
 	}
-	draw_ui(ui_layer, s, &layout, fonts, tool, sel, is_playing, playhead, win_w, win_h)
+	picker_open :=
+		!wiz_open &&
+		drag.popup.active &&
+		drag.popup.style_only &&
+		drag.popup.anchor_in_screen
+	draw_ui(
+		ui_layer,
+		s,
+		&layout,
+		fonts,
+		tool,
+		sel,
+		is_playing,
+		playhead,
+		win_w,
+		win_h,
+		picker_open,
+	)
 
 	pushed_popup := false
 	if !wiz_open && drag.popup.active {
 		popup_copy := drag.popup
-		anchor_screen := layer.world_to_screen(cam, win_w, win_h, popup_copy.anchor_world)
+		anchor_screen :=
+			popup_copy.anchor_in_screen ? popup_copy.anchor_pos : layer.world_to_screen(cam, win_w, win_h, popup_copy.anchor_pos)
 		win.scene_push(scene, .Screen)
 		draw_layout_popup(
 			win.scene_peek(scene),

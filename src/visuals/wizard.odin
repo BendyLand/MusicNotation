@@ -56,6 +56,8 @@ from_wizard :: proc(wiz: ^wizard.Wizard_State) -> score.Score {
 			build_wizard_staff(.Treble, bars, ts.num, ts.den, fifths, wiz.fill_rests),
 		)
 		append(&s.parts, part)
+		score.ensure_barlines_len(&s, bars)
+		s.barlines[bars - 1] = .Final
 		return s
 	}
 
@@ -84,6 +86,8 @@ from_wizard :: proc(wiz: ^wizard.Wizard_State) -> score.Score {
 		append(&s.parts, part)
 	}
 
+	score.ensure_barlines_len(&s, bars)
+	s.barlines[bars - 1] = .Final
 	return s
 }
 

@@ -10,6 +10,7 @@ reset_editor_interaction :: proc(s: ^score.Score, drag: ^Drag_State) {
 	score.cancel_layout_drag(s, &drag.layout)
 	popup_close(&drag.popup)
 	drag.popup_target = {}
+	drag.popup_style_target = .None
 	drag.left_down = false
 	drag.marquee = false
 }
@@ -57,6 +58,19 @@ open_target_popup :: proc(
 		)
 	}
 	drag.popup_target = target
+	is_barline := target.kind == .Barline
+	drag.popup_style_target = is_barline ? .Layout_Barline : .None
+	cur_style := is_barline ? score.barline_style_at(s, target.measure_idx) : .Single_Thin
+	if is_barline && target.measure_idx == -1 {
+		popup_open_style_picker(
+			&drag.popup,
+			"Opening Barline (Bar 1)",
+			cur_style,
+			metrics.world_pos,
+			false,
+		)
+		return true
+	}
 	popup_open(
 		&drag.popup,
 		title_str,
@@ -65,6 +79,121 @@ open_target_popup :: proc(
 		metrics.min_val,
 		metrics.max_val,
 		metrics.world_pos,
+		is_barline,
+		cur_style,
+	)
+	return true
+}
+
+@(private = "file")
+open_barline_picker_menu :: proc(
+	drag: ^Drag_State,
+	s: ^score.Score,
+	atlas: ^layer.Glyph_Atlas,
+	cam: layer.Camera,
+	sel: ^score.Selection,
+	tool: ^score.Editor_Tool,
+	from_toolbar: bool,
+	win_w, win_h: f32,
+) -> bool {
+	if !from_toolbar && tool.mode == .Layout {
+		mouse := win.mouse_pos()
+		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+			layout := score.compute_score_layout(s, atlas)
+			world := layer.screen_to_world(cam, win_w, win_h, mouse)
+			target := score.resolve_layout_target(s, &layout, atlas, world)
+			if target.kind == .Barline {
+				score.cancel_layout_drag(s, &drag.layout)
+				if metrics, ok := score.layout_target_metrics(s, &layout, atlas, target); ok {
+					title_buf: [64]u8
+					title_str :=
+						target.measure_idx == -1 ? "Opening Barline (Bar 1)" : fmt.bprintf(title_buf[:], "Select Barline (Bar %d)", target.measure_idx + 1)
+					drag.popup_target = target
+					drag.popup_style_target = .Layout_Barline
+					popup_open_style_picker(
+						&drag.popup,
+						title_str,
+						score.barline_style_at(s, target.measure_idx),
+						metrics.world_pos,
+						false,
+					)
+					return true
+				}
+			}
+			if sys_i, _, _, _, m_idx, _, ok := score.locate_measure_at_world(
+				s,
+				&layout,
+				world,
+				layout.space * 3.0,
+			); ok {
+				score.cancel_layout_drag(s, &drag.layout)
+				bx, bw := score.measure_x_and_w(&layout, m_idx)
+				bhy := score.barline_handle_y(layout.systems[sys_i].y, layout.space)
+				bar_target := score.Layout_Target {
+					kind        = .Barline,
+					sys_idx     = sys_i,
+					measure_idx = m_idx,
+					x           = bx + bw,
+					y           = bhy,
+				}
+				title_buf: [64]u8
+				title_str := fmt.bprintf(title_buf[:], "Select Barline (Bar %d)", m_idx + 1)
+				drag.popup_target = bar_target
+				drag.popup_style_target = .Layout_Barline
+				popup_open_style_picker(
+					&drag.popup,
+					title_str,
+					score.barline_style_at(s, m_idx),
+					{bx + bw, bhy},
+					false,
+				)
+				return true
+			}
+		}
+	}
+
+	total_bars := score.measure_count(s)
+	if total_bars <= 0 {
+		return false
+	}
+	if !sel.active {
+		if tool.mode != .Select {
+			set_editor_mode(s, tool, sel, drag, .Select)
+		}
+		staves := max(1, score.total_staff_count(s))
+		sel^ = score.Selection {
+			active        = true,
+			start_staff   = 0,
+			end_staff     = staves - 1,
+			start_measure = 0,
+			end_measure   = 0,
+		}
+	}
+	else {
+		reset_editor_interaction(s, drag)
+	}
+
+	title_buf: [64]u8
+	title_str: string
+	if sel.start_measure == sel.end_measure {
+		title_str = fmt.bprintf(title_buf[:], "Select Barline (Bar %d)", sel.start_measure + 1)
+	}
+	else {
+		title_str = fmt.bprintf(
+			title_buf[:],
+			"Select Barline (Bars %d-%d)",
+			sel.start_measure + 1,
+			sel.end_measure + 1,
+		)
+	}
+	drag.popup_target = {}
+	drag.popup_style_target = .Selection
+	popup_open_style_picker(
+		&drag.popup,
+		title_str,
+		score.selection_barline_preview(s, sel^),
+		{BTN_BARLINE_X + BTN_SIZE, BTN_Y + BTN_SIZE + 4.0},
+		true,
 	)
 	return true
 }
@@ -92,7 +221,8 @@ handle_editor_event :: proc(
 	win_w, win_h: f32,
 ) -> Editor_Event_Result {
 	if drag.popup.active {
-		anchor_screen := layer.world_to_screen(cam^, win_w, win_h, drag.popup.anchor_world)
+		anchor_screen :=
+			drag.popup.anchor_in_screen ? drag.popup.anchor_pos : layer.world_to_screen(cam^, win_w, win_h, drag.popup.anchor_pos)
 		pres := popup_handle_event(
 			&drag.popup,
 			event,
@@ -107,8 +237,45 @@ handle_editor_event :: proc(
 			case .None:
 			case .Redraw:
 				res.redraw = true
+			case .Select_Style:
+				if drag.popup_style_target == .Selection {
+					if score.apply_selection_barline(s, sel^, pres.selected_style) {
+						res.score_dirty = true
+					}
+					if !drag.popup.active {
+						drag.popup_style_target = .None
+					}
+				}
+				else if drag.popup_style_target == .Layout_Barline &&
+				        drag.popup_target.kind == .Barline {
+					if score.set_measure_barline(
+						s,
+						drag.popup_target.measure_idx,
+						pres.selected_style,
+					) {
+						if drag.popup.active {
+							layout := score.compute_score_layout(s, &fonts.music)
+							if metrics, ok := score.layout_target_metrics(
+								s,
+								&layout,
+								&fonts.music,
+								drag.popup_target,
+							); ok {
+								drag.popup.min_val = metrics.min_val
+								drag.popup.max_val = metrics.max_val
+							}
+						}
+						res.score_dirty = true
+					}
+					if !drag.popup.active {
+						drag.popup_target = {}
+						drag.popup_style_target = .None
+					}
+				}
+				res.redraw = true
 			case .Cancel:
 				drag.popup_target = {}
+				drag.popup_style_target = .None
 				res.redraw = true
 			case .Apply:
 				layout := score.compute_score_layout(s, &fonts.music)
@@ -122,6 +289,7 @@ handle_editor_event :: proc(
 					res.score_dirty = true
 				}
 				drag.popup_target = {}
+				drag.popup_style_target = .None
 				res.redraw = true
 			case .Reset:
 				layout := score.compute_score_layout(s, &fonts.music)
@@ -129,10 +297,13 @@ handle_editor_event :: proc(
 					res.score_dirty = true
 				}
 				drag.popup_target = {}
+				drag.popup_style_target = .None
 				res.redraw = true
 			case .Outside_Right_Click:
 				drag.popup_target = {}
-				if pres.click_pos.y > layer.TOOLBAR_H &&
+				drag.popup_style_target = .None
+				if tool.mode == .Layout &&
+				   pres.click_pos.y > layer.TOOLBAR_H &&
 				   pres.click_pos.y < win_h - layer.STATUS_H {
 					layout := score.compute_score_layout(s, &fonts.music)
 					world := layer.screen_to_world(cam^, win_w, win_h, pres.click_pos)
@@ -215,6 +386,21 @@ handle_editor_event :: proc(
 		case .C:
 			if score.toggle_concert_pitch(s) {
 				res.score_dirty = true
+				res.redraw = true
+			}
+		case .B:
+			if !e.repeat &&
+			   open_barline_picker_menu(
+				   drag,
+				   s,
+				   &fonts.music,
+				   cam^,
+				   sel,
+				   tool,
+				   false,
+				   win_w,
+				   win_h,
+			   ) {
 				res.redraw = true
 			}
 		case .M:
@@ -413,6 +599,20 @@ handle_editor_event :: proc(
 						res.score_dirty = true
 						res.redraw = true
 					}
+				case .Open_Barline_Picker:
+					if open_barline_picker_menu(
+						drag,
+						s,
+						&fonts.music,
+						cam^,
+						sel,
+						tool,
+						true,
+						win_w,
+						win_h,
+					) {
+						res.redraw = true
+					}
 				case .Toggle_Concert_Pitch:
 					if score.toggle_concert_pitch(s) {
 						res.score_dirty = true
@@ -477,6 +677,12 @@ handle_editor_event :: proc(
 					}
 					target := score.resolve_layout_target(s, &layout, &fonts.music, world)
 					if target.kind != .None {
+						if target.kind == .Barline && target.measure_idx == -1 {
+							if open_target_popup(drag, s, &layout, &fonts.music, target) {
+								res.redraw = true
+								return res
+							}
+						}
 						drag.layout = score.begin_layout_drag(s, target)
 						res.redraw = true
 					}

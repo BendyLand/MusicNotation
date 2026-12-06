@@ -161,6 +161,120 @@ string_to_sound :: proc(text: string) -> Sound_Kind {
 	return .Auto
 }
 
+@(rodata)
+BARLINE_STYLE_LABELS := [Barline_Style]string {
+	.Single_Thin  = "Single Thin",
+	.Single_Thick = "Single Thick",
+	.Double_Thin  = "Double Thin",
+	.Final        = "Final (Thin-Thick)",
+	.Double_Thick = "Double Thick",
+	.Dashed       = "Dashed",
+	.Repeat_Start = "Forward Repeat",
+	.Repeat_End   = "End Repeat",
+	.Repeat_Both  = "Start/End Repeat",
+	.Invisible    = "Invisible",
+}
+
+@(rodata)
+BARLINE_STYLE_KEYS := [Barline_Style]string {
+	.Single_Thin  = "single_thin",
+	.Single_Thick = "single_thick",
+	.Double_Thin  = "double_thin",
+	.Final        = "final",
+	.Double_Thick = "double_thick",
+	.Dashed       = "dashed",
+	.Repeat_Start = "repeat_start",
+	.Repeat_End   = "repeat_end",
+	.Repeat_Both  = "repeat_both",
+	.Invisible    = "invisible",
+}
+
+barline_style_label :: proc(style: Barline_Style) -> string {
+	return BARLINE_STYLE_LABELS[style]
+}
+
+barline_style_to_string :: proc(style: Barline_Style) -> string {
+	return BARLINE_STYLE_KEYS[style]
+}
+
+string_to_barline_style :: proc(text: string) -> (Barline_Style, bool) {
+	trimmed := strings.trim_space(text)
+	if len(trimmed) == 0 {
+		return .Single_Thin, false
+	}
+	for key, style in BARLINE_STYLE_KEYS {
+		if strings.equal_fold(trimmed, key) {
+			return style, true
+		}
+	}
+	if strings.equal_fold(trimmed, "thin") || strings.equal_fold(trimmed, "single") {
+		return .Single_Thin, true
+	}
+	if strings.equal_fold(trimmed, "thick") || strings.equal_fold(trimmed, "heavy") {
+		return .Single_Thick, true
+	}
+	if strings.equal_fold(trimmed, "double") {
+		return .Double_Thin, true
+	}
+	if strings.equal_fold(trimmed, "thin_thick") {
+		return .Final, true
+	}
+	if strings.equal_fold(trimmed, "forward_repeat") {
+		return .Repeat_Start, true
+	}
+	if strings.equal_fold(trimmed, "backward_repeat") {
+		return .Repeat_End, true
+	}
+	if strings.equal_fold(trimmed, "double_repeat") {
+		return .Repeat_Both, true
+	}
+	if strings.equal_fold(trimmed, "none") || strings.equal_fold(trimmed, "hidden") {
+		return .Invisible, true
+	}
+	return .Single_Thin, false
+}
+
+step_barline_style :: proc(cur: Barline_Style, delta: int) -> Barline_Style {
+	count :: len(Barline_Style)
+	return Barline_Style((int(cur) + delta) %% count)
+}
+
+barline_spec :: proc(
+	style: Barline_Style,
+	space: f32,
+) -> (
+	w0, w1, w2, gap_w, dot_span: f32,
+	is_dashed, dots_left, dots_right: bool,
+) {
+	thin_w := max(1.0, space * 0.18)
+	thick_w := max(2.2, space * 0.52)
+	gap := max(1.4, space * 0.36)
+	d_span := space * 1.15
+	switch style {
+	case .Single_Thin:
+		return thin_w, 0.0, 0.0, 0.0, 0.0, false, false, false
+	case .Single_Thick:
+		return thick_w, 0.0, 0.0, 0.0, 0.0, false, false, false
+	case .Double_Thin:
+		return thin_w, thin_w, 0.0, gap, 0.0, false, false, false
+	case .Final:
+		return thin_w, thick_w, 0.0, gap, 0.0, false, false, false
+	case .Double_Thick:
+		return thick_w, thick_w, 0.0, gap, 0.0, false, false, false
+	case .Dashed:
+		return thin_w, 0.0, 0.0, 0.0, 0.0, true, false, false
+	case .Repeat_Start:
+		return thick_w, thin_w, 0.0, gap, d_span, false, false, true
+	case .Repeat_End:
+		return thin_w, thick_w, 0.0, gap, d_span, false, true, false
+	case .Repeat_Both:
+		return thin_w, thick_w, thin_w, gap, d_span, false, true, true
+	case .Invisible:
+		return 0.0, 0.0, 0.0, 0.0, 0.0, false, false, false
+	}
+	return thin_w, 0.0, 0.0, 0.0, 0.0, false, false, false
+}
+
 @(private = "file")
 contains_ci :: proc(s, sub: string) -> bool {
 	if len(sub) == 0 {

@@ -6,14 +6,44 @@ import "core:fmt"
 import "core:strings"
 
 @(private = "file")
-draw_measure_barline :: proc(
+draw_measure_barline_strokes :: proc(
 	l: ^layer.Layer,
-	bar_x, bar_w, sys_right_x, top_y, span_h, space: f32,
+	style: theory.Barline_Style,
+	boundary_x, sys_right_x, top_y, span_h, space: f32,
 	is_sys_end: bool,
+	is_opening: bool,
 	color: [4]f32,
 ) {
-	draw_x, _, thick := barline_geometry(bar_x, bar_w, sys_right_x, space, is_sys_end)
-	layer.draw_rect(l, draw_x, top_y, thick, span_h, color)
+	left_x, _, _ := barline_geometry(
+		style,
+		boundary_x,
+		sys_right_x,
+		space,
+		is_sys_end,
+		is_opening,
+	)
+	layer.draw_barline_strokes(l, style, left_x, top_y, span_h, space, color)
+}
+
+@(private = "file")
+draw_measure_barline_dots :: proc(
+	l: ^layer.Layer,
+	atlas: ^layer.Glyph_Atlas,
+	style: theory.Barline_Style,
+	boundary_x, sys_right_x, top_center_y, space, em_size: f32,
+	is_sys_end: bool,
+	is_opening: bool,
+	color: [4]f32,
+) {
+	left_x, _, _ := barline_geometry(
+		style,
+		boundary_x,
+		sys_right_x,
+		space,
+		is_sys_end,
+		is_opening,
+	)
+	layer.draw_barline_dots(l, atlas, style, left_x, top_center_y, space, em_size, color)
 }
 
 @(private = "file")
@@ -149,6 +179,13 @@ draw_playhead :: proc(
 				sm := &staff.measures[ph.measure_idx]
 				cap := theory.measure_capacity(sm.meta)
 				cap_f := max(f32(0.03125), theory.rational_to_f32(cap))
+				left_inset, right_inset := measure_barline_insets(
+					s,
+					ph.measure_idx,
+					sys.start_measure,
+					sys.end_measure,
+					space,
+				)
 				notes_x0, usable_w := staff_measure_notes_bounds(
 					&staff,
 					ph.measure_idx,
@@ -160,6 +197,8 @@ draw_playhead :: proc(
 					part.transpose.chromatic,
 					disp_transposed,
 					atlas,
+					right_inset,
+					left_inset,
 				)
 				d_to_written, c_to_written, written_key := theory.effective_transposition(
 					part.transpose,
@@ -285,11 +324,13 @@ draw_score :: proc(
 		)
 	}
 
-	_, _, bar_thick := barline_geometry(0.0, 0.0, 0.0, space, false)
+	bar_thick := max(1.0, space * 0.18)
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
 		sys_right_x := page.margin_left + sys.staff_w
+		open_style, has_open := system_opening_barline(s, sys.start_measure)
+		open_x := sys.music_x0 + space * 0.25
 		staff_y := sys.y
 		for &part in s.parts {
 			part_top_y := staff_y
@@ -300,18 +341,67 @@ draw_score :: proc(
 					y := staff_y + f32(i) * space
 					layer.draw_rect(l, page.margin_left, y, sys.staff_w, line_thick, ink)
 				}
-				layer.draw_rect(l, page.margin_left, staff_y, bar_thick, staff_h, ink)
+				if part_staff_count == 1 {
+					layer.draw_rect(l, page.margin_left, staff_y, bar_thick, staff_h, ink)
+				}
+				if has_open {
+					if part_staff_count == 1 {
+						draw_measure_barline_strokes(
+							l,
+							open_style,
+							open_x,
+							sys_right_x,
+							staff_y,
+							staff_h,
+							space,
+							false,
+							true,
+							ink,
+						)
+					}
+					draw_measure_barline_dots(
+						l,
+						atlas,
+						open_style,
+						open_x,
+						sys_right_x,
+						top_center_y,
+						space,
+						em_size,
+						false,
+						true,
+						ink,
+					)
+				}
 				for m_idx in sys.start_measure ..< sys.end_measure {
 					bx, bw := measure_x_and_w(layout, m_idx)
-					draw_measure_barline(
+					is_sys_end := m_idx == sys.end_measure - 1
+					b_style := effective_right_barline(s, m_idx, is_sys_end)
+					if part_staff_count == 1 {
+						draw_measure_barline_strokes(
+							l,
+							b_style,
+							bx + bw,
+							sys_right_x,
+							staff_y,
+							staff_h,
+							space,
+							is_sys_end,
+							false,
+							ink,
+						)
+					}
+					draw_measure_barline_dots(
 						l,
-						bx,
-						bw,
+						atlas,
+						b_style,
+						bx + bw,
 						sys_right_x,
-						staff_y,
-						staff_h,
+						top_center_y,
 						space,
-						m_idx == sys.end_measure - 1,
+						em_size,
+						is_sys_end,
+						false,
 						ink,
 					)
 				}
@@ -367,6 +457,13 @@ draw_score :: proc(
 						sm.meta.key_sig,
 						disp_transposed,
 					)
+					left_inset, right_inset := measure_barline_insets(
+						s,
+						m_idx,
+						sys.start_measure,
+						sys.end_measure,
+						space,
+					)
 					if m_idx > sys.start_measure {
 						prev_meta := staff.measures[m_idx - 1].meta
 						_, _, prev_key := theory.effective_transposition(
@@ -377,7 +474,7 @@ draw_score :: proc(
 						key_changed := cur_key != prev_key
 						time_changed := sm.meta.time_sig != prev_meta.time_sig
 						if key_changed || time_changed {
-							sig_x := bar_x + space * 0.6
+							sig_x := bar_x + left_inset + space * 0.6
 							if key_changed && cur_key != 0 {
 								sig_x = layer.draw_key_sig(
 									l,
@@ -417,6 +514,8 @@ draw_score :: proc(
 						part.transpose.chromatic,
 						disp_transposed,
 						atlas,
+						right_inset,
+						left_inset,
 					)
 					cap := theory.measure_capacity(sm.meta)
 					for &voice in sm.voices {
@@ -473,17 +572,33 @@ draw_score :: proc(
 						span_h,
 						ink,
 					)
-					for m_idx in sys.start_measure ..< sys.end_measure {
-						bx, bw := measure_x_and_w(layout, m_idx)
-						draw_measure_barline(
+					if has_open {
+						draw_measure_barline_strokes(
 							l,
-							bx,
-							bw,
+							open_style,
+							open_x,
 							sys_right_x,
 							part_top_y,
 							span_h,
 							space,
-							m_idx == sys.end_measure - 1,
+							false,
+							true,
+							ink,
+						)
+					}
+					for m_idx in sys.start_measure ..< sys.end_measure {
+						bx, bw := measure_x_and_w(layout, m_idx)
+						is_sys_end := m_idx == sys.end_measure - 1
+						draw_measure_barline_strokes(
+							l,
+							effective_right_barline(s, m_idx, is_sys_end),
+							bx + bw,
+							sys_right_x,
+							part_top_y,
+							span_h,
+							space,
+							is_sys_end,
+							false,
 							ink,
 						)
 					}
@@ -665,14 +780,59 @@ draw_layout_overlay :: proc(
 		sys := layout.systems[sys_idx]
 		sys_right_x := s.page.margin_left + sys.staff_w
 		handle_y := barline_handle_y(sys.y, space)
-		for m_idx in sys.start_measure ..< sys.end_measure {
-			bx, bw := measure_x_and_w(layout, m_idx)
-			_, line_cx, _ := barline_geometry(
-				bx,
-				bw,
+		if sys_idx == 0 {
+			open_style, has_open := system_opening_barline(s, 0)
+			open_lx, open_rx, open_cx := barline_geometry(
+				has_open ? open_style : .Single_Thin,
+				sys.music_x0 + space * 0.25,
 				sys_right_x,
 				space,
-				m_idx == sys.end_measure - 1,
+				false,
+				true,
+			)
+			is_popup_open := popup_target.kind == .Barline && popup_target.measure_idx == -1
+			is_hovered_open :=
+				!drag.active && hovered.kind == .Barline && hovered.measure_idx == -1
+			highlight_open := is_hovered_open || is_popup_open
+			is_custom_open := s.start_barline != .Single_Thin
+			open_span := max(space * 0.24, open_rx - open_lx)
+			open_strip_w := highlight_open ? max(2.2, open_span + space * 0.16) : max(1.4, open_span)
+			open_strip_col :=
+				highlight_open ? [4]f32{0.98, 0.70, 0.14, 0.65} : [4]f32{0.20, 0.52, 0.95, 0.18}
+			layer.draw_rect(
+				l,
+				open_cx - open_strip_w * 0.5,
+				sys.y,
+				open_strip_w,
+				layout.system_h,
+				open_strip_col,
+			)
+			open_stem_col :=
+				highlight_open ? hot_border : (is_custom_open ? custom_border : idle_border)
+			layer.draw_rect(l, open_cx - 0.6, handle_y, 1.2, sys.y - handle_y, open_stem_col)
+			open_sz := highlight_open ? space * 0.48 : space * 0.38
+			open_fill := highlight_open ? hot_fill : (is_custom_open ? custom_fill : idle_fill)
+			draw_handle_box(
+				l,
+				open_cx,
+				handle_y,
+				open_sz,
+				border_thick,
+				open_fill,
+				open_stem_col,
+			)
+		}
+		for m_idx in sys.start_measure ..< sys.end_measure {
+			bx, bw := measure_x_and_w(layout, m_idx)
+			is_sys_end := m_idx == sys.end_measure - 1
+			b_style := barline_style_at(s, m_idx)
+			eff_style := effective_right_barline(s, m_idx, is_sys_end)
+			bar_left_x, bar_right_x, line_cx := barline_geometry(
+				eff_style,
+				bx + bw,
+				sys_right_x,
+				space,
+				is_sys_end,
 			)
 
 			is_dragged :=
@@ -689,7 +849,10 @@ draw_layout_overlay :: proc(
 				hovered.kind == .Barline &&
 				hovered.sys_idx == sys_idx &&
 				hovered.measure_idx == m_idx
+			has_custom_style :=
+				b_style != .Single_Thin && !(m_idx == layout.total_measures - 1 && b_style == .Final)
 			is_custom :=
+				has_custom_style ||
 				(m_idx < len(s.measure_weights) &&
 					s.measure_weights[m_idx] > 0.0 &&
 					abs(s.measure_weights[m_idx] - 1.0) >= 0.0005) ||
@@ -699,9 +862,10 @@ draw_layout_overlay :: proc(
 						abs(s.sys_widths[sys_idx] - 1.0) >= 0.0005)
 
 			highlight := is_hovered || is_popup
-			strip_w := highlight ? max(2.2, space * 0.36) : max(1.4, space * 0.24)
+			base_span := max(space * 0.24, bar_right_x - bar_left_x)
+			strip_w := highlight ? max(2.2, base_span + space * 0.16) : max(1.4, base_span)
 			strip_col :=
-				highlight ? [4]f32{0.98, 0.70, 0.14, 0.65} : (is_dragged ? [4]f32{0.20, 0.52, 0.95, 0.28} : [4]f32{0.20, 0.52, 0.95, 0.18})
+				highlight ? [4]f32{0.98, 0.70, 0.14, 0.65} : (is_dragged ? [4]f32{0.20, 0.52, 0.95, 0.28} : (b_style == .Invisible ? [4]f32{0.10, 0.62, 0.78, 0.34} : [4]f32{0.20, 0.52, 0.95, 0.18}))
 			layer.draw_rect(
 				l,
 				line_cx - strip_w * 0.5,
@@ -772,6 +936,13 @@ draw_layout_overlay :: proc(
 				for m_idx in sys.start_measure ..< min(len(staff.measures), sys.end_measure) {
 					bx, bw := measure_x_and_w(layout, m_idx)
 					sm := &staff.measures[m_idx]
+					left_inset, right_inset := measure_barline_insets(
+						s,
+						m_idx,
+						sys.start_measure,
+						sys.end_measure,
+						space,
+					)
 					notes_x0, usable_w := staff_measure_notes_bounds(
 						&staff,
 						m_idx,
@@ -783,6 +954,8 @@ draw_layout_overlay :: proc(
 						part.transpose.chromatic,
 						disp_transposed,
 						atlas,
+						right_inset,
+						left_inset,
 					)
 					d_to_written, c_to_written, written_key := theory.effective_transposition(
 						part.transpose,

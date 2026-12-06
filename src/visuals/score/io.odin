@@ -211,6 +211,14 @@ save :: proc(s: ^Score, path: string) -> bool {
 			break
 		}
 	}
+	has_start_barline := s.start_barline != .Single_Thin
+	has_barlines := false
+	for idx in 0 ..< min(len(s.barlines), total_bars) {
+		if s.barlines[idx] != .Single_Thin {
+			has_barlines = true
+			break
+		}
+	}
 	has_widths := false
 	for idx in 0 ..< min(len(s.measure_weights), total_bars) {
 		w := s.measure_weights[idx]
@@ -226,10 +234,13 @@ save :: proc(s: ^Score, path: string) -> bool {
 			break
 		}
 	}
-	if has_breaks || has_widths || has_sys_widths || s.concert_pitch {
+	if has_breaks || has_start_barline || has_barlines || has_widths || has_sys_widths || s.concert_pitch {
 		strings.write_string(&b, "\n[layout]\n")
 		if s.concert_pitch {
 			strings.write_string(&b, "concert_pitch = true\n")
+		}
+		if has_start_barline {
+			fmt.sbprintfln(&b, "start_barline = \"%s\"", theory.barline_style_to_string(s.start_barline))
 		}
 		if has_breaks {
 			strings.write_string(&b, "breaks = \"")
@@ -244,6 +255,22 @@ save :: proc(s: ^Score, path: string) -> bool {
 				first = false
 				tag := brk == .Force_Next ? "next" : "lock"
 				fmt.sbprintf(&b, "%d:%s", idx, tag)
+			}
+			strings.write_string(&b, "\"\n")
+		}
+		if has_barlines {
+			strings.write_string(&b, "barlines = \"")
+			first := true
+			for idx in 0 ..< min(len(s.barlines), total_bars) {
+				style := s.barlines[idx]
+				if style == .Single_Thin {
+					continue
+				}
+				if !first {
+					strings.write_byte(&b, ' ')
+				}
+				first = false
+				fmt.sbprintf(&b, "%d:%s", idx, theory.barline_style_to_string(style))
 			}
 			strings.write_string(&b, "\"\n")
 		}
@@ -406,6 +433,12 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 	}
 	if layout_tbl, has_layout := toml.get_table(root, "layout"); has_layout {
 		s.concert_pitch = toml.get_or(layout_tbl, "concert_pitch", false)
+		start_bar_str := toml.get_or(layout_tbl, "start_barline", "")
+		if len(start_bar_str) > 0 {
+			if st, ok_st := theory.string_to_barline_style(start_bar_str); ok_st {
+				s.start_barline = st
+			}
+		}
 		breaks_str := toml.get_or(layout_tbl, "breaks", "")
 		if len(breaks_str) > 0 {
 			tokens := strings.fields(breaks_str)
@@ -430,6 +463,26 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 				if brk != .Auto {
 					ensure_breaks_len(&s, idx + 1)
 					s.breaks[idx] = brk
+				}
+			}
+		}
+		barlines_str := toml.get_or(layout_tbl, "barlines", "")
+		if len(barlines_str) > 0 {
+			tokens := strings.fields(barlines_str)
+			defer delete(tokens)
+			for tok in tokens {
+				colon := strings.index_byte(tok, ':')
+				if colon < 0 {
+					continue
+				}
+				idx, ok_idx := strconv.parse_int(tok[:colon])
+				style, ok_style := theory.string_to_barline_style(tok[colon + 1:])
+				if !ok_idx || !ok_style || idx < 0 || idx >= MAX_MEASURES {
+					continue
+				}
+				if style != .Single_Thin {
+					ensure_barlines_len(&s, idx + 1)
+					s.barlines[idx] = style
 				}
 			}
 		}

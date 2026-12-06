@@ -4,16 +4,21 @@ import "core:fmt"
 import "core:strconv"
 import "core:strings"
 import "layer"
+import "theory"
 import win "window"
 
 @(private = "file")
-POPUP_CARD_W   :: f32(232.0)
+POPUP_CARD_W        :: f32(276.0)
 @(private = "file")
-POPUP_CARD_H   :: f32(122.0)
+POPUP_CARD_H_BASE   :: f32(122.0)
 @(private = "file")
-POPUP_INPUT_EM :: f32(13.0)
+POPUP_CARD_H_PICKER :: f32(134.0)
 @(private = "file")
-POPUP_PAD_X    :: f32(8.0)
+POPUP_CARD_H_STYLES :: f32(208.0)
+@(private = "file")
+POPUP_INPUT_EM      :: f32(13.0)
+@(private = "file")
+POPUP_PAD_X         :: f32(8.0)
 
 @(private = "file")
 Popup_Rects :: struct {
@@ -21,6 +26,7 @@ Popup_Rects :: struct {
 	input:      layer.Rect,
 	btn_dec:    layer.Rect,
 	btn_inc:    layer.Rect,
+	style_btns: [len(theory.Barline_Style)]layer.Rect,
 	btn_apply:  layer.Rect,
 	btn_reset:  layer.Rect,
 	btn_cancel: layer.Rect,
@@ -43,25 +49,52 @@ format_popup_val :: proc(buf: []u8, val: f32) -> string {
 }
 
 @(private = "file")
-compute_popup_rects :: proc(anchor_screen: [2]f32, win_w, win_h: f32) -> Popup_Rects {
-	cx := anchor_screen.x - POPUP_CARD_W * 0.5
-	cy := anchor_screen.y + 12.0
-	max_y := max(layer.TOOLBAR_H + 6.0, win_h - layer.STATUS_H - POPUP_CARD_H - 6.0)
-	if cy > max_y {
-		cy = anchor_screen.y - POPUP_CARD_H - 12.0
+compute_popup_rects :: proc(
+	anchor_screen: [2]f32,
+	win_w, win_h: f32,
+	has_styles: bool,
+	style_only: bool,
+	from_toolbar: bool,
+) -> Popup_Rects {
+	card_h := style_only ? POPUP_CARD_H_PICKER : (has_styles ? POPUP_CARD_H_STYLES : POPUP_CARD_H_BASE)
+	cx := from_toolbar ? (anchor_screen.x - POPUP_CARD_W) : (anchor_screen.x - POPUP_CARD_W * 0.5)
+	cy := from_toolbar ? anchor_screen.y : (anchor_screen.y + 12.0)
+	max_y := max(layer.TOOLBAR_H + 4.0, win_h - layer.STATUS_H - card_h - 6.0)
+	if !from_toolbar && cy > max_y {
+		cy = anchor_screen.y - card_h - 12.0
 	}
 	cx = clamp(cx, 8.0, max(8.0, win_w - POPUP_CARD_W - 8.0))
-	cy = clamp(cy, layer.TOOLBAR_H + 6.0, max_y)
+	cy = clamp(cy, layer.TOOLBAR_H + 4.0, max_y)
 
-	return Popup_Rects {
-		card       = {cx, cy, POPUP_CARD_W, POPUP_CARD_H},
+	action_y := has_styles ? (cy + 172.0) : (cy + 84.0)
+	rects := Popup_Rects {
+		card       = {cx, cy, POPUP_CARD_W, card_h},
 		input      = {cx + 10.0, cy + 50.0, POPUP_CARD_W - 72.0, 26.0},
 		btn_dec    = {cx + POPUP_CARD_W - 58.0, cy + 50.0, 22.0, 26.0},
 		btn_inc    = {cx + POPUP_CARD_W - 32.0, cy + 50.0, 22.0, 26.0},
-		btn_apply  = {cx + 10.0, cy + 84.0, 70.0, 26.0},
-		btn_reset  = {cx + 86.0, cy + 84.0, 66.0, 26.0},
-		btn_cancel = {cx + 158.0, cy + 84.0, 64.0, 26.0},
+		btn_apply  = {cx + 10.0, action_y, 82.0, 26.0},
+		btn_reset  = {cx + 98.0, action_y, 80.0, 26.0},
+		btn_cancel = {cx + 184.0, action_y, 82.0, 26.0},
 	}
+	if has_styles {
+		cols :: 5
+		btn_w: f32 = 48.0
+		btn_h: f32 = style_only ? 34.0 : 30.0
+		gap_x: f32 = 4.0
+		gap_y: f32 = style_only ? 6.0 : 4.0
+		grid_y0 := style_only ? (cy + 48.0) : (cy + 98.0)
+		for i in 0 ..< len(theory.Barline_Style) {
+			col := i % cols
+			row := i / cols
+			rects.style_btns[i] = layer.Rect {
+				x = cx + 10.0 + f32(col) * (btn_w + gap_x),
+				y = grid_y0 + f32(row) * (btn_h + gap_y),
+				w = btn_w,
+				h = btn_h,
+			}
+		}
+	}
+	return rects
 }
 
 @(private = "file")
@@ -88,19 +121,47 @@ popup_open :: proc(
 	title: string,
 	cur_val, default_val, min_val, max_val: f32,
 	anchor_world: [2]f32,
+	has_styles: bool = false,
+	cur_style: theory.Barline_Style = .Single_Thin,
 ) {
 	popup^ = Layout_Popup {
-		active       = true,
-		cur_val      = cur_val,
-		default_val  = default_val,
-		min_val      = min_val,
-		max_val      = max_val,
-		anchor_world = anchor_world,
+		active           = true,
+		cur_val          = cur_val,
+		default_val      = default_val,
+		min_val          = min_val,
+		max_val          = max_val,
+		anchor_pos       = anchor_world,
+		anchor_in_screen = false,
+		has_styles       = has_styles,
+		style_only       = false,
+		cur_style        = cur_style,
+		hovered_style    = -1,
 	}
 	tlen := min(len(title), len(popup.title_buf))
 	copy(popup.title_buf[:tlen], title[:tlen])
 	popup.title_len = tlen
 	popup_set_value_str(popup, cur_val)
+}
+
+popup_open_style_picker :: proc(
+	popup: ^Layout_Popup,
+	title: string,
+	cur_style: theory.Barline_Style,
+	anchor_pos: [2]f32,
+	anchor_in_screen: bool,
+) {
+	popup^ = Layout_Popup {
+		active           = true,
+		anchor_pos       = anchor_pos,
+		anchor_in_screen = anchor_in_screen,
+		has_styles       = true,
+		style_only       = true,
+		cur_style        = cur_style,
+		hovered_style    = -1,
+	}
+	tlen := min(len(title), len(popup.title_buf))
+	copy(popup.title_buf[:tlen], title[:tlen])
+	popup.title_len = tlen
 }
 
 popup_close :: proc(popup: ^Layout_Popup) {
@@ -204,7 +265,7 @@ popup_handle_event :: proc(
 
 	#partial switch e in event {
 	case win.Event_Text_Input:
-		if win.ctrl_held() {
+		if popup.style_only || win.ctrl_held() {
 			return {handled = true}
 		}
 		text := e.text
@@ -212,6 +273,35 @@ popup_handle_event :: proc(
 		return {handled = true, action = changed ? .Redraw : .None}
 
 	case win.Event_Key_Down:
+		if popup.style_only {
+			#partial switch e.key {
+			case .Escape, .B:
+				popup_close(popup)
+				return {handled = true, action = .Cancel}
+			case .Enter:
+				chosen :=
+					popup.hovered_style >= 0 && popup.hovered_style < len(theory.Barline_Style) ? theory.Barline_Style(popup.hovered_style) : popup.cur_style
+				popup_close(popup)
+				return {
+					handled        = true,
+					action         = .Select_Style,
+					selected_style = chosen,
+				}
+			case .Left:
+				cur_idx := popup.hovered_style >= 0 ? popup.hovered_style : int(popup.cur_style)
+				popup.hovered_style = (cur_idx - 1) %% len(theory.Barline_Style)
+				return {handled = true, action = .Redraw}
+			case .Right:
+				cur_idx := popup.hovered_style >= 0 ? popup.hovered_style : int(popup.cur_style)
+				popup.hovered_style = (cur_idx + 1) %% len(theory.Barline_Style)
+				return {handled = true, action = .Redraw}
+			case .Up, .Down:
+				cur_idx := popup.hovered_style >= 0 ? popup.hovered_style : int(popup.cur_style)
+				popup.hovered_style = (cur_idx + 5) %% len(theory.Barline_Style)
+				return {handled = true, action = .Redraw}
+			}
+			return {handled = true}
+		}
 		if e.ctrl {
 			#partial switch e.key {
 			case .A:
@@ -331,9 +421,40 @@ popup_handle_event :: proc(
 	case win.Event_Mouse_Down:
 		mx := f32(e.x)
 		my := f32(e.y)
-		rects := compute_popup_rects(anchor_screen, win_w, win_h)
+		rects := compute_popup_rects(
+			anchor_screen,
+			win_w,
+			win_h,
+			popup.has_styles,
+			popup.style_only,
+			popup.anchor_in_screen,
+		)
 		if layer.rect_contains(rects.card, mx, my) {
 			if e.button != .Left {
+				return {handled = true}
+			}
+			if popup.has_styles {
+				for i in 0 ..< len(theory.Barline_Style) {
+					if layer.rect_contains(rects.style_btns[i], mx, my) {
+						next_style := theory.Barline_Style(i)
+						if popup.style_only {
+							popup_close(popup)
+							return {
+								handled        = true,
+								action         = .Select_Style,
+								selected_style = next_style,
+							}
+						}
+						popup.cur_style = next_style
+						return {
+							handled        = true,
+							action         = .Select_Style,
+							selected_style = next_style,
+						}
+					}
+				}
+			}
+			if popup.style_only {
 				return {handled = true}
 			}
 			if layer.rect_contains(rects.input, mx, my) {
@@ -394,8 +515,15 @@ popup_handle_event :: proc(
 		return {handled = true, action = .Cancel}
 
 	case win.Event_Mouse_Move:
-		if popup.selecting_text {
-			rects := compute_popup_rects(anchor_screen, win_w, win_h)
+		rects := compute_popup_rects(
+			anchor_screen,
+			win_w,
+			win_h,
+			popup.has_styles,
+			popup.style_only,
+			popup.anchor_in_screen,
+		)
+		if popup.selecting_text && !popup.style_only {
 			next_caret := layer.caret_from_click(
 				text_atlas,
 				layer.text_buf_str(&popup.input),
@@ -408,6 +536,23 @@ popup_handle_event :: proc(
 				return {handled = true, action = .Redraw}
 			}
 			return {handled = true}
+		}
+		if popup.has_styles {
+			mx := f32(e.x)
+			my := f32(e.y)
+			next_hover := -1
+			if layer.rect_contains(rects.card, mx, my) {
+				for i in 0 ..< len(theory.Barline_Style) {
+					if layer.rect_contains(rects.style_btns[i], mx, my) {
+						next_hover = i
+						break
+					}
+				}
+			}
+			if next_hover != popup.hovered_style {
+				popup.hovered_style = next_hover
+				return {handled = true, action = .Redraw}
+			}
 		}
 		return {}
 
@@ -438,6 +583,37 @@ draw_popup_btn :: proc(
 	layer.draw_text_centered(l, text_atlas, label, r, 11.5, fg)
 }
 
+@(private = "file")
+draw_style_picker_grid :: proc(
+	l: ^layer.Layer,
+	popup: ^Layout_Popup,
+	rects: ^Popup_Rects,
+) {
+	for i in 0 ..< len(theory.Barline_Style) {
+		style := theory.Barline_Style(i)
+		sr := rects.style_btns[i]
+		selected := popup.cur_style == style
+		hovered := popup.hovered_style == i
+		bg :=
+			selected ? [4]f32{0.22, 0.46, 0.82, 1.0} : (hovered ? [4]f32{0.26, 0.30, 0.36, 1.0} : [4]f32{0.19, 0.21, 0.25, 1.0})
+		border :=
+			hovered ? [4]f32{0.96, 0.74, 0.24, 1.0} : (selected ? [4]f32{0.44, 0.70, 1.0, 1.0} : [4]f32{0.29, 0.32, 0.37, 1.0})
+		staff_col :=
+			selected ? [4]f32{0.84, 0.92, 1.0, 0.28} : [4]f32{0.64, 0.68, 0.74, 0.22}
+		fg :=
+			(selected || hovered) ? [4]f32{0.99, 0.99, 1.0, 1.0} : [4]f32{0.86, 0.89, 0.94, 1.0}
+		layer.draw_rect(l, sr, bg)
+		layer.draw_rect_outline(l, sr, hovered ? 1.4 : 1.0, border)
+		staff_top := sr.y + 6.0
+		staff_h := max(8.0, sr.h - 12.0)
+		for line_i in 0 ..< 5 {
+			ly := staff_top + (f32(line_i) / 4.0) * staff_h
+			layer.draw_rect(l, sr.x + 5.0, ly, sr.w - 10.0, 1.0, staff_col)
+		}
+		layer.draw_barline_icon(l, style, sr.x + sr.w * 0.5, staff_top, staff_h, fg)
+	}
+}
+
 draw_layout_popup :: proc(
 	l: ^layer.Layer,
 	popup: ^Layout_Popup,
@@ -448,7 +624,14 @@ draw_layout_popup :: proc(
 	if !popup.active {
 		return
 	}
-	rects := compute_popup_rects(anchor_screen, win_w, win_h)
+	rects := compute_popup_rects(
+		anchor_screen,
+		win_w,
+		win_h,
+		popup.has_styles,
+		popup.style_only,
+		popup.anchor_in_screen,
+	)
 	c := rects.card
 
 	layer.draw_rect(l, c.x + 3.0, c.y + 4.0, c.w, c.h, {0.0, 0.0, 0.0, 0.44})
@@ -465,6 +648,23 @@ draw_layout_popup :: proc(
 		12.0,
 		{0.95, 0.97, 1.0, 1.0},
 	)
+
+	shown_style :=
+		popup.hovered_style >= 0 && popup.hovered_style < len(theory.Barline_Style) ? theory.Barline_Style(popup.hovered_style) : popup.cur_style
+
+	if popup.style_only {
+		layer.draw_text(
+			l,
+			text_atlas,
+			theory.barline_style_label(shown_style),
+			c.x + 10.0,
+			c.y + 39.0,
+			11.0,
+			popup.hovered_style >= 0 ? [4]f32{0.98, 0.80, 0.34, 1.0} : [4]f32{0.68, 0.74, 0.82, 1.0},
+		)
+		draw_style_picker_grid(l, popup, &rects)
+		return
+	}
 
 	info_buf: [80]u8
 	delta := popup.cur_val - popup.default_val
@@ -523,6 +723,24 @@ draw_layout_popup :: proc(
 
 	draw_popup_btn(l, text_atlas, "-", rects.btn_dec, false)
 	draw_popup_btn(l, text_atlas, "+", rects.btn_inc, false)
+	if popup.has_styles {
+		style_buf: [64]u8
+		style_str := fmt.bprintf(
+			style_buf[:],
+			"Style: %s",
+			theory.barline_style_label(shown_style),
+		)
+		layer.draw_text(
+			l,
+			text_atlas,
+			style_str,
+			c.x + 10.0,
+			c.y + 92.0,
+			10.5,
+			popup.hovered_style >= 0 ? [4]f32{0.98, 0.80, 0.34, 1.0} : [4]f32{0.68, 0.73, 0.80, 1.0},
+		)
+		draw_style_picker_grid(l, popup, &rects)
+	}
 	draw_popup_btn(l, text_atlas, "Apply", rects.btn_apply, true)
 	draw_popup_btn(l, text_atlas, "Reset", rects.btn_reset, false)
 	draw_popup_btn(l, text_atlas, "Cancel", rects.btn_cancel, false)

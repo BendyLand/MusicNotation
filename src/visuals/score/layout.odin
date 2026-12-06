@@ -74,16 +74,68 @@ barline_handle_y :: proc(sys_y, space: f32) -> f32 {
 	return sys_y - space * 1.55
 }
 
-barline_geometry :: proc(
-	bar_x, bar_w, sys_right_x, space: f32,
-	is_sys_end: bool,
+barline_total_width :: proc(
+	style: theory.Barline_Style,
+	space: f32,
 ) -> (
-	draw_x, center_x, thick: f32,
+	total_w: f32,
+	dots_left, dots_right: bool,
 ) {
-	thick = max(1.0, space * 0.18)
-	draw_x = is_sys_end ? (sys_right_x - thick) : (bar_x + bar_w)
-	center_x = draw_x + thick * 0.5
-	return draw_x, center_x, thick
+	w0, w1, w2, gap_w, dot_span, _, dl, dr := theory.barline_spec(style, space)
+	strokes_w := w0 + (w1 > 0.0 ? (gap_w + w1) : 0.0) + (w2 > 0.0 ? (gap_w + w2) : 0.0)
+	total_w = strokes_w + (dl ? dot_span : 0.0) + (dr ? dot_span : 0.0)
+	return total_w, dl, dr
+}
+
+barline_geometry :: proc(
+	style: theory.Barline_Style,
+	boundary_x, sys_right_x, space: f32,
+	is_sys_end: bool,
+	is_opening: bool = false,
+) -> (
+	left_x, right_x, center_x: f32,
+) {
+	thin_w := max(1.0, space * 0.18)
+	total_w, dots_left, dots_right := barline_total_width(style, space)
+	return layer.barline_bounds(
+		boundary_x,
+		sys_right_x,
+		thin_w,
+		total_w,
+		is_sys_end,
+		is_opening,
+		dots_left,
+		dots_right,
+	)
+}
+
+measure_barline_insets :: proc(
+	s: ^Score,
+	m_idx, sys_start_m, sys_end_m: int,
+	space: f32,
+) -> (
+	left_inset, right_inset: f32,
+) {
+	if m_idx == sys_start_m {
+		if open_style, has_open := system_opening_barline(s, sys_start_m); has_open {
+			open_w, _, _ := barline_total_width(open_style, space)
+			left_inset = space * 0.25 + open_w + space * 0.25
+		}
+	}
+	else if m_idx > sys_start_m {
+		prev_style := barline_style_at(s, m_idx - 1)
+		_, prev_rx, _ := barline_geometry(prev_style, 0.0, 0.0, space, false, false)
+		thin_w := max(1.0, space * 0.18)
+		left_inset = max(0.0, prev_rx - thin_w)
+	}
+
+	is_sys_end := m_idx == sys_end_m - 1
+	cur_style := effective_right_barline(s, m_idx, is_sys_end)
+	if cur_style != .Single_Thin && cur_style != .Dashed && cur_style != .Invisible {
+		cur_lx, _, _ := barline_geometry(cur_style, 0.0, 0.0, space, is_sys_end, false)
+		right_inset = max(0.0, -cur_lx)
+	}
+	return left_inset, right_inset
 }
 
 @(private = "file")
@@ -259,10 +311,12 @@ staff_measure_notes_bounds :: proc(
 	tr_diatonic, tr_chromatic: i8,
 	display_transposed: bool,
 	atlas: ^layer.Glyph_Atlas,
+	right_inset: f32 = 0.0,
+	left_inset: f32 = 0.0,
 ) -> (
 	notes_x0, usable_w: f32,
 ) {
-	notes_x0 = bar_x
+	notes_x0 = bar_x + left_inset
 	if m_idx > sys_start_m && m_idx < len(staff.measures) {
 		sm := &staff.measures[m_idx]
 		prev_meta := staff.measures[m_idx - 1].meta
@@ -280,7 +334,7 @@ staff_measure_notes_bounds :: proc(
 				layer.measure_time_num(atlas, ts.den, em_size),
 			)
 		}
-		notes_x0 = bar_x + mid_measure_sig_width(
+		notes_x0 = (bar_x + left_inset) + mid_measure_sig_width(
 			space,
 			ts_w,
 			key_changed,
@@ -288,7 +342,7 @@ staff_measure_notes_bounds :: proc(
 			time_changed,
 		)
 	}
-	usable_w = max(space * 2.0, (bar_x + bar_w) - notes_x0)
+	usable_w = max(space * 2.0, (bar_x + bar_w - right_inset) - notes_x0)
 	return notes_x0, usable_w
 }
 
@@ -578,6 +632,13 @@ min_measure_width :: proc(
 	}
 	sys := layout.systems[sys_idx]
 	bar_x, bar_w := measure_x_and_w(layout, m_idx)
+	left_inset, right_inset := measure_barline_insets(
+		s,
+		m_idx,
+		sys.start_measure,
+		sys.end_measure,
+		layout.space,
+	)
 	max_sig: f32 = 0.0
 	disp_transposed := !s.concert_pitch
 	for &part in s.parts {
@@ -593,11 +654,13 @@ min_measure_width :: proc(
 				part.transpose.chromatic,
 				disp_transposed,
 				atlas,
+				right_inset,
+				left_inset,
 			)
 			max_sig = max(max_sig, nx - bar_x)
 		}
 	}
-	return max(layout.space * 4.5, max_sig + layout.space * 4.0)
+	return max(layout.space * 4.5, max_sig + right_inset + layout.space * 4.0)
 }
 
 barline_drag_bounds :: proc(
@@ -654,7 +717,14 @@ playhead_world_geometry :: proc(
 	}
 	found_sys := layout.systems[found_idx]
 	bar_x, bar_w := measure_x_and_w(layout, measure_idx)
-	notes_x0 := bar_x
+	left_inset, right_inset := measure_barline_insets(
+		s,
+		measure_idx,
+		found_sys.start_measure,
+		found_sys.end_measure,
+		layout.space,
+	)
+	notes_x0 := bar_x + left_inset
 	disp_transposed := !s.concert_pitch
 	for &part in s.parts {
 		for &staff in part.staves {
@@ -669,11 +739,13 @@ playhead_world_geometry :: proc(
 				part.transpose.chromatic,
 				disp_transposed,
 				atlas,
+				right_inset,
+				left_inset,
 			)
 			notes_x0 = max(notes_x0, nx)
 		}
 	}
-	usable_w := max(layout.space * 2.0, (bar_x + bar_w) - notes_x0)
+	usable_w := max(layout.space * 2.0, (bar_x + bar_w - right_inset) - notes_x0)
 	frac := clamp(beat_frac, 0.0, 1.0)
 	return found_idx, beat_frac_to_x(notes_x0, usable_w, layout.space, frac, 1.0), true
 }
