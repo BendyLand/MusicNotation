@@ -1,0 +1,571 @@
+package visuals
+
+import "core:fmt"
+import "layer"
+import "score"
+import "theory"
+import win "window"
+
+reset_editor_interaction :: proc(s: ^score.Score, drag: ^Drag_State) {
+	score.cancel_layout_drag(s, &drag.layout)
+	popup_close(&drag.popup)
+	drag.popup_target = {}
+	drag.left_down = false
+	drag.marquee = false
+}
+
+set_editor_mode :: proc(
+	s: ^score.Score,
+	tool: ^score.Editor_Tool,
+	sel: ^score.Selection,
+	drag: ^Drag_State,
+	next_mode: score.Edit_Mode,
+) {
+	reset_editor_interaction(s, drag)
+	tool.mode = next_mode
+	if next_mode != .Select {
+		sel^ = {}
+	}
+}
+
+open_target_popup :: proc(
+	drag: ^Drag_State,
+	s: ^score.Score,
+	layout: ^score.Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	target: score.Layout_Target,
+) -> bool {
+	metrics, ok := score.layout_target_metrics(s, layout, atlas, target)
+	if !ok {
+		return false
+	}
+	title_buf: [64]u8
+	title_str: string
+	if target.kind == .Note_Handle {
+		title_str = fmt.bprintf(
+			title_buf[:],
+			"Note Position (Bar %d, #%d)",
+			target.measure_idx + 1,
+			target.entry_idx + 1,
+		)
+	}
+	else {
+		title_str = fmt.bprintf(
+			title_buf[:],
+			"Bar %d Barline / Width",
+			target.measure_idx + 1,
+		)
+	}
+	drag.popup_target = target
+	popup_open(
+		&drag.popup,
+		title_str,
+		metrics.cur_val,
+		metrics.default_val,
+		metrics.min_val,
+		metrics.max_val,
+		metrics.world_pos,
+	)
+	return true
+}
+
+@(private = "file")
+apply_system_layout_op :: proc(
+	s: ^score.Score,
+	atlas: ^layer.Glyph_Atlas,
+	m_idx: int,
+	op: proc(_: ^score.Score, _: ^score.Score_Layout, _: int) -> bool,
+) -> bool {
+	layout := score.compute_score_layout(s, atlas)
+	return op(s, &layout, m_idx)
+}
+
+handle_editor_event :: proc(
+	event: win.Event,
+	s: ^score.Score,
+	fonts: ^layer.Fonts,
+	cam: ^layer.Camera,
+	sel: ^score.Selection,
+	tool: ^score.Editor_Tool,
+	drag: ^Drag_State,
+	is_playing: bool,
+	win_w, win_h: f32,
+) -> Editor_Event_Result {
+	if drag.popup.active {
+		anchor_screen := layer.world_to_screen(cam^, win_w, win_h, drag.popup.anchor_world)
+		pres := popup_handle_event(
+			&drag.popup,
+			event,
+			&fonts.text,
+			anchor_screen,
+			win_w,
+			win_h,
+		)
+		if pres.handled {
+			res := Editor_Event_Result{}
+			switch pres.action {
+			case .None:
+			case .Redraw:
+				res.redraw = true
+			case .Cancel:
+				drag.popup_target = {}
+				res.redraw = true
+			case .Apply:
+				layout := score.compute_score_layout(s, &fonts.music)
+				if score.apply_layout_target_value(
+					s,
+					&layout,
+					&fonts.music,
+					drag.popup_target,
+					pres.value,
+				) {
+					res.score_dirty = true
+				}
+				drag.popup_target = {}
+				res.redraw = true
+			case .Reset:
+				layout := score.compute_score_layout(s, &fonts.music)
+				if score.reset_layout_target(s, &layout, drag.popup_target) {
+					res.score_dirty = true
+				}
+				drag.popup_target = {}
+				res.redraw = true
+			case .Outside_Right_Click:
+				drag.popup_target = {}
+				if pres.click_pos.y > layer.TOOLBAR_H &&
+				   pres.click_pos.y < win_h - layer.STATUS_H {
+					layout := score.compute_score_layout(s, &fonts.music)
+					world := layer.screen_to_world(cam^, win_w, win_h, pres.click_pos)
+					box_target := score.hit_test_layout_box(s, &layout, &fonts.music, world)
+					if box_target.kind != .None {
+						open_target_popup(drag, s, &layout, &fonts.music, box_target)
+					}
+				}
+				res.redraw = true
+			}
+			return res
+		}
+	}
+
+	res := Editor_Event_Result{}
+	switch e in event {
+	case win.Event_Quit:
+		res.quit = true
+	case win.Event_Redraw:
+		res.redraw = true
+	case win.Event_Text_Input:
+	case win.Event_Key_Down:
+		if e.ctrl {
+			#partial switch e.key {
+			case .A:
+				set_editor_mode(s, tool, sel, drag, .Select)
+				sel^ = score.select_all_measures(s)
+				res.redraw = true
+			case .N:
+				reset_editor_interaction(s, drag)
+				drag^ = {}
+				res.open_wizard = true
+				res.redraw = true
+			case .S:
+				res.score_dirty = true
+			case .E, .P:
+				res.export_pdf = true
+			case .Equals:
+				reset_editor_interaction(s, drag)
+				if score.add_measure_at_selection(s, sel) {
+					res.score_dirty = true
+					res.redraw = true
+				}
+			case .Minus, .Backspace, .Delete:
+				reset_editor_interaction(s, drag)
+				if score.remove_measures_at_selection(s, sel) {
+					res.score_dirty = true
+					res.redraw = true
+				}
+			}
+			return res
+		}
+		#partial switch e.key {
+		case .Escape:
+			if score.cancel_layout_drag(s, &drag.layout) {
+				res.redraw = true
+			}
+			else if is_playing {
+				res.stop_playback = true
+				res.redraw = true
+			}
+			else if tool.mode == .Note_Entry || tool.mode == .Layout {
+				set_editor_mode(s, tool, sel, drag, .Select)
+				res.redraw = true
+			}
+			else if sel.active {
+				sel^ = {}
+				res.redraw = true
+			}
+			else {
+				res.quit = true
+			}
+		case .Space:
+			if !e.repeat {
+				res.toggle_playback = true
+				res.redraw = true
+			}
+		case .P:
+			res.trigger_a440 = true
+		case .C:
+			if score.toggle_concert_pitch(s) {
+				res.score_dirty = true
+				res.redraw = true
+			}
+		case .M:
+			next_mode: score.Edit_Mode = tool.mode == .Layout ? .Select : .Layout
+			set_editor_mode(s, tool, sel, drag, next_mode)
+			res.redraw = true
+		case .Tab:
+			next_mode: score.Edit_Mode = .Select
+			if e.shift {
+				next_mode = tool.mode == .Layout ? .Select : .Layout
+			}
+			else if tool.mode == .Select {
+				next_mode = .Note_Entry
+			}
+			set_editor_mode(s, tool, sel, drag, next_mode)
+			res.redraw = true
+		case .Down:
+			if tool.mode == .Select &&
+			   sel.active &&
+			   apply_system_layout_op(
+				   s,
+				   &fonts.music,
+				   sel.start_measure,
+				   score.push_measure_next_line,
+			   ) {
+				res.score_dirty = true
+				res.redraw = true
+			}
+		case .Up:
+			if tool.mode == .Select &&
+			   sel.active &&
+			   apply_system_layout_op(
+				   s,
+				   &fonts.music,
+				   sel.start_measure,
+				   score.pull_measure_prev_line,
+			   ) {
+				res.score_dirty = true
+				res.redraw = true
+			}
+		case .L:
+			if tool.mode == .Select &&
+			   sel.active &&
+			   apply_system_layout_op(s, &fonts.music, sel.start_measure, score.lock_system) {
+				res.score_dirty = true
+				res.redraw = true
+			}
+		case .U:
+			if tool.mode == .Select &&
+			   sel.active &&
+			   apply_system_layout_op(s, &fonts.music, sel.start_measure, score.unlock_system) {
+				res.score_dirty = true
+				res.redraw = true
+			}
+		case .Backspace, .Delete:
+			if tool.mode == .Select && sel.active {
+				if score.clear_selection(s, sel^) {
+					res.score_dirty = true
+					res.redraw = true
+				}
+			}
+			else if tool.mode == .Note_Entry {
+				mouse := win.mouse_pos()
+				if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+					layout := score.compute_score_layout(s, &fonts.music)
+					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
+					if score.pop_entry_at_world(s, &layout, world) {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				}
+			}
+			else if tool.mode == .Layout && !drag.layout.active {
+				mouse := win.mouse_pos()
+				if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+					layout := score.compute_score_layout(s, &fonts.music)
+					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
+					if score.reset_layout_at_world(s, &layout, &fonts.music, world) {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				}
+			}
+		case .Num_0:
+			cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
+			res.redraw = true
+		case .Num_1 ..= .Num_6:
+			tool.duration = theory.Note_Kind(int(e.key) - int(win.Key.Num_1))
+			set_editor_mode(s, tool, sel, drag, .Note_Entry)
+			res.redraw = true
+		case .R:
+			if tool.mode != .Note_Entry {
+				tool.is_rest = true
+				set_editor_mode(s, tool, sel, drag, .Note_Entry)
+			}
+			else {
+				reset_editor_interaction(s, drag)
+				tool.is_rest = !tool.is_rest
+			}
+			res.redraw = true
+		case .Minus:
+			reset_editor_interaction(s, drag)
+			score.toggle_accidental(tool, .Flat)
+			sel^ = {}
+			res.redraw = true
+		case .N:
+			reset_editor_interaction(s, drag)
+			score.toggle_accidental(tool, .Natural)
+			sel^ = {}
+			res.redraw = true
+		case .Equals:
+			reset_editor_interaction(s, drag)
+			score.toggle_accidental(tool, .Sharp)
+			sel^ = {}
+			res.redraw = true
+		}
+
+	case win.Event_Mouse_Down:
+		mx := f32(e.x)
+		my := f32(e.y)
+		if e.button == .Right {
+			if tool.mode == .Layout &&
+			   my > layer.TOOLBAR_H &&
+			   my < win_h - layer.STATUS_H {
+				layout := score.compute_score_layout(s, &fonts.music)
+				world := layer.screen_to_world(cam^, win_w, win_h, {mx, my})
+				box_target := score.hit_test_layout_box(s, &layout, &fonts.music, world)
+				if box_target.kind != .None {
+					score.cancel_layout_drag(s, &drag.layout)
+					if open_target_popup(drag, s, &layout, &fonts.music, box_target) {
+						res.redraw = true
+						return res
+					}
+				}
+			}
+			drag.panning = true
+			res.redraw = true
+		}
+		else if e.button == .Left {
+			if my <= layer.TOOLBAR_H {
+				switch toolbar_click(tool, mx, my) {
+				case .None:
+				case .New_Score:
+					reset_editor_interaction(s, drag)
+					drag^ = {}
+					res.open_wizard = true
+					res.redraw = true
+				case .Toggle_Playback:
+					res.toggle_playback = true
+					res.redraw = true
+				case .Tool_Changed:
+					set_editor_mode(s, tool, sel, drag, tool.mode)
+					res.redraw = true
+				case .Add_Measure:
+					reset_editor_interaction(s, drag)
+					if score.add_measure_at_selection(s, sel) {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				case .Remove_Measure:
+					reset_editor_interaction(s, drag)
+					if score.remove_measures_at_selection(s, sel) {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				case .Push_Measure_Down:
+					if sel.active &&
+					   apply_system_layout_op(
+						   s,
+						   &fonts.music,
+						   sel.start_measure,
+						   score.push_measure_next_line,
+					   ) {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				case .Pull_Measure_Up:
+					if sel.active &&
+					   apply_system_layout_op(
+						   s,
+						   &fonts.music,
+						   sel.start_measure,
+						   score.pull_measure_prev_line,
+					   ) {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				case .Toggle_System_Lock:
+					if sel.active &&
+					   apply_system_layout_op(
+						   s,
+						   &fonts.music,
+						   sel.start_measure,
+						   score.toggle_system_lock,
+					   ) {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				case .Toggle_Concert_Pitch:
+					if score.toggle_concert_pitch(s) {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				case .Export_Pdf:
+					res.export_pdf = true
+				}
+			}
+			else if my < win_h - layer.STATUS_H {
+				layout := score.compute_score_layout(s, &fonts.music)
+				world := layer.screen_to_world(cam^, win_w, win_h, {mx, my})
+				if tool.mode == .Select {
+					drag.left_down = true
+					drag.marquee = false
+					drag.press_pos = {e.x, e.y}
+					drag.cur_pos = {e.x, e.y}
+					next_sel := score.hit_test_measure(s, &layout, world)
+					if next_sel != sel^ {
+						sel^ = next_sel
+						res.redraw = true
+					}
+				}
+				else if tool.mode == .Note_Entry {
+					// Resolve Note_Target once and pass directly to apply_note_target
+					target := score.resolve_note_target(
+						s,
+						&layout,
+						&fonts.music,
+						tool.duration,
+						tool.is_rest,
+						tool.accidental,
+						world,
+					)
+					if score.apply_note_target(
+						s,
+						target,
+						tool.duration,
+						tool.is_rest,
+						tool.accidental,
+					) {
+						if !tool.is_rest && !target.will_delete && target.kind != .None {
+							res.preview_note = true
+							res.preview_pitch = target.pitch
+							res.preview_dur = target.effective_dur
+							res.preview_part_idx = target.part_idx
+						}
+						res.score_dirty = true
+						res.redraw = true
+					}
+				}
+				else if tool.mode == .Layout {
+					if e.clicks >= 2 {
+						box_target := score.hit_test_layout_box(s, &layout, &fonts.music, world)
+						if box_target.kind != .None {
+							score.cancel_layout_drag(s, &drag.layout)
+							if open_target_popup(drag, s, &layout, &fonts.music, box_target) {
+								res.redraw = true
+								return res
+							}
+						}
+					}
+					target := score.resolve_layout_target(s, &layout, &fonts.music, world)
+					if target.kind != .None {
+						drag.layout = score.begin_layout_drag(s, target)
+						res.redraw = true
+					}
+				}
+			}
+		}
+
+	case win.Event_Mouse_Up:
+		if e.button == .Right {
+			drag.panning = false
+			res.redraw = true
+		}
+		else if e.button == .Left {
+			if drag.layout.active {
+				layout := score.compute_score_layout(s, &fonts.music)
+				if score.finish_layout_drag(s, &layout, &drag.layout) {
+					res.score_dirty = true
+				}
+				res.redraw = true
+			}
+			if drag.marquee {
+				res.redraw = true
+			}
+			drag.left_down = false
+			drag.marquee = false
+		}
+
+	case win.Event_Mouse_Move:
+		if drag.panning {
+			cam.pos -= {f32(e.dx), f32(e.dy)} / cam.zoom
+			res.redraw = true
+		}
+		else {
+			if drag.layout.active && tool.mode == .Layout {
+				layout := score.compute_score_layout(s, &fonts.music)
+				world := layer.screen_to_world(
+					cam^,
+					win_w,
+					win_h,
+					{f32(e.x), f32(e.y)},
+				)
+				if score.update_layout_drag(s, &layout, &fonts.music, &drag.layout, world.x) {
+					res.redraw = true
+				}
+			}
+			else if drag.left_down && tool.mode == .Select {
+				drag.cur_pos = {e.x, e.y}
+				dx := abs(drag.cur_pos.x - drag.press_pos.x)
+				dy := abs(drag.cur_pos.y - drag.press_pos.y)
+				if !drag.marquee && (dx > 4 || dy > 4) {
+					drag.marquee = true
+				}
+				if drag.marquee {
+					layout := score.compute_score_layout(s, &fonts.music)
+					p0 := layer.screen_to_world(
+						cam^,
+						win_w,
+						win_h,
+						{f32(drag.press_pos.x), f32(drag.press_pos.y)},
+					)
+					p1 := layer.screen_to_world(
+						cam^,
+						win_w,
+						win_h,
+						{f32(drag.cur_pos.x), f32(drag.cur_pos.y)},
+					)
+					sel^ = score.select_measures_in_rect(
+						s,
+						&layout,
+						min(p0.x, p1.x),
+						min(p0.y, p1.y),
+						abs(p1.x - p0.x),
+						abs(p1.y - p0.y),
+					)
+					res.redraw = true
+				}
+			}
+			if tool.mode == .Note_Entry || tool.mode == .Layout || win.ctrl_held() {
+				res.redraw = true
+			}
+		}
+
+	case win.Event_Mouse_Wheel:
+		if e.dy != 0 {
+			factor: f32 = e.dy > 0 ? 1.1 : (1.0 / 1.1)
+			cam.zoom = clamp(cam.zoom * factor, 0.25, 8.0)
+			res.redraw = true
+		}
+	}
+
+	return res
+}

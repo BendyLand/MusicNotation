@@ -47,6 +47,43 @@ world_to_screen :: proc(cam: Camera, win_w, win_h: f32, world_pos: [2]f32) -> [2
 	return (world_pos - cam.pos) * cam.zoom + {win_w, win_h} * 0.5
 }
 
+key_sig_width :: proc(fifths: int, space: f32) -> f32 {
+	return f32(min(abs(fifths), 7)) * space * 1.05
+}
+
+augmentation_dots_span :: proc(dots: int, space: f32) -> f32 {
+	if dots <= 0 {
+		return 0.0
+	}
+	return space * (0.45 + f32(dots) * 0.55)
+}
+
+stem_geometry :: proc(
+	min_step, max_step: int,
+	head_x, head_w, top_center_y, space: f32,
+) -> (
+	stem_up: bool,
+	stem_x, stem_top, stem_bot, stem_thick: f32,
+) {
+	stem_up = (max_step - 4) > (4 - min_step)
+	stem_thick = max(0.7, space * 0.12)
+	stem_len := space * 3.5
+	mid_y := top_center_y + 2.0 * space
+	high_y := top_center_y + f32(min_step) * (space * 0.5)
+	low_y := top_center_y + f32(max_step) * (space * 0.5)
+	if stem_up {
+		stem_x = head_x + head_w - stem_thick
+		stem_bot = low_y - space * 0.14
+		stem_top = min(high_y - stem_len, mid_y)
+	}
+	else {
+		stem_x = head_x
+		stem_top = high_y + space * 0.14
+		stem_bot = max(low_y + stem_len, mid_y)
+	}
+	return stem_up, stem_x, stem_top, stem_bot, stem_thick
+}
+
 fit_camera_to_page :: proc(page: Page_Setup, win_w, win_h: f32) -> Camera {
 	avail_w := max(f32(120.0), win_w - 48.0)
 	avail_h := max(f32(120.0), win_h - TOOLBAR_H - STATUS_H - 48.0)

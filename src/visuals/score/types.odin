@@ -9,11 +9,37 @@ MAX_SYSTEMS             :: 64
 MAX_MEASURES            :: 256
 MAX_VOICE_ENTRIES       :: 128
 
+// ---------------------------------------------------------------------------
+// Enums (zero struct dependencies)
+// ---------------------------------------------------------------------------
+
 Measure_Break :: enum {
 	Auto,
 	Force_Next,
 	Lock_Prev,
 }
+
+Edit_Mode :: enum {
+	Select,
+	Note_Entry,
+	Layout,
+}
+
+Note_Target_Kind :: enum {
+	None,
+	Append_Entry,
+	Existing_Entry,
+}
+
+Layout_Target_Kind :: enum {
+	None,
+	Barline,
+	Note_Handle,
+}
+
+// ---------------------------------------------------------------------------
+// Primitive-only geometry & editor state structs
+// ---------------------------------------------------------------------------
 
 System_Layout :: struct {
 	page_idx:      int,
@@ -24,6 +50,25 @@ System_Layout :: struct {
 	music_x0:      f32,
 	staff_w:       f32,
 	measure_w:     f32,
+}
+
+Score_Layout :: struct {
+	staff_w:        f32,
+	space:          f32,
+	line_thick:     f32,
+	staff_h:        f32,
+	staff_step_y:   f32,
+	system_h:       f32,
+	system_step_y:  f32,
+	first_staff_y:  f32,
+	total_staves:   int,
+	total_measures: int,
+	page_count:     int,
+	page_step_y:    f32,
+	systems:        [MAX_SYSTEMS]System_Layout,
+	system_count:   int,
+	measure_x:      [MAX_MEASURES]f32,
+	measure_w:      [MAX_MEASURES]f32,
 }
 
 Selection :: struct {
@@ -41,28 +86,10 @@ Playhead :: struct {
 	beat_num:    int, // 1-based beat number in current measure for status display
 }
 
-Edit_Mode :: enum {
-	Select,
-	Note_Entry,
-	Layout,
-}
-
-Note_Target_Kind :: enum {
-	None,
-	Append_Entry,
-	Existing_Entry,
-}
-
 Entry_Span :: struct {
 	cx:        f32,
 	left_ext:  f32,
 	right_ext: f32,
-}
-
-Layout_Target_Kind :: enum {
-	None,
-	Barline,
-	Note_Handle,
 }
 
 Layout_Target :: struct {
@@ -95,40 +122,15 @@ Layout_Target_Metrics :: struct {
 	world_pos:   [2]f32,
 }
 
-Score_Layout :: struct {
-	staff_w:        f32,
-	space:          f32,
-	line_thick:     f32,
-	staff_h:        f32,
-	staff_step_y:   f32,
-	system_h:       f32,
-	system_step_y:  f32,
-	first_staff_y:  f32,
-	total_staves:   int,
-	total_measures: int,
-	page_count:     int,
-	page_step_y:    f32,
-	systems:        [MAX_SYSTEMS]System_Layout,
-	system_count:   int,
-	measure_x:      [MAX_MEASURES]f32,
-	measure_w:      [MAX_MEASURES]f32,
-}
+// ---------------------------------------------------------------------------
+// Theory & document model structs (strictly bottom-up)
+// ---------------------------------------------------------------------------
 
 Editor_Tool :: struct {
 	mode:       Edit_Mode,
 	duration:   theory.Note_Kind,
 	is_rest:    bool,
 	accidental: theory.Accidental_Override,
-}
-
-Staff_Measure :: struct {
-	meta:   theory.Measure_Meta,
-	voices: [dynamic]theory.Voice,
-}
-
-Staff :: struct {
-	clef:     theory.Clef,
-	measures: [dynamic]Staff_Measure,
 }
 
 Note_Target :: struct {
@@ -146,6 +148,16 @@ Note_Target :: struct {
 	draw_acc:      bool,
 	will_delete:   bool,
 	effective_dur: theory.Rational,
+}
+
+Staff_Measure :: struct {
+	meta:   theory.Measure_Meta,
+	voices: [dynamic]theory.Voice,
+}
+
+Staff :: struct {
+	clef:     theory.Clef,
+	measures: [dynamic]Staff_Measure,
 }
 
 Part :: struct {
@@ -168,4 +180,3 @@ Score :: struct {
 	sys_widths:      [dynamic]f32,
 	concert_pitch:   bool,
 }
-

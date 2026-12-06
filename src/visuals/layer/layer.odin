@@ -575,12 +575,17 @@ draw_entry :: proc(
 		if st < min_step {min_step = st}
 		if st > max_step {max_step = st}
 	}
-	top_dist := 4 - min_step
-	bot_dist := max_step - 4
-	stem_up := bot_dist > top_dist
 	head_cp := theory.notehead_glyph(kind)
 	head_w := glyph_advance(atlas, head_cp, em_size)
 	head_x := cx - head_w * 0.5
+	stem_up, stem_x, stem_top, stem_bot, stem_thick := stem_geometry(
+		min_step,
+		max_step,
+		head_x,
+		head_w,
+		top_center_y,
+		space,
+	)
 	draw_ledger_lines(l, cx, top_center_y, min_step, max_step, head_w, space, line_thick, color)
 	for note in entry.notes {
 		disp_note := note
@@ -602,23 +607,6 @@ draw_entry :: proc(
 		}
 	}
 	if kind != theory.Note_Kind.Whole {
-		stem_thick := max(0.7, space * 0.12)
-		stem_len := space * 3.5
-		mid_y := top_center_y + 2.0 * space
-		high_y := top_center_y + f32(min_step) * (space * 0.5)
-		low_y := top_center_y + f32(max_step) * (space * 0.5)
-		stem_x: f32
-		stem_top, stem_bot: f32
-		if stem_up {
-			stem_x = head_x + head_w - stem_thick
-			stem_bot = low_y - space * 0.14
-			stem_top = min(high_y - stem_len, mid_y)
-		}
-		else {
-			stem_x = head_x
-			stem_top = high_y + space * 0.14
-			stem_bot = max(low_y + stem_len, mid_y)
-		}
 		draw_rect(l, stem_x, stem_top, stem_thick, stem_bot - stem_top, color)
 		if flag_cp, has_flag := theory.flag_glyph(kind, stem_up); has_flag {
 			tip_y := stem_up ? stem_top : stem_bot

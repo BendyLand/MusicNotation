@@ -5,18 +5,43 @@ import "../theory"
 import "core:fmt"
 import "core:strings"
 
+@(private = "file")
+draw_measure_barline :: proc(
+	l: ^layer.Layer,
+	bar_x, bar_w, sys_right_x, top_y, span_h, space: f32,
+	is_sys_end: bool,
+	color: [4]f32,
+) {
+	draw_x, _, thick := barline_geometry(bar_x, bar_w, sys_right_x, space, is_sys_end)
+	layer.draw_rect(l, draw_x, top_y, thick, span_h, color)
+}
+
+@(private = "file")
+draw_handle_box :: proc(
+	l: ^layer.Layer,
+	cx, cy, half_sz, border_thick: f32,
+	fill_col, border_col: [4]f32,
+) {
+	r := layer.Rect {
+		x = cx - half_sz,
+		y = cy - half_sz,
+		w = half_sz * 2.0,
+		h = half_sz * 2.0,
+	}
+	layer.draw_rect(l, r, fill_col)
+	layer.draw_rect_outline(l, r, border_thick, border_col)
+}
+
 draw_overlay :: proc(
 	l: ^layer.Layer,
 	s: ^Score,
-	atlas: ^layer.Glyph_Atlas,
+	layout: ^Score_Layout,
 	sel: Selection,
 ) {
-	layout := compute_score_layout(s, atlas)
 	locked_sys: [MAX_SYSTEMS]bool
-	// Non-printing padlock icon outside the right margin for locked systems
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
-		if is_system_locked(s, sys, layout.total_measures) {
+		if is_system_range_locked(s.breaks[:], sys.start_measure, sys.end_measure, layout.total_measures) {
 			locked_sys[sys_idx] = true
 			lx := s.page.margin_left + sys.staff_w + 8.0
 			ly := sys.y + 2.0
@@ -25,7 +50,6 @@ draw_overlay :: proc(
 			layer.draw_rect(l, lx, ly + 3.5, 9.0, 5.5, col)
 		}
 	}
-	// Non-printing break badges above individual unlocked measure boundaries
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
 		for m_idx in sys.start_measure ..< min(len(s.breaks), sys.end_measure) {
@@ -42,7 +66,7 @@ draw_overlay :: proc(
 			if brk == .Force_Next && sys_idx > 0 && locked_sys[sys_idx - 1] {
 				continue
 			}
-			bx, _ := measure_x_and_w(&layout, sys, m_idx)
+			bx, _ := measure_x_and_w(layout, m_idx)
 			by := sys.y - layout.space * 2.2
 			if brk == .Force_Next {
 				col := [4]f32{0.22, 0.54, 0.96, 0.90}
@@ -75,8 +99,8 @@ draw_overlay :: proc(
 		if ov_lo > ov_hi {
 			continue
 		}
-		x0, _ := measure_x_and_w(&layout, sys, ov_lo)
-		x1, w1 := measure_x_and_w(&layout, sys, ov_hi)
+		x0, _ := measure_x_and_w(layout, ov_lo)
+		x1, w1 := measure_x_and_w(layout, ov_hi)
 		x := x0
 		w := (x1 + w1) - x0
 		y0 := sys.y + f32(s_lo) * layout.staff_step_y - 4.0
@@ -88,26 +112,25 @@ draw_overlay :: proc(
 draw_playhead :: proc(
 	l: ^layer.Layer,
 	s: ^Score,
+	layout: ^Score_Layout,
 	atlas: ^layer.Glyph_Atlas,
 	ph: Playhead,
 ) {
 	if !ph.active {
 		return
 	}
-	layout := compute_score_layout(s, atlas)
-	sys, ph_x, ok := playhead_world_geometry(s, &layout, atlas, ph)
+	sys_idx, ph_x, ok := playhead_world_geometry(s, layout, atlas, ph.measure_idx, ph.beat_frac)
 	if !ok {
 		return
 	}
-
+	sys := layout.systems[sys_idx]
 	space := layout.space
 	em_size := space * 4.0
 	disp_transposed := !s.concert_pitch
-	bar_x, bar_w := measure_x_and_w(&layout, sys, ph.measure_idx)
+	bar_x, bar_w := measure_x_and_w(layout, ph.measure_idx)
 	top_y := sys.y - space * 1.4
 	bot_y := sys.y + layout.system_h + space * 1.4
 
-	// Subtle tint across the active measure
 	layer.draw_rect(
 		l,
 		bar_x,
@@ -117,7 +140,6 @@ draw_playhead :: proc(
 		{0.15, 0.76, 0.45, 0.06},
 	)
 
-	// Highlight sounding noteheads in the active measure across all staves
 	note_glow := [4]f32{0.14, 0.78, 0.46, 0.28}
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 	staff_y := sys.y
@@ -127,13 +149,16 @@ draw_playhead :: proc(
 				sm := &staff.measures[ph.measure_idx]
 				cap := theory.measure_capacity(sm.meta)
 				cap_f := max(f32(0.03125), theory.rational_to_f32(cap))
-				notes_x0, usable_w := measure_notes_bounds(
-					&layout,
+				notes_x0, usable_w := staff_measure_notes_bounds(
 					&staff,
-					part.transpose,
-					disp_transposed,
 					ph.measure_idx,
-					sys,
+					sys.start_measure,
+					bar_x,
+					bar_w,
+					space,
+					part.transpose.diatonic,
+					part.transpose.chromatic,
+					disp_transposed,
 					atlas,
 				)
 				d_to_written, c_to_written, written_key := theory.effective_transposition(
@@ -195,7 +220,6 @@ draw_playhead :: proc(
 		}
 	}
 
-	// Crisp vertical playhead cursor line + top pointer cap
 	line_w := max(1.4, space * 0.26)
 	ph_col := [4]f32{0.12, 0.74, 0.43, 0.92}
 	layer.draw_rect(l, ph_x - line_w * 0.5, top_y, line_w, bot_y - top_y, ph_col)
@@ -204,43 +228,15 @@ draw_playhead :: proc(
 	layer.draw_rect(l, ph_x - cap_r * 0.55, top_y, cap_r * 1.1, cap_r * 0.55, ph_col)
 }
 
-export_pdf :: proc(s: ^Score, fonts: ^layer.Fonts, path: string) -> bool {
-	if len(fonts.music.font_bytes) == 0 {
-		return false
-	}
-	layout := compute_score_layout(s, &fonts.music)
-	cmds: [dynamic]layer.Pdf_Cmd
-	defer delete(cmds)
-
-	export_layer := layer.Layer {
-		space    = .World,
-		visible  = true,
-		pdf_cmds = &cmds,
-	}
-	draw_score(&export_layer, s, fonts)
-
-	return layer.write_pdf_document(path, s.page, layout.page_count, cmds[:])
-}
-
-export_score_pdf :: proc(s: ^Score, fonts: ^layer.Fonts) {
-	b := strings.builder_make()
-	defer strings.builder_destroy(&b)
-
-	path := build_score_filename(&b, s.title, ".pdf")
-	if export_pdf(s, fonts, path) {
-		fmt.printfln("Exported %s", path)
-	}
-	else {
-		fmt.eprintfln("Failed to export %s", path)
-	}
-}
-
-draw_score :: proc(l: ^layer.Layer, s: ^Score, fonts: ^layer.Fonts) {
+draw_score :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	layout: ^Score_Layout,
+	fonts: ^layer.Fonts,
+) {
 	atlas := &fonts.music
 	text_atlas := &fonts.text
-	layout := compute_score_layout(s, atlas)
 	page := s.page
-	staff_w := layout.staff_w
 	space := layout.space
 	em_size := space * 4.0
 	line_thick := layout.line_thick
@@ -248,7 +244,7 @@ draw_score :: proc(l: ^layer.Layer, s: ^Score, fonts: ^layer.Fonts) {
 	ink := [4]f32{0.08, 0.08, 0.08, 1.0}
 	muted_ink := [4]f32{0.22, 0.22, 0.24, 1.0}
 	disp_transposed := !s.concert_pitch
-	// Score header block (Title, Subtitle, Composer)
+
 	if len(s.title) > 0 {
 		title_em: f32 = 20.0
 		tw := layer.measure_text(text_atlas, s.title, title_em)
@@ -288,10 +284,12 @@ draw_score :: proc(l: ^layer.Layer, s: ^Score, fonts: ^layer.Fonts) {
 			ink,
 		)
 	}
-	bar_thick := max(1.0, space * 0.18)
+
+	_, _, bar_thick := barline_geometry(0.0, 0.0, 0.0, space, false)
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
+		sys_right_x := page.margin_left + sys.staff_w
 		staff_y := sys.y
 		for &part in s.parts {
 			part_top_y := staff_y
@@ -304,12 +302,18 @@ draw_score :: proc(l: ^layer.Layer, s: ^Score, fonts: ^layer.Fonts) {
 				}
 				layer.draw_rect(l, page.margin_left, staff_y, bar_thick, staff_h, ink)
 				for m_idx in sys.start_measure ..< sys.end_measure {
-					bx, bw := measure_x_and_w(&layout, sys, m_idx)
-					x := bx + bw
-					if m_idx == sys.end_measure - 1 {
-						x = page.margin_left + sys.staff_w - bar_thick
-					}
-					layer.draw_rect(l, x, staff_y, bar_thick, staff_h, ink)
+					bx, bw := measure_x_and_w(layout, m_idx)
+					draw_measure_barline(
+						l,
+						bx,
+						bw,
+						sys_right_x,
+						staff_y,
+						staff_h,
+						space,
+						m_idx == sys.end_measure - 1,
+						ink,
+					)
 				}
 				cursor_x := page.margin_left + space * 0.8
 				layer.draw_clef(l, atlas, staff.clef, cursor_x, top_center_y, space, em_size, ink)
@@ -356,7 +360,7 @@ draw_score :: proc(l: ^layer.Layer, s: ^Score, fonts: ^layer.Fonts) {
 					}
 				}
 				for m_idx in sys.start_measure ..< min(len(staff.measures), sys.end_measure) {
-					bar_x, _ := measure_x_and_w(&layout, sys, m_idx)
+					bar_x, bar_w := measure_x_and_w(layout, m_idx)
 					sm := &staff.measures[m_idx]
 					d_to_written, c_to_written, cur_key := theory.effective_transposition(
 						part.transpose,
@@ -402,13 +406,16 @@ draw_score :: proc(l: ^layer.Layer, s: ^Score, fonts: ^layer.Fonts) {
 							}
 						}
 					}
-					notes_x0, usable_w := measure_notes_bounds(
-						&layout,
+					notes_x0, usable_w := staff_measure_notes_bounds(
 						&staff,
-						part.transpose,
-						disp_transposed,
 						m_idx,
-						sys,
+						sys.start_measure,
+						bar_x,
+						bar_w,
+						space,
+						part.transpose.diatonic,
+						part.transpose.chromatic,
+						disp_transposed,
 						atlas,
 					)
 					cap := theory.measure_capacity(sm.meta)
@@ -467,12 +474,18 @@ draw_score :: proc(l: ^layer.Layer, s: ^Score, fonts: ^layer.Fonts) {
 						ink,
 					)
 					for m_idx in sys.start_measure ..< sys.end_measure {
-						bx, bw := measure_x_and_w(&layout, sys, m_idx)
-						x := bx + bw
-						if m_idx == sys.end_measure - 1 {
-							x = page.margin_left + sys.staff_w - bar_thick
-						}
-						layer.draw_rect(l, x, part_top_y, bar_thick, span_h, ink)
+						bx, bw := measure_x_and_w(layout, m_idx)
+						draw_measure_barline(
+							l,
+							bx,
+							bw,
+							sys_right_x,
+							part_top_y,
+							span_h,
+							space,
+							m_idx == sys.end_measure - 1,
+							ink,
+						)
 					}
 				}
 				if len(part.name) > 0 {
@@ -509,15 +522,14 @@ draw_score :: proc(l: ^layer.Layer, s: ^Score, fonts: ^layer.Fonts) {
 
 draw_note_cursor :: proc(
 	l: ^layer.Layer,
-	s: ^Score,
+	layout: ^Score_Layout,
 	atlas: ^layer.Glyph_Atlas,
 	tool: Editor_Tool,
+	target: Note_Target,
 	world_pos: [2]f32,
 ) {
-	layout := compute_score_layout(s, atlas)
 	space := layout.space
 	em_size := space * 4.0
-	target := resolve_note_target(s, atlas, tool, world_pos)
 	if target.kind == .None {
 		idle_ghost := [4]f32{0.18, 0.48, 0.92, 0.45}
 		if tool.is_rest {
@@ -588,33 +600,16 @@ draw_note_cursor :: proc(
 	layer.draw_note_symbol(l, atlas, preview_kind, stem_up, target.cx, cy, space, ghost_color)
 }
 
-@(private = "file")
-draw_handle_box :: proc(
-	l: ^layer.Layer,
-	cx, cy, half_sz, border_thick: f32,
-	fill_col, border_col: [4]f32,
-) {
-	r := layer.Rect {
-		x = cx - half_sz,
-		y = cy - half_sz,
-		w = half_sz * 2.0,
-		h = half_sz * 2.0,
-	}
-	layer.draw_rect(l, r, fill_col)
-	layer.draw_rect_outline(l, r, border_thick, border_col)
-}
-
 draw_layout_overlay :: proc(
 	l: ^layer.Layer,
 	s: ^Score,
+	layout: ^Score_Layout,
 	atlas: ^layer.Glyph_Atlas,
 	drag: Layout_Drag,
 	hovered: Layout_Target,
 	popup_target: Layout_Target = {},
 ) {
-	layout := compute_score_layout(s, atlas)
 	space := layout.space
-	bar_thick := max(1.0, space * 0.18)
 	disp_transposed := !s.concert_pitch
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 
@@ -626,27 +621,12 @@ draw_layout_overlay :: proc(
 	hot_fill := [4]f32{0.99, 0.74, 0.18, 1.0}
 	hot_border := [4]f32{0.52, 0.30, 0.04, 1.0}
 
-	// Active note-handle lateral corridor between its two bounding symbols
 	if drag.active &&
 	   drag.target.kind == .Note_Handle &&
 	   drag.target.sys_idx >= 0 &&
 	   drag.target.sys_idx < layout.system_count {
-		d_sys := layout.systems[drag.target.sys_idx]
-		flat_s := 0
-		found_staff := false
-		for p_idx in 0 ..< len(s.parts) {
-			for s_idx in 0 ..< len(s.parts[p_idx].staves) {
-				if p_idx == drag.target.part_idx && s_idx == drag.target.staff_idx {
-					found_staff = true
-					break
-				}
-				flat_s += 1
-			}
-			if found_staff {
-				break
-			}
-		}
-		if found_staff {
+		if flat_s, found_staff := staff_flat_index(s, drag.target.part_idx, drag.target.staff_idx); found_staff {
+			d_sys := layout.systems[drag.target.sys_idx]
 			sy := d_sys.y + f32(flat_s) * layout.staff_step_y
 			lo_x := drag.target.min_x
 			hi_x := drag.target.max_x
@@ -681,15 +661,19 @@ draw_layout_overlay :: proc(
 		}
 	}
 
-	// Vertical barline handles & subtle interactive strips
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
-		handle_y := barline_handle_y(sys, space)
+		sys_right_x := s.page.margin_left + sys.staff_w
+		handle_y := barline_handle_y(sys.y, space)
 		for m_idx in sys.start_measure ..< sys.end_measure {
-			bx, bw := measure_x_and_w(&layout, sys, m_idx)
-			right_x := bx + bw
-			line_cx :=
-				m_idx == sys.end_measure - 1 ? (s.page.margin_left + sys.staff_w - bar_thick * 0.5) : (right_x + bar_thick * 0.5)
+			bx, bw := measure_x_and_w(layout, m_idx)
+			_, line_cx, _ := barline_geometry(
+				bx,
+				bw,
+				sys_right_x,
+				space,
+				m_idx == sys.end_measure - 1,
+			)
 
 			is_dragged :=
 				drag.active &&
@@ -739,13 +723,12 @@ draw_layout_overlay :: proc(
 		}
 	}
 
-	// Live barline drag preview (notes inside stay stationary until mouse release)
 	if drag.active &&
 	   drag.target.kind == .Barline &&
 	   drag.target.sys_idx >= 0 &&
 	   drag.target.sys_idx < layout.system_count {
 		d_sys := layout.systems[drag.target.sys_idx]
-		handle_y := barline_handle_y(d_sys, space)
+		handle_y := barline_handle_y(d_sys.y, space)
 		lo_x := drag.target.min_x
 		hi_x := drag.target.max_x
 		if hi_x >= lo_x {
@@ -781,21 +764,24 @@ draw_layout_overlay :: proc(
 		)
 	}
 
-	// Individual note handles floating directly above each staff/note
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
 		staff_y := sys.y
 		for &part, p_idx in s.parts {
 			for &staff, s_idx in part.staves {
 				for m_idx in sys.start_measure ..< min(len(staff.measures), sys.end_measure) {
+					bx, bw := measure_x_and_w(layout, m_idx)
 					sm := &staff.measures[m_idx]
-					notes_x0, usable_w := measure_notes_bounds(
-						&layout,
+					notes_x0, usable_w := staff_measure_notes_bounds(
 						&staff,
-						part.transpose,
-						disp_transposed,
 						m_idx,
-						sys,
+						sys.start_measure,
+						bx,
+						bw,
+						space,
+						part.transpose.diatonic,
+						part.transpose.chromatic,
+						disp_transposed,
 						atlas,
 					)
 					d_to_written, c_to_written, written_key := theory.effective_transposition(
@@ -866,7 +852,6 @@ draw_layout_overlay :: proc(
 							fill := active ? hot_fill : (is_custom ? custom_fill : idle_fill)
 							bord := active ? hot_border : (is_custom ? custom_border : idle_border)
 
-							// Subtle vertical leader line connecting the floating handle box toward the note/staff
 							stem_end_y :=
 								active ? (note_top_y - space * 0.15) : min(staff_y, note_top_y - space * 0.15)
 							if stem_end_y > hy + h_sz {
@@ -892,3 +877,33 @@ draw_layout_overlay :: proc(
 	}
 }
 
+export_pdf :: proc(s: ^Score, fonts: ^layer.Fonts, path: string) -> bool {
+	if len(fonts.music.font_bytes) == 0 {
+		return false
+	}
+	layout := compute_score_layout(s, &fonts.music)
+	cmds: [dynamic]layer.Pdf_Cmd
+	defer delete(cmds)
+
+	export_layer := layer.Layer {
+		space    = .World,
+		visible  = true,
+		pdf_cmds = &cmds,
+	}
+	draw_score(&export_layer, s, &layout, fonts)
+
+	return layer.write_pdf_document(path, s.page, layout.page_count, cmds[:])
+}
+
+export_score_pdf :: proc(s: ^Score, fonts: ^layer.Fonts) {
+	b := strings.builder_make()
+	defer strings.builder_destroy(&b)
+
+	path := build_score_filename(&b, s.title, ".pdf")
+	if export_pdf(s, fonts, path) {
+		fmt.printfln("Exported %s", path)
+	}
+	else {
+		fmt.eprintfln("Failed to export %s", path)
+	}
+}

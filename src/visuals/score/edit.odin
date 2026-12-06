@@ -1,0 +1,585 @@
+package score
+
+import "../layer"
+import "../theory"
+
+toggle_accidental :: proc(tool: ^Editor_Tool, target: theory.Accidental_Override) {
+	if tool.mode != .Note_Entry {
+		tool.mode = .Note_Entry
+		tool.accidental = target
+	}
+	else if tool.accidental == target {
+		tool.accidental = .None
+	}
+	else {
+		tool.accidental = target
+	}
+}
+
+toggle_concert_pitch :: proc(s: ^Score) -> bool {
+	s.concert_pitch = !s.concert_pitch
+	return true
+}
+
+clear_selection :: proc(s: ^Score, sel: Selection) -> bool {
+	if !sel.active {
+		return false
+	}
+	return clear_measures_range(
+		s,
+		sel.start_staff,
+		sel.end_staff,
+		sel.start_measure,
+		sel.end_measure,
+	)
+}
+
+add_measure_at_selection :: proc(s: ^Score, sel: ^Selection) -> bool {
+	target_idx := sel.active ? sel.end_measure + 1 : measure_count(s)
+	if !insert_measure(s, target_idx) {
+		return false
+	}
+	if sel.active {
+		sel.start_measure = target_idx
+		sel.end_measure = target_idx
+	}
+	return true
+}
+
+remove_measures_at_selection :: proc(s: ^Score, sel: ^Selection) -> bool {
+	total := measure_count(s)
+	if total <= 1 {
+		return false
+	}
+	if !sel.active {
+		return remove_measure(s, total - 1)
+	}
+	m_lo := clamp(sel.start_measure, 0, total - 1)
+	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	removed_any := false
+	for m := m_hi; m >= m_lo; m -= 1 {
+		if measure_count(s) <= 1 {
+			break
+		}
+		if remove_measure(s, m) {
+			removed_any = true
+		}
+	}
+	if !removed_any {
+		return false
+	}
+	new_total := measure_count(s)
+	clamped := clamp(m_lo, 0, max(0, new_total - 1))
+	sel.start_measure = clamped
+	sel.end_measure = clamped
+	return true
+}
+
+toggle_measure_break :: proc(s: ^Score, m_idx: int, target: Measure_Break) -> bool {
+	total := measure_count(s)
+	if m_idx <= 0 || m_idx >= total {
+		return false
+	}
+	ensure_breaks_len(s, total)
+	s.breaks[m_idx] = (s.breaks[m_idx] == target) ? .Auto : target
+	return true
+}
+
+push_measure_next_line :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
+	total := measure_count(s)
+	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
+	if !ok {
+		return false
+	}
+	sys := layout.systems[sys_idx]
+	if m_idx <= sys.start_measure || m_idx >= total {
+		return false
+	}
+	ensure_breaks_len(s, total)
+	s.breaks[m_idx] = .Force_Next
+	return true
+}
+
+pull_measure_prev_line :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
+	total := measure_count(s)
+	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
+	if !ok {
+		return false
+	}
+	sys := layout.systems[sys_idx]
+	if m_idx <= 0 || m_idx != sys.start_measure || m_idx >= total {
+		return false
+	}
+	ensure_breaks_len(s, total)
+	s.breaks[m_idx] = .Lock_Prev
+	return true
+}
+
+lock_system :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
+	total := measure_count(s)
+	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
+	if !ok || total <= 1 {
+		return false
+	}
+	sys := layout.systems[sys_idx]
+	ensure_breaks_len(s, total)
+	for m in sys.start_measure + 1 ..< sys.end_measure {
+		s.breaks[m] = .Lock_Prev
+	}
+	if sys.start_measure > 0 {
+		s.breaks[sys.start_measure] = .Force_Next
+	}
+	if sys.end_measure < total {
+		s.breaks[sys.end_measure] = .Force_Next
+	}
+	return true
+}
+
+unlock_system :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
+	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
+	if !ok {
+		return false
+	}
+	sys := layout.systems[sys_idx]
+	changed := false
+	end_clamped := min(sys.end_measure + 1, len(s.breaks))
+	for m in sys.start_measure ..< end_clamped {
+		if s.breaks[m] != .Auto {
+			s.breaks[m] = .Auto
+			changed = true
+		}
+	}
+	return changed
+}
+
+toggle_system_lock :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
+	total := measure_count(s)
+	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
+	if !ok {
+		return false
+	}
+	sys := layout.systems[sys_idx]
+	if is_system_range_locked(s.breaks[:], sys.start_measure, sys.end_measure, total) {
+		return unlock_system(s, layout, m_idx)
+	}
+	return lock_system(s, layout, m_idx)
+}
+
+pop_entry_at_world :: proc(s: ^Score, layout: ^Score_Layout, world_pos: [2]f32) -> bool {
+	sel := hit_test_measure(s, layout, world_pos)
+	if !sel.active {
+		return false
+	}
+	part_idx, staff_idx, ok := staff_at_flat_index(s, sel.start_staff)
+	if !ok ||
+	   sel.start_measure < 0 ||
+	   sel.start_measure >= len(s.parts[part_idx].staves[staff_idx].measures) {
+		return false
+	}
+	sm := &s.parts[part_idx].staves[staff_idx].measures[sel.start_measure]
+	return pop_last_entry(sm)
+}
+
+apply_note_target :: proc(
+	s: ^Score,
+	target: Note_Target,
+	tool_dur: theory.Note_Kind,
+	is_rest: bool,
+	acc_override: theory.Accidental_Override,
+) -> bool {
+	#partial switch target.kind {
+	case .None:
+		return false
+	case .Append_Entry:
+		sm := &s.parts[target.part_idx].staves[target.staff_idx].measures[target.measure_idx]
+		if len(sm.voices) == 0 {
+			append(&sm.voices, theory.Voice{})
+		}
+		entry := theory.Entry {
+			duration = target.effective_dur,
+		}
+		if !is_rest {
+			append(&entry.notes, theory.Note{pitch = target.pitch})
+		}
+		append(&sm.voices[0].entries, entry)
+		return true
+	case .Existing_Entry:
+		part := &s.parts[target.part_idx]
+		sm := &part.staves[target.staff_idx].measures[target.measure_idx]
+		if len(sm.voices) == 0 || target.entry_idx >= len(sm.voices[0].entries) {
+			return false
+		}
+		v := &sm.voices[0]
+		entry := &v.entries[target.entry_idx]
+		if is_rest {
+			if len(entry.notes) == 0 {
+				return false
+			}
+			clear(&entry.notes)
+			entry.x_offset = 0.0
+			return true
+		}
+		if len(entry.notes) == 0 {
+			old_dur := entry.duration
+			req_dur := theory.note_kind_to_rational(tool_dur)
+			entry.x_offset = 0.0
+			if theory.rational_cmp(req_dur, old_dur) < 0 {
+				entry.duration = req_dur
+				append(&entry.notes, theory.Note{pitch = target.pitch})
+				rem := theory.rational_sub(old_dur, req_dur)
+				theory.inject_remainder_rests(&v.entries, target.entry_idx + 1, rem)
+			}
+			else {
+				append(&entry.notes, theory.Note{pitch = target.pitch})
+			}
+			return true
+		}
+		d_to_written, c_to_written, _ := theory.effective_transposition(
+			part.transpose,
+			sm.meta.key_sig,
+			!s.concert_pitch,
+		)
+		for &n, n_idx in entry.notes {
+			disp_p := theory.transpose_pitch(n.pitch, d_to_written, c_to_written)
+			if disp_p.step == target.written_pitch.step &&
+			   disp_p.octave == target.written_pitch.octave {
+				if acc_override != .None && disp_p.alter != target.written_pitch.alter {
+					n.pitch = target.pitch
+					theory.sort_chord_notes(entry.notes[:])
+					return true
+				}
+				ordered_remove(&entry.notes, n_idx)
+				if len(entry.notes) == 0 {
+					entry.x_offset = 0.0
+					if target.entry_idx == len(v.entries) - 1 {
+						last := pop(&v.entries)
+						delete(last.notes)
+					}
+				}
+				return true
+			}
+		}
+		append(&entry.notes, theory.Note{pitch = target.pitch})
+		theory.sort_chord_notes(entry.notes[:])
+		return true
+	}
+	return false
+}
+
+@(private = "file")
+set_voice_entry_world_x :: proc(
+	voice: ^theory.Voice,
+	entry_idx: int,
+	cap: theory.Rational,
+	notes_x0, usable_w, space, clamped_x: f32,
+) -> bool {
+	if entry_idx < 0 || entry_idx >= len(voice.entries) {
+		return false
+	}
+	used := theory.voice_duration_sum(voice.entries[:])
+	effective_cap := theory.rational_cmp(used, cap) > 0 ? used : cap
+	cap_f := max(f32(0.03125), theory.rational_to_f32(effective_cap))
+	cur_off := theory.Rational{0, 1}
+	for i in 0 ..< entry_idx {
+		cur_off = theory.rational_add(cur_off, voice.entries[i].duration)
+	}
+	beat_u := clamp(theory.rational_to_f32(cur_off), 0.0, cap_f) / cap_f
+	target_u := measure_x_to_u(notes_x0, usable_w, space, clamped_x)
+	voice.entries[entry_idx].x_offset = target_u - beat_u
+	return true
+}
+
+set_entry_world_x :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	part_idx, staff_idx, measure_idx, voice_idx, entry_idx: int,
+	clamped_x: f32,
+) -> bool {
+	_, entry_ok := lookup_entry(s, part_idx, staff_idx, measure_idx, voice_idx, entry_idx)
+	if !entry_ok {
+		return false
+	}
+	sys_idx, sys_ok := find_system_index_for_measure(layout, measure_idx)
+	if !sys_ok {
+		return false
+	}
+	sys := layout.systems[sys_idx]
+	part := &s.parts[part_idx]
+	staff := &part.staves[staff_idx]
+	sm := &staff.measures[measure_idx]
+	bar_x, bar_w := measure_x_and_w(layout, measure_idx)
+	notes_x0, usable_w := staff_measure_notes_bounds(
+		staff,
+		measure_idx,
+		sys.start_measure,
+		bar_x,
+		bar_w,
+		layout.space,
+		part.transpose.diatonic,
+		part.transpose.chromatic,
+		!s.concert_pitch,
+		atlas,
+	)
+	cap := theory.measure_capacity(sm.meta)
+	return set_voice_entry_world_x(
+		&sm.voices[voice_idx],
+		entry_idx,
+		cap,
+		notes_x0,
+		usable_w,
+		layout.space,
+		clamped_x,
+	)
+}
+
+apply_barline_drag :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	sys_idx, measure_idx: int,
+	clamped_x: f32,
+) -> bool {
+	if sys_idx < 0 || sys_idx >= layout.system_count {
+		return false
+	}
+	sys := layout.systems[sys_idx]
+	if measure_idx < sys.start_measure || measure_idx >= sys.end_measure {
+		return false
+	}
+	ensure_weights_len(s, layout.total_measures)
+
+	cur_w: [MAX_MEASURES]f32
+	for m in sys.start_measure ..< min(sys.end_measure, MAX_MEASURES) {
+		_, bw := measure_x_and_w(layout, m)
+		cur_w[m] = bw
+	}
+
+	if measure_idx + 1 < sys.end_measure {
+		bx, bw := measure_x_and_w(layout, measure_idx)
+		_, next_w := measure_x_and_w(layout, measure_idx + 1)
+		pair_right_x := bx + bw + next_w
+		cur_w[measure_idx] = max(layout.space * 2.0, clamped_x - bx)
+		cur_w[measure_idx + 1] = max(layout.space * 2.0, pair_right_x - clamped_x)
+	}
+	else {
+		bx, _ := measure_x_and_w(layout, measure_idx)
+		cur_w[measure_idx] = max(layout.space * 2.0, clamped_x - bx)
+		new_sys_w := clamp(
+			clamped_x - s.page.margin_left,
+			sys.header_w + f32(sys.end_measure - sys.start_measure) * layout.space * 4.0,
+			layout.staff_w,
+		)
+		for len(s.sys_widths) <= sys_idx {
+			append(&s.sys_widths, 1.0)
+		}
+		s.sys_widths[sys_idx] = new_sys_w / layout.staff_w
+	}
+
+	total_w: f32 = 0.0
+	for m in sys.start_measure ..< min(sys.end_measure, MAX_MEASURES) {
+		total_w += cur_w[m]
+	}
+	bars_in_sys := f32(max(1, sys.end_measure - sys.start_measure))
+	avg_w := total_w > 0.0 ? (total_w / bars_in_sys) : 1.0
+	for m in sys.start_measure ..< min(sys.end_measure, MAX_MEASURES) {
+		s.measure_weights[m] = cur_w[m] / avg_w
+	}
+	return true
+}
+
+begin_layout_drag :: proc(s: ^Score, target: Layout_Target) -> Layout_Drag {
+	if target.kind == .None {
+		return {}
+	}
+	ld := Layout_Drag {
+		active = true,
+		target = target,
+		cur_x  = target.x,
+	}
+	if target.kind == .Note_Handle {
+		if entry_ptr, ok := lookup_entry(
+			s,
+			target.part_idx,
+			target.staff_idx,
+			target.measure_idx,
+			target.voice_idx,
+			target.entry_idx,
+		); ok {
+			ld.orig_x_offset = entry_ptr.x_offset
+		}
+	}
+	return ld
+}
+
+update_layout_drag :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	ld: ^Layout_Drag,
+	world_x: f32,
+) -> bool {
+	if !ld.active {
+		return false
+	}
+	clamped_x := clamp(world_x, ld.target.min_x, ld.target.max_x)
+	if abs(clamped_x - ld.target.x) > 0.05 {
+		ld.moved = true
+	}
+	ld.cur_x = clamped_x
+	if ld.target.kind == .Note_Handle {
+		t := ld.target
+		return set_entry_world_x(
+			s,
+			layout,
+			atlas,
+			t.part_idx,
+			t.staff_idx,
+			t.measure_idx,
+			t.voice_idx,
+			t.entry_idx,
+			clamped_x,
+		)
+	}
+	return true
+}
+
+finish_layout_drag :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	ld: ^Layout_Drag,
+) -> bool {
+	if !ld.active {
+		return false
+	}
+	moved := ld.moved
+	target := ld.target
+	cur_x := ld.cur_x
+	ld^ = {}
+	if !moved {
+		return false
+	}
+	switch target.kind {
+	case .None:
+		return false
+	case .Note_Handle:
+		return true
+	case .Barline:
+		return apply_barline_drag(s, layout, target.sys_idx, target.measure_idx, cur_x)
+	}
+	return false
+}
+
+cancel_layout_drag :: proc(s: ^Score, ld: ^Layout_Drag) -> bool {
+	if !ld.active {
+		return false
+	}
+	if ld.target.kind == .Note_Handle {
+		t := ld.target
+		if entry_ptr, ok := lookup_entry(
+			s,
+			t.part_idx,
+			t.staff_idx,
+			t.measure_idx,
+			t.voice_idx,
+			t.entry_idx,
+		); ok {
+			entry_ptr.x_offset = ld.orig_x_offset
+		}
+	}
+	ld^ = {}
+	return true
+}
+
+apply_layout_target_value :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	target: Layout_Target,
+	local_val: f32,
+) -> bool {
+	metrics, ok := layout_target_metrics(s, layout, atlas, target)
+	if !ok {
+		return false
+	}
+	bar_x, _ := measure_x_and_w(layout, target.measure_idx)
+	clamped_local := clamp(local_val, metrics.min_val, metrics.max_val)
+	clamped_world_x := bar_x + clamped_local
+	switch target.kind {
+	case .None:
+		return false
+	case .Note_Handle:
+		return set_entry_world_x(
+			s,
+			layout,
+			atlas,
+			target.part_idx,
+			target.staff_idx,
+			target.measure_idx,
+			target.voice_idx,
+			target.entry_idx,
+			clamped_world_x,
+		)
+	case .Barline:
+		return apply_barline_drag(
+			s,
+			layout,
+			target.sys_idx,
+			target.measure_idx,
+			clamped_world_x,
+		)
+	}
+	return false
+}
+
+reset_layout_target :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	target: Layout_Target,
+) -> bool {
+	switch target.kind {
+	case .None:
+		return false
+	case .Note_Handle:
+		entry_ptr, ok := lookup_entry(
+			s,
+			target.part_idx,
+			target.staff_idx,
+			target.measure_idx,
+			target.voice_idx,
+			target.entry_idx,
+		)
+		if !ok || abs(entry_ptr.x_offset) < 0.0005 {
+			return false
+		}
+		entry_ptr.x_offset = 0.0
+		return true
+	case .Barline:
+		if target.sys_idx < 0 || target.sys_idx >= layout.system_count {
+			return false
+		}
+		sys := layout.systems[target.sys_idx]
+		changed := false
+		for m in sys.start_measure ..< min(sys.end_measure, len(s.measure_weights)) {
+			if abs(s.measure_weights[m] - 1.0) >= 0.0005 {
+				s.measure_weights[m] = 1.0
+				changed = true
+			}
+		}
+		if target.sys_idx < len(s.sys_widths) && abs(s.sys_widths[target.sys_idx] - 1.0) >= 0.0005 {
+			s.sys_widths[target.sys_idx] = 1.0
+			changed = true
+		}
+		return changed
+	}
+	return false
+}
+
+reset_layout_at_world :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+) -> bool {
+	target := resolve_layout_target(s, layout, atlas, world_pos)
+	return reset_layout_target(s, layout, target)
+}

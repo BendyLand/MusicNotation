@@ -2,6 +2,7 @@ package visuals
 
 import "layer"
 import "score"
+import "theory"
 
 BTN_Y           :: f32(4.0)
 BTN_SIZE        :: f32(28.0)
@@ -21,30 +22,6 @@ BTN_LOCK_SYS_X  :: BTN_PULL_UP_X + BTN_STEP_X
 BTN_TRANSPOSE_X :: BTN_LOCK_SYS_X + BTN_SIZE + 12.0
 BTN_EXPORT_X    :: BTN_TRANSPOSE_X + BTN_SIZE + 12.0
 
-Layout_Popup :: struct {
-	active:         bool,
-	target:         score.Layout_Target,
-	cur_val:        f32,
-	default_val:    f32,
-	min_val:        f32,
-	max_val:        f32,
-	anchor_world:   [2]f32,
-	input:          layer.Text_Buf,
-	caret:          int,
-	sel_anchor:     int,
-	selecting_text: bool,
-}
-
-Drag_State :: struct {
-	panning:   bool,
-	left_down: bool,
-	marquee:   bool,
-	press_pos: [2]i32,
-	cur_pos:   [2]i32,
-	layout:    score.Layout_Drag,
-	popup:     Layout_Popup,
-}
-
 Toolbar_Action :: enum {
 	None,
 	New_Score,
@@ -57,4 +34,67 @@ Toolbar_Action :: enum {
 	Toggle_System_Lock,
 	Toggle_Concert_Pitch,
 	Export_Pdf,
+}
+
+Popup_Action :: enum {
+	None,
+	Redraw,
+	Apply,
+	Reset,
+	Cancel,
+	Outside_Right_Click,
+}
+
+Popup_Event_Result :: struct {
+	handled:   bool,
+	action:    Popup_Action,
+	value:     f32,
+	click_pos: [2]f32,
+}
+
+Layout_Popup :: struct {
+	active:         bool,
+	title_buf:      [64]u8,
+	title_len:      int,
+	cur_val:        f32,
+	default_val:    f32,
+	min_val:        f32,
+	max_val:        f32,
+	anchor_world:   [2]f32,
+	input:          layer.Text_Buf,
+	caret:          int,
+	sel_anchor:     int,
+	selecting_text: bool,
+}
+
+Wizard_Bridge_Result :: struct {
+	redraw:      bool,
+	score_dirty: bool,
+	quit:        bool,
+}
+
+Editor_Event_Result :: struct {
+	redraw:           bool,
+	score_dirty:      bool,
+	export_pdf:       bool,
+	toggle_playback:  bool,
+	stop_playback:    bool,
+	trigger_a440:     bool,
+	open_wizard:      bool,
+	quit:             bool,
+	preview_note:     bool,
+	preview_pitch:    theory.Pitch,
+	preview_dur:      theory.Rational,
+	preview_part_idx: int,
+}
+
+Drag_State :: struct {
+	panning:      bool,
+	left_down:    bool,
+	marquee:      bool,
+	press_pos:    [2]i32,
+	cur_pos:      [2]i32,
+	layout:       score.Layout_Drag,
+	popup_target: score.Layout_Target,
+	popup:        Layout_Popup,
 }

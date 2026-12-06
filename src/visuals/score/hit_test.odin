@@ -1,0 +1,766 @@
+package score
+
+import "../layer"
+import "../theory"
+
+select_all_measures :: proc(s: ^Score) -> Selection {
+	staves := total_staff_count(s)
+	bars := measure_count(s)
+	if staves <= 0 || bars <= 0 {
+		return {}
+	}
+	return Selection {
+		active        = true,
+		start_staff   = 0,
+		end_staff     = staves - 1,
+		start_measure = 0,
+		end_measure   = bars - 1,
+	}
+}
+
+locate_measure_at_world :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	world_pos: [2]f32,
+	pad_y: f32,
+) -> (
+	sys_idx, part_idx, staff_idx, flat_staff, measure_idx: int,
+	staff_y: f32,
+	ok: bool,
+) {
+	for s_i in 0 ..< layout.system_count {
+		sys := layout.systems[s_i]
+		if world_pos.x < sys.music_x0 || world_pos.x > s.page.margin_left + sys.staff_w {
+			continue
+		}
+		m_hit := -1
+		for m in sys.start_measure ..< sys.end_measure {
+			bx, bw := measure_x_and_w(layout, m)
+			if world_pos.x >= bx && world_pos.x <= bx + bw {
+				m_hit = m
+				break
+			}
+		}
+		if m_hit < 0 || m_hit >= sys.end_measure {
+			continue
+		}
+
+		cur_y := sys.y
+		flat_s := 0
+		for &part, p_idx in s.parts {
+			for &staff, st_idx in part.staves {
+				if m_hit < len(staff.measures) &&
+				   world_pos.y >= cur_y - pad_y &&
+				   world_pos.y <= cur_y + layout.staff_h + pad_y {
+					return s_i, p_idx, st_idx, flat_s, m_hit, cur_y, true
+				}
+				cur_y += layout.staff_step_y
+				flat_s += 1
+			}
+		}
+	}
+	return -1, 0, 0, 0, 0, 0.0, false
+}
+
+hit_test_measure :: proc(s: ^Score, layout: ^Score_Layout, world_pos: [2]f32) -> Selection {
+	_, _, _, flat_staff, measure_idx, _, ok := locate_measure_at_world(
+		s,
+		layout,
+		world_pos,
+		layout.space * 3.0,
+	)
+	if !ok {
+		return {}
+	}
+	return Selection {
+		active        = true,
+		start_staff   = flat_staff,
+		end_staff     = flat_staff,
+		start_measure = measure_idx,
+		end_measure   = measure_idx,
+	}
+}
+
+select_measures_in_rect :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	rx, ry, rw, rh: f32,
+) -> Selection {
+	world_r := layer.Rect{x = rx, y = ry, w = rw, h = rh}
+	found := false
+	min_s := max(int)
+	max_s := -1
+	min_m := max(int)
+	max_m := -1
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		sys_rect := layer.Rect {
+			x = sys.music_x0,
+			y = sys.y,
+			w = max(0.0, (s.page.margin_left + sys.staff_w) - sys.music_x0),
+			h = layout.system_h,
+		}
+		if !layer.rects_overlap(world_r, sys_rect) {
+			continue
+		}
+		staff_y := sys.y
+		flat_s := 0
+		for &part in s.parts {
+			for &staff in part.staves {
+				for m_idx in sys.start_measure ..< min(sys.end_measure, len(staff.measures)) {
+					bx, bw := measure_x_and_w(layout, m_idx)
+					bar_r := layer.Rect {
+						x = bx,
+						y = staff_y,
+						w = bw,
+						h = layout.staff_h,
+					}
+					if layer.rects_overlap(world_r, bar_r) {
+						found = true
+						min_s = min(min_s, flat_s)
+						max_s = max(max_s, flat_s)
+						min_m = min(min_m, m_idx)
+						max_m = max(max_m, m_idx)
+					}
+				}
+				staff_y += layout.staff_step_y
+				flat_s += 1
+			}
+		}
+	}
+	if !found {
+		return {}
+	}
+	return Selection {
+		active        = true,
+		start_staff   = min_s,
+		end_staff     = max_s,
+		start_measure = min_m,
+		end_measure   = max_m,
+	}
+}
+
+resolve_note_target :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	tool_dur: theory.Note_Kind,
+	is_rest: bool,
+	acc_override: theory.Accidental_Override,
+	world_pos: [2]f32,
+) -> Note_Target {
+	sys_idx, part_idx, staff_idx, _, measure_idx, staff_y, hit_ok := locate_measure_at_world(
+		s,
+		layout,
+		world_pos,
+		layout.space * 4.5,
+	)
+	if !hit_ok {
+		return {}
+	}
+	sys := layout.systems[sys_idx]
+	if world_pos.x > s.page.margin_left + sys.staff_w {
+		return {}
+	}
+	part := &s.parts[part_idx]
+	staff := &part.staves[staff_idx]
+	sm := &staff.measures[measure_idx]
+	top_center_y := staff_y + layout.line_thick * 0.5
+	half_space := layout.space * 0.5
+	rel := (world_pos.y - top_center_y) / half_space
+	staff_step := clamp(int(rel >= 0.0 ? rel + 0.5 : rel - 0.5), -10, 18)
+	bar_x, bar_w := measure_x_and_w(layout, measure_idx)
+	notes_x0, usable_w := staff_measure_notes_bounds(
+		staff,
+		measure_idx,
+		sys.start_measure,
+		bar_x,
+		bar_w,
+		layout.space,
+		part.transpose.diatonic,
+		part.transpose.chromatic,
+		!s.concert_pitch,
+		atlas,
+	)
+	d_to_written, c_to_written, written_key := theory.effective_transposition(
+		part.transpose,
+		sm.meta.key_sig,
+		!s.concert_pitch,
+	)
+	cap := theory.measure_capacity(sm.meta)
+	entries: []theory.Entry
+	if len(sm.voices) > 0 {
+		entries = sm.voices[0].entries[:]
+	}
+	spans: [MAX_VOICE_ENTRIES]Entry_Span
+	span_n := compute_voice_entry_spans(
+		entries,
+		notes_x0,
+		usable_w,
+		layout.space,
+		cap,
+		staff.clef,
+		written_key,
+		d_to_written,
+		c_to_written,
+		atlas,
+		spans[:],
+	)
+	used := theory.voice_duration_sum(entries)
+	effective_cap := theory.rational_cmp(used, cap) > 0 ? used : cap
+	rem := theory.rational_sub(cap, used)
+	has_room := theory.rational_cmp(rem, {0, 1}) > 0
+	best_idx := -1
+	best_cx: f32 = 0.0
+	best_dist := max(f32)
+	for e_idx in 0 ..< span_n {
+		ecx := spans[e_idx].cx
+		d := abs(world_pos.x - ecx)
+		if d < best_dist {
+			best_dist = d
+			best_idx = e_idx
+			best_cx = ecx
+		}
+	}
+	target := Note_Target {
+		part_idx     = part_idx,
+		staff_idx    = staff_idx,
+		measure_idx  = measure_idx,
+		top_center_y = top_center_y,
+		staff_step   = staff_step,
+		clef         = staff.clef,
+	}
+	req_dur := theory.note_kind_to_rational(tool_dur)
+	stop_idx := len(entries)
+	if best_idx >= 0 && (!has_room || best_dist <= layout.space * 1.35) {
+		target.kind = .Existing_Entry
+		target.entry_idx = best_idx
+		target.cx = best_cx
+		entry_dur := entries[best_idx].duration
+		if len(entries[best_idx].notes) == 0 &&
+		   !is_rest &&
+		   theory.rational_cmp(req_dur, entry_dur) < 0 {
+			target.effective_dur = req_dur
+		}
+		else {
+			target.effective_dur = entry_dur
+		}
+		stop_idx = best_idx
+	}
+	else if has_room {
+		fit_dur, fit_ok := req_dur, true
+		if theory.rational_cmp(req_dur, rem) > 0 {
+			fit_dur, fit_ok = theory.largest_standard_dur_le(rem)
+		}
+		if !fit_ok {
+			return {}
+		}
+		target.kind = .Append_Entry
+		target.entry_idx = len(entries)
+		append_cx := beat_to_x(notes_x0, usable_w, layout.space, used, effective_cap)
+		if span_n > 0 {
+			append_cx = max(append_cx, spans[span_n - 1].cx + layout.space * 1.2)
+			append_cx = min(append_cx, notes_x0 + usable_w - layout.space * 0.8)
+		}
+		target.cx = append_cx
+		target.effective_dur = fit_dur
+		stop_idx = len(entries)
+	}
+	else {
+		return {}
+	}
+	bar_acc := theory.accidental_state_before(
+		written_key,
+		entries,
+		stop_idx,
+		d_to_written,
+		c_to_written,
+	)
+	base_written := theory.staff_step_to_pitch(staff_step, staff.clef, 0)
+	oct := clamp(int(base_written.octave), 0, len(bar_acc.active) - 1)
+	active_alter := bar_acc.active[oct][base_written.step]
+	acc_alters := [theory.Accidental_Override]i8 {
+		.None    = active_alter,
+		.Flat    = -1,
+		.Natural = 0,
+		.Sharp   = 1,
+	}
+	written_alter := acc_alters[acc_override]
+	target.written_pitch = theory.Pitch {
+		step   = base_written.step,
+		octave = base_written.octave,
+		alter  = written_alter,
+	}
+	target.pitch = theory.transpose_pitch(target.written_pitch, -d_to_written, -c_to_written)
+	target.draw_acc = !is_rest && (written_alter != active_alter)
+	if target.kind == .Existing_Entry && !is_rest {
+		for n in entries[target.entry_idx].notes {
+			disp_p := theory.transpose_pitch(n.pitch, d_to_written, c_to_written)
+			if disp_p.step == target.written_pitch.step &&
+			   disp_p.octave == target.written_pitch.octave {
+				if acc_override == .None || disp_p.alter == target.written_pitch.alter {
+					target.will_delete = true
+				}
+				break
+			}
+		}
+	}
+	return target
+}
+
+hit_test_layout_box :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+) -> Layout_Target {
+	space := layout.space
+	disp_transposed := !s.concert_pitch
+	spans: [MAX_VOICE_ENTRIES]Entry_Span
+	box_tol := space * 0.72
+
+	best_target := Layout_Target{}
+	best_dist_sq := max(f32)
+
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		if world_pos.y < sys.y - space * 8.0 ||
+		   world_pos.y > sys.y + layout.system_h + space * 2.0 {
+			continue
+		}
+		staff_y := sys.y
+		for &part, p_idx in s.parts {
+			for &staff, s_idx in part.staves {
+				if world_pos.y >= staff_y - space * 8.0 && world_pos.y <= staff_y + space * 1.0 {
+					for m_idx in sys.start_measure ..< min(sys.end_measure, len(staff.measures)) {
+						bx, bw := measure_x_and_w(layout, m_idx)
+						if world_pos.x < bx - space * 1.5 || world_pos.x > bx + bw + space * 1.5 {
+							continue
+						}
+						sm := &staff.measures[m_idx]
+						notes_x0, usable_w := staff_measure_notes_bounds(
+							&staff,
+							m_idx,
+							sys.start_measure,
+							bx,
+							bw,
+							space,
+							part.transpose.diatonic,
+							part.transpose.chromatic,
+							disp_transposed,
+							atlas,
+						)
+						d_to_written, c_to_written, written_key := theory.effective_transposition(
+							part.transpose,
+							sm.meta.key_sig,
+							disp_transposed,
+						)
+						cap := theory.measure_capacity(sm.meta)
+						for &voice, v_idx in sm.voices {
+							n := compute_voice_entry_spans(
+								voice.entries[:],
+								notes_x0,
+								usable_w,
+								space,
+								cap,
+								staff.clef,
+								written_key,
+								d_to_written,
+								c_to_written,
+								atlas,
+								spans[:],
+							)
+							for e_idx in 0 ..< n {
+								entry := &voice.entries[e_idx]
+								if len(entry.notes) == 0 {
+									continue
+								}
+								cx := spans[e_idx].cx
+								hy := entry_handle_y(
+									entry,
+									staff.clef,
+									staff_y,
+									layout.line_thick,
+									space,
+									d_to_written,
+									c_to_written,
+								)
+								dx := abs(world_pos.x - cx)
+								dy := abs(world_pos.y - hy)
+								if dx <= box_tol && dy <= box_tol {
+									dist_sq := dx * dx + dy * dy
+									if dist_sq < best_dist_sq {
+										lo_x, hi_x := entry_drag_bounds(
+											spans[:n],
+											e_idx,
+											notes_x0,
+											usable_w,
+											space,
+										)
+										best_dist_sq = dist_sq
+										best_target = Layout_Target {
+											kind        = .Note_Handle,
+											sys_idx     = sys_idx,
+											part_idx    = p_idx,
+											staff_idx   = s_idx,
+											measure_idx = m_idx,
+											voice_idx   = v_idx,
+											entry_idx   = e_idx,
+											x           = cx,
+											y           = hy,
+											min_x       = lo_x,
+											max_x       = hi_x,
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+				staff_y += layout.staff_step_y
+			}
+		}
+
+		bhy := barline_handle_y(sys.y, space)
+		if abs(world_pos.y - bhy) <= box_tol {
+			sys_right_x := s.page.margin_left + sys.staff_w
+			for m_idx in sys.start_measure ..< sys.end_measure {
+				bx, bw := measure_x_and_w(layout, m_idx)
+				_, line_cx, _ := barline_geometry(
+					bx,
+					bw,
+					sys_right_x,
+					space,
+					m_idx == sys.end_measure - 1,
+				)
+				dx := abs(world_pos.x - line_cx)
+				dy := abs(world_pos.y - bhy)
+				if dx <= box_tol && dy <= box_tol {
+					dist_sq := dx * dx + dy * dy
+					if dist_sq < best_dist_sq {
+						lo_x, hi_x := barline_drag_bounds(s, layout, atlas, sys_idx, m_idx)
+						best_dist_sq = dist_sq
+						best_target = Layout_Target {
+							kind        = .Barline,
+							sys_idx     = sys_idx,
+							measure_idx = m_idx,
+							x           = bx + bw,
+							y           = bhy,
+							min_x       = lo_x,
+							max_x       = hi_x,
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return best_target
+}
+
+resolve_layout_target :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+) -> Layout_Target {
+	if box_hit := hit_test_layout_box(s, layout, atlas, world_pos); box_hit.kind != .None {
+		return box_hit
+	}
+
+	space := layout.space
+	em_size := space * 4.0
+	disp_transposed := !s.concert_pitch
+	spans: [MAX_VOICE_ENTRIES]Entry_Span
+
+	best_note := Layout_Target{}
+	best_note_dist_sq := max(f32)
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		if world_pos.y < sys.y - space * 5.5 ||
+		   world_pos.y > sys.y + layout.system_h + space * 5.5 {
+			continue
+		}
+		staff_y := sys.y
+		for &part, p_idx in s.parts {
+			for &staff, s_idx in part.staves {
+				if world_pos.y >= staff_y - space * 5.5 &&
+				   world_pos.y <= staff_y + layout.staff_h + space * 5.5 {
+					top_center_y := staff_y + layout.line_thick * 0.5
+					for m_idx in sys.start_measure ..< min(sys.end_measure, len(staff.measures)) {
+						bx, bw := measure_x_and_w(layout, m_idx)
+						if world_pos.x < bx - space * 1.5 || world_pos.x > bx + bw + space * 1.5 {
+							continue
+						}
+						sm := &staff.measures[m_idx]
+						notes_x0, usable_w := staff_measure_notes_bounds(
+							&staff,
+							m_idx,
+							sys.start_measure,
+							bx,
+							bw,
+							space,
+							part.transpose.diatonic,
+							part.transpose.chromatic,
+							disp_transposed,
+							atlas,
+						)
+						d_to_written, c_to_written, written_key := theory.effective_transposition(
+							part.transpose,
+							sm.meta.key_sig,
+							disp_transposed,
+						)
+						cap := theory.measure_capacity(sm.meta)
+						for &voice, v_idx in sm.voices {
+							n := compute_voice_entry_spans(
+								voice.entries[:],
+								notes_x0,
+								usable_w,
+								space,
+								cap,
+								staff.clef,
+								written_key,
+								d_to_written,
+								c_to_written,
+								atlas,
+								spans[:],
+							)
+							for e_idx in 0 ..< n {
+								entry := &voice.entries[e_idx]
+								if len(entry.notes) == 0 {
+									continue
+								}
+								cx := spans[e_idx].cx
+								kind, _ := theory.classify_duration(entry.duration)
+								head_w := layer.glyph_advance(
+									atlas,
+									theory.notehead_glyph(kind),
+									em_size,
+								)
+								hit_rx := max(space * 0.85, head_w * 0.65)
+								hit_ry := space * 0.85
+								dx := abs(world_pos.x - cx)
+								if dx > hit_rx {
+									continue
+								}
+								hy := entry_handle_y(
+									entry,
+									staff.clef,
+									staff_y,
+									layout.line_thick,
+									space,
+									d_to_written,
+									c_to_written,
+								)
+								min_dy := max(f32)
+								for note in entry.notes {
+									wp := theory.transpose_pitch(
+										note.pitch,
+										d_to_written,
+										c_to_written,
+									)
+									st := theory.pitch_to_staff_step(wp, staff.clef)
+									ncy := top_center_y + f32(st) * (space * 0.5)
+									min_dy = min(min_dy, abs(world_pos.y - ncy))
+								}
+								if min_dy <= hit_ry {
+									dist_sq := dx * dx + min_dy * min_dy
+									if dist_sq < best_note_dist_sq {
+										lo_x, hi_x := entry_drag_bounds(
+											spans[:n],
+											e_idx,
+											notes_x0,
+											usable_w,
+											space,
+										)
+										best_note_dist_sq = dist_sq
+										best_note = Layout_Target {
+											kind        = .Note_Handle,
+											sys_idx     = sys_idx,
+											part_idx    = p_idx,
+											staff_idx   = s_idx,
+											measure_idx = m_idx,
+											voice_idx   = v_idx,
+											entry_idx   = e_idx,
+											x           = cx,
+											y           = hy,
+											min_x       = lo_x,
+											max_x       = hi_x,
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+				staff_y += layout.staff_step_y
+			}
+		}
+	}
+	if best_note.kind != .None {
+		return best_note
+	}
+
+	bar_tol := space * 1.15
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		bhy := barline_handle_y(sys.y, space)
+		if world_pos.y < bhy - space * 0.6 ||
+		   world_pos.y > sys.y + layout.system_h + space * 1.0 {
+			continue
+		}
+		best_m := -1
+		best_dx := max(f32)
+		best_bx: f32 = 0.0
+		for m_idx in sys.start_measure ..< sys.end_measure {
+			bx, bw := measure_x_and_w(layout, m_idx)
+			right_x := bx + bw
+			dx := abs(world_pos.x - right_x)
+			if dx <= bar_tol && dx < best_dx {
+				best_dx = dx
+				best_m = m_idx
+				best_bx = right_x
+			}
+		}
+		if best_m >= 0 {
+			lo_x, hi_x := barline_drag_bounds(s, layout, atlas, sys_idx, best_m)
+			return Layout_Target {
+				kind        = .Barline,
+				sys_idx     = sys_idx,
+				measure_idx = best_m,
+				x           = best_bx,
+				y           = bhy,
+				min_x       = lo_x,
+				max_x       = hi_x,
+			}
+		}
+	}
+
+	return {}
+}
+
+layout_target_metrics :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	target: Layout_Target,
+) -> (
+	m: Layout_Target_Metrics,
+	ok: bool,
+) {
+	space := layout.space
+	switch target.kind {
+	case .None:
+		return {}, false
+	case .Barline:
+		if target.sys_idx < 0 || target.sys_idx >= layout.system_count {
+			return {}, false
+		}
+		sys := layout.systems[target.sys_idx]
+		if target.measure_idx < sys.start_measure || target.measure_idx >= sys.end_measure {
+			return {}, false
+		}
+		bar_x, bar_w := measure_x_and_w(layout, target.measure_idx)
+		lo_x, hi_x := barline_drag_bounds(s, layout, atlas, target.sys_idx, target.measure_idx)
+		bars_in_sys := f32(max(1, sys.end_measure - sys.start_measure))
+		def_w := max(space * 4.0, (layout.staff_w - sys.header_w) / bars_in_sys)
+		bhy := barline_handle_y(sys.y, space)
+		return Layout_Target_Metrics {
+			cur_val     = bar_w,
+			default_val = def_w,
+			min_val     = max(0.0, lo_x - bar_x),
+			max_val     = max(0.0, hi_x - bar_x),
+			world_pos   = {bar_x + bar_w, bhy},
+		}, true
+	case .Note_Handle:
+		_, entry_ok := lookup_entry(
+			s,
+			target.part_idx,
+			target.staff_idx,
+			target.measure_idx,
+			target.voice_idx,
+			target.entry_idx,
+		)
+		if !entry_ok {
+			return {}, false
+		}
+		sys_idx, sys_ok := find_system_index_for_measure(layout, target.measure_idx)
+		if !sys_ok {
+			return {}, false
+		}
+		flat_s, flat_ok := staff_flat_index(s, target.part_idx, target.staff_idx)
+		if !flat_ok {
+			return {}, false
+		}
+		sys := layout.systems[sys_idx]
+		staff_y := sys.y + f32(flat_s) * layout.staff_step_y
+		part := &s.parts[target.part_idx]
+		staff := &part.staves[target.staff_idx]
+		sm := &staff.measures[target.measure_idx]
+		voice := &sm.voices[target.voice_idx]
+
+		bar_x, bar_w := measure_x_and_w(layout, target.measure_idx)
+		disp_transposed := !s.concert_pitch
+		notes_x0, usable_w := staff_measure_notes_bounds(
+			staff,
+			target.measure_idx,
+			sys.start_measure,
+			bar_x,
+			bar_w,
+			space,
+			part.transpose.diatonic,
+			part.transpose.chromatic,
+			disp_transposed,
+			atlas,
+		)
+		d_to_written, c_to_written, written_key := theory.effective_transposition(
+			part.transpose,
+			sm.meta.key_sig,
+			disp_transposed,
+		)
+		cap := theory.measure_capacity(sm.meta)
+		spans: [MAX_VOICE_ENTRIES]Entry_Span
+		span_n := compute_voice_entry_spans(
+			voice.entries[:],
+			notes_x0,
+			usable_w,
+			space,
+			cap,
+			staff.clef,
+			written_key,
+			d_to_written,
+			c_to_written,
+			atlas,
+			spans[:],
+		)
+		if target.entry_idx >= span_n {
+			return {}, false
+		}
+		lo_x, hi_x := entry_drag_bounds(spans[:span_n], target.entry_idx, notes_x0, usable_w, space)
+		used := theory.voice_duration_sum(voice.entries[:span_n])
+		effective_cap := theory.rational_cmp(used, cap) > 0 ? used : cap
+		cur_off := theory.Rational{0, 1}
+		for i in 0 ..< target.entry_idx {
+			cur_off = theory.rational_add(cur_off, voice.entries[i].duration)
+		}
+		def_x := beat_to_x(notes_x0, usable_w, space, cur_off, effective_cap)
+		cx := spans[target.entry_idx].cx
+		hy := entry_handle_y(
+			&voice.entries[target.entry_idx],
+			staff.clef,
+			staff_y,
+			layout.line_thick,
+			space,
+			d_to_written,
+			c_to_written,
+		)
+		return Layout_Target_Metrics {
+			cur_val     = cx - bar_x,
+			default_val = def_x - bar_x,
+			min_val     = lo_x - bar_x,
+			max_val     = hi_x - bar_x,
+			world_pos   = {cx, hy},
+		}, true
+	}
+	return {}, false
+}

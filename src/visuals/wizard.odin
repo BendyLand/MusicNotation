@@ -11,13 +11,14 @@ import "wizard"
 build_wizard_staff :: proc(
 	clef: theory.Clef,
 	bars: int,
-	ts: theory.Rational,
+	ts_num, ts_den: i32,
 	fifths: i8,
 	fill_rests: bool,
 ) -> score.Staff {
 	staff := score.Staff {
 		clef = clef,
 	}
+	ts := theory.Rational{ts_num, ts_den}
 	for _ in 0 ..< bars {
 		sm := score.Staff_Measure {
 			meta = theory.Measure_Meta{time_sig = ts, key_sig = fifths},
@@ -50,7 +51,10 @@ from_wizard :: proc(wiz: ^wizard.Wizard_State) -> score.Score {
 			name  = strings.clone("Treble"),
 			sound = .Piano,
 		}
-		append(&part.staves, build_wizard_staff(.Treble, bars, ts, fifths, wiz.fill_rests))
+		append(
+			&part.staves,
+			build_wizard_staff(.Treble, bars, ts.num, ts.den, fifths, wiz.fill_rests),
+		)
 		append(&s.parts, part)
 		return s
 	}
@@ -62,11 +66,20 @@ from_wizard :: proc(wiz: ^wizard.Wizard_State) -> score.Score {
 			transpose = theory.transposition_from_preset(wp.transpose),
 		}
 		if wp.is_grand {
-			append(&part.staves, build_wizard_staff(.Treble, bars, ts, fifths, wiz.fill_rests))
-			append(&part.staves, build_wizard_staff(.Bass, bars, ts, fifths, wiz.fill_rests))
+			append(
+				&part.staves,
+				build_wizard_staff(.Treble, bars, ts.num, ts.den, fifths, wiz.fill_rests),
+			)
+			append(
+				&part.staves,
+				build_wizard_staff(.Bass, bars, ts.num, ts.den, fifths, wiz.fill_rests),
+			)
 		}
 		else {
-			append(&part.staves, build_wizard_staff(wp.clef, bars, ts, fifths, wiz.fill_rests))
+			append(
+				&part.staves,
+				build_wizard_staff(wp.clef, bars, ts.num, ts.den, fifths, wiz.fill_rests),
+			)
 		}
 		append(&s.parts, part)
 	}
@@ -74,10 +87,12 @@ from_wizard :: proc(wiz: ^wizard.Wizard_State) -> score.Score {
 	return s
 }
 
+@(private = "file")
 open_wizard_file :: proc(
 	s: ^score.Score,
 	cam: ^layer.Camera,
 	sel: ^score.Selection,
+	drag: ^Drag_State,
 	wiz: ^wizard.Wizard_State,
 	win_w, win_h: f32,
 ) -> bool {
@@ -92,6 +107,7 @@ open_wizard_file :: proc(
 	score.destroy(s)
 	s^ = loaded_score
 	sel^ = {}
+	drag^ = {}
 	cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
 	wiz.active = false
 	wiz.focus = .None
@@ -99,17 +115,19 @@ open_wizard_file :: proc(
 	return true
 }
 
+@(private = "file")
 apply_wizard_result :: proc(
 	s: ^score.Score,
 	cam: ^layer.Camera,
 	sel: ^score.Selection,
+	drag: ^Drag_State,
 	wiz: ^wizard.Wizard_State,
 	win_w, win_h: f32,
 ) {
 	score.destroy(s)
 	s^ = from_wizard(wiz)
-	score.save_score(s)
 	sel^ = {}
+	drag^ = {}
 	cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
 	wiz.active = false
 	wiz.focus = .None
@@ -123,67 +141,65 @@ handle_wizard_event :: proc(
 	fonts: ^layer.Fonts,
 	cam: ^layer.Camera,
 	sel: ^score.Selection,
+	drag: ^Drag_State,
 	win_w, win_h: f32,
-	running: ^bool,
-) -> bool {
+) -> Wizard_Bridge_Result {
 	#partial switch e in event {
 	case win.Event_Quit:
-		running^ = false
-		return false
+		return {quit = true}
 	case win.Event_Redraw:
-		return true
+		return {redraw = true}
 	case win.Event_Text_Input:
-		return wizard.wizard_text_input(wiz, e)
+		return {redraw = wizard.wizard_text_input(wiz, e)}
 	case win.Event_Key_Down:
 		switch wizard.wizard_key_down(wiz, e) {
 		case .None:
-			return false
+			return {}
 		case .Redraw:
-			return true
+			return {redraw = true}
 		case .Cancel:
 			if wiz.can_cancel {
 				wiz.active = false
 				wiz.focus = .None
 				wiz.selecting_text = false
-				return true
+				return {redraw = true}
 			}
-			running^ = false
-			return false
+			return {quit = true}
 		case .Finish:
-			apply_wizard_result(s, cam, sel, wiz, win_w, win_h)
-			return true
+			apply_wizard_result(s, cam, sel, drag, wiz, win_w, win_h)
+			return {redraw = true, score_dirty = true}
 		case .Open_File:
-			return open_wizard_file(s, cam, sel, wiz, win_w, win_h)
+			return {redraw = open_wizard_file(s, cam, sel, drag, wiz, win_w, win_h)}
 		}
 	case win.Event_Mouse_Down:
 		if e.button == .Left {
 			switch wizard.wizard_click(wiz, fonts, win_w, win_h, f32(e.x), f32(e.y)) {
 			case .None:
-				return false
+				return {}
 			case .Redraw:
-				return true
+				return {redraw = true}
 			case .Cancel:
 				if wiz.can_cancel {
 					wiz.active = false
 					wiz.focus = .None
 					wiz.selecting_text = false
-					return true
+					return {redraw = true}
 				}
 			case .Finish:
-				apply_wizard_result(s, cam, sel, wiz, win_w, win_h)
-				return true
+				apply_wizard_result(s, cam, sel, drag, wiz, win_w, win_h)
+				return {redraw = true, score_dirty = true}
 			case .Open_File:
-				return open_wizard_file(s, cam, sel, wiz, win_w, win_h)
+				return {redraw = open_wizard_file(s, cam, sel, drag, wiz, win_w, win_h)}
 			}
 		}
 	case win.Event_Mouse_Move:
-		return wizard.wizard_mouse_move(wiz, fonts, win_w, win_h, f32(e.x), f32(e.y))
+		return {redraw = wizard.wizard_mouse_move(wiz, fonts, win_w, win_h, f32(e.x), f32(e.y))}
 	case win.Event_Mouse_Up:
 		if e.button == .Left {
 			wizard.wizard_mouse_up(wiz)
 		}
 	case win.Event_Mouse_Wheel:
-		return wizard.wizard_scroll(wiz, e.dy)
+		return {redraw = wizard.wizard_scroll(wiz, e.dy)}
 	}
-	return false
+	return {}
 }

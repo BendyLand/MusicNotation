@@ -6,7 +6,6 @@ import win "../window"
 import "core:os"
 import "core:slice"
 import "core:strings"
-import sdl "vendor:sdl2"
 
 wizard_active_buf :: proc(wiz: ^Wizard_State) -> ^layer.Text_Buf {
 	switch wiz.focus {
@@ -214,7 +213,7 @@ wizard_mouse_move :: proc(
 		return false
 	}
 	// Safety check: if the left button was released outside the window, stop selecting.
-	if (sdl.GetMouseState(nil, nil) & sdl.BUTTON_LMASK) == 0 {
+	if !win.left_mouse_down() {
 		wiz.selecting_text = false
 		return false
 	}

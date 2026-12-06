@@ -76,14 +76,15 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 	return .None
 }
 
-draw_marquee :: proc(l: ^layer.Layer, drag: Drag_State) {
-	p0 := [2]f32{f32(min(drag.press_pos.x, drag.cur_pos.x)), f32(min(drag.press_pos.y, drag.cur_pos.y))}
-	p1 := [2]f32{f32(max(drag.press_pos.x, drag.cur_pos.x)), f32(max(drag.press_pos.y, drag.cur_pos.y))}
-	sz := p1 - p0
-	if sz.x <= 0.0 || sz.y <= 0.0 {
+draw_marquee :: proc(l: ^layer.Layer, x0, y0, x1, y1: f32) {
+	rx := min(x0, x1)
+	ry := min(y0, y1)
+	rw := abs(x1 - x0)
+	rh := abs(y1 - y0)
+	if rw <= 0.0 || rh <= 0.0 {
 		return
 	}
-	r := layer.Rect{p0.x, p0.y, sz.x, sz.y}
+	r := layer.Rect{rx, ry, rw, rh}
 	layer.draw_rect(l, r, {0.22, 0.54, 0.96, 0.14})
 	layer.draw_rect_outline(l, r, 1.0, {0.28, 0.60, 1.0, 0.85})
 }
@@ -91,6 +92,7 @@ draw_marquee :: proc(l: ^layer.Layer, drag: Drag_State) {
 draw_ui :: proc(
 	l: ^layer.Layer,
 	s: ^score.Score,
+	layout: ^score.Score_Layout,
 	fonts: ^layer.Fonts,
 	tool: score.Editor_Tool,
 	sel: score.Selection,
@@ -100,7 +102,6 @@ draw_ui :: proc(
 ) {
 	atlas := &fonts.music
 	text_atlas := &fonts.text
-	layout := score.compute_score_layout(s, atlas)
 
 	layer.draw_rect(l, 0, 0, win_w, layer.TOOLBAR_H, {0.14, 0.15, 0.17, 0.96})
 	layer.draw_rect(l, 0, layer.TOOLBAR_H, win_w, 1.0, {0.08, 0.08, 0.10, 1.0})
@@ -175,7 +176,6 @@ draw_ui :: proc(
 	lcx := BTN_LAYOUT_X + BTN_SIZE * 0.5
 	layer.draw_rect(l, lcx - 0.75, BTN_Y + 8.5, 1.5, 14.0, lay_col)
 	layer.draw_rect_outline(l, lcx - 2.5, BTN_Y + 4.5, 5.0, 5.0, 1.3, lay_col)
-	// Left & right lateral arrowheads
 	ay := BTN_Y + 15.5
 	layer.draw_rect(l, BTN_LAYOUT_X + 5.0, ay - 0.75, 5.5, 1.5, lay_col)
 	layer.draw_rect(l, BTN_LAYOUT_X + 5.0, ay - 2.0, 1.5, 4.0, lay_col)
@@ -293,14 +293,19 @@ draw_ui :: proc(
 	can_pull := false
 	sys_locked := false
 	if sel.active {
-		if sys, ok := score.find_system_for_measure(&layout, sel.start_measure); ok {
+		if sys_idx, ok := score.find_system_index_for_measure(layout, sel.start_measure); ok {
+			sys := layout.systems[sys_idx]
 			can_push = sel.start_measure > sys.start_measure
 			can_pull = sel.start_measure > 0 && sel.start_measure == sys.start_measure
-			sys_locked = score.is_system_locked(s, sys, layout.total_measures)
+			sys_locked = score.is_system_range_locked(
+				s.breaks[:],
+				sys.start_measure,
+				sys.end_measure,
+				layout.total_measures,
+			)
 		}
 	}
 
-	// Push Measure to Next Line (down arrow)
 	layer.draw_rect(l, BTN_PUSH_DOWN_X, BTN_Y, BTN_SIZE, BTN_SIZE, bg_idle)
 	pd_col := can_push ? fg_idle : fg_dim
 	pd_cx := BTN_PUSH_DOWN_X + 14.0
@@ -310,7 +315,6 @@ draw_ui :: proc(
 	layer.draw_rect(l, pd_cx - 1.0, BTN_Y + 17.0, 2.0, 1.5, pd_col)
 	layer.draw_rect(l, BTN_PUSH_DOWN_X + 7.0, BTN_Y + 20.5, 14.0, 1.5, pd_col)
 
-	// Pull Measure to Previous Line (up arrow)
 	layer.draw_rect(l, BTN_PULL_UP_X, BTN_Y, BTN_SIZE, BTN_SIZE, bg_idle)
 	pu_col := can_pull ? fg_idle : fg_dim
 	pu_cx := BTN_PULL_UP_X + 14.0
@@ -320,7 +324,6 @@ draw_ui :: proc(
 	layer.draw_rect(l, pu_cx - 2.5, BTN_Y + 11.0, 5.0, 1.5, pu_col)
 	layer.draw_rect(l, pu_cx - 1.0, BTN_Y + 9.5, 2.0, 1.5, pu_col)
 
-	// Lock / Unlock System (padlock)
 	lock_bg := (sel.active && sys_locked) ? bg_active : bg_idle
 	lock_col := !sel.active ? fg_dim : (sys_locked ? fg_active : fg_idle)
 	layer.draw_rect(l, BTN_LOCK_SYS_X, BTN_Y, BTN_SIZE, BTN_SIZE, lock_bg)
@@ -505,15 +508,17 @@ draw_scene :: proc(
 	mouse := win.mouse_pos()
 	wiz_open := wiz != nil && wiz.active
 	inspecting := win.ctrl_held() && !wiz_open
+
+	// Compute Score_Layout ONCE for the entire frame and pass down to all consumers
 	layout := score.compute_score_layout(s, &fonts.music)
 
 	win.scene_begin(scene, {0.22, 0.23, 0.25, 1.0})
 	layer.draw_page(win.scene_layer(scene, layer.LAYER_PAGE), s.page, layout.page_count)
-	score.draw_score(win.scene_layer(scene, layer.LAYER_SCORE), s, fonts)
+	score.draw_score(win.scene_layer(scene, layer.LAYER_SCORE), s, &layout, fonts)
 
 	overlay := win.scene_layer(scene, layer.LAYER_OVERLAY)
-	score.draw_overlay(overlay, s, &fonts.music, sel)
-	score.draw_playhead(overlay, s, &fonts.music, playhead)
+	score.draw_overlay(overlay, s, &layout, sel)
+	score.draw_playhead(overlay, s, &layout, &fonts.music, playhead)
 	if !wiz_open && tool.mode == .Layout {
 		hovered := score.Layout_Target{}
 		if !drag.panning &&
@@ -523,29 +528,67 @@ draw_scene :: proc(
 		   mouse.y > layer.TOOLBAR_H &&
 		   mouse.y < win_h - layer.STATUS_H {
 			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
-			hovered = score.resolve_layout_target(s, &fonts.music, world_mouse)
+			hovered = score.resolve_layout_target(s, &layout, &fonts.music, world_mouse)
 		}
-		popup_target := drag.popup.active ? drag.popup.target : score.Layout_Target{}
-		score.draw_layout_overlay(overlay, s, &fonts.music, drag.layout, hovered, popup_target)
+		popup_target := drag.popup.active ? drag.popup_target : score.Layout_Target{}
+		score.draw_layout_overlay(
+			overlay,
+			s,
+			&layout,
+			&fonts.music,
+			drag.layout,
+			hovered,
+			popup_target,
+		)
 	}
 	else if !wiz_open && tool.mode == .Note_Entry && !drag.panning && !inspecting {
 		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
-			score.draw_note_cursor(overlay, s, &fonts.music, tool, world_mouse)
+			target := score.resolve_note_target(
+				s,
+				&layout,
+				&fonts.music,
+				tool.duration,
+				tool.is_rest,
+				tool.accidental,
+				world_mouse,
+			)
+			score.draw_note_cursor(
+				overlay,
+				&layout,
+				&fonts.music,
+				tool,
+				target,
+				world_mouse,
+			)
 		}
 	}
 
 	ui_layer := win.scene_layer(scene, layer.LAYER_UI)
 	if !wiz_open && drag.marquee {
-		draw_marquee(ui_layer, drag)
+		draw_marquee(
+			ui_layer,
+			f32(drag.press_pos.x),
+			f32(drag.press_pos.y),
+			f32(drag.cur_pos.x),
+			f32(drag.cur_pos.y),
+		)
 	}
-	draw_ui(ui_layer, s, fonts, tool, sel, is_playing, playhead, win_w, win_h)
+	draw_ui(ui_layer, s, &layout, fonts, tool, sel, is_playing, playhead, win_w, win_h)
 
 	pushed_popup := false
 	if !wiz_open && drag.popup.active {
 		popup_copy := drag.popup
+		anchor_screen := layer.world_to_screen(cam, win_w, win_h, popup_copy.anchor_world)
 		win.scene_push(scene, .Screen)
-		draw_layout_popup(win.scene_peek(scene), &popup_copy, fonts, cam, win_w, win_h)
+		draw_layout_popup(
+			win.scene_peek(scene),
+			&popup_copy,
+			&fonts.text,
+			anchor_screen,
+			win_w,
+			win_h,
+		)
 		pushed_popup = true
 	}
 
@@ -576,4 +619,3 @@ draw_scene :: proc(
 		win.scene_pop(scene)
 	}
 }
-

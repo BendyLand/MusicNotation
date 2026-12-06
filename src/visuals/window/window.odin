@@ -36,6 +36,10 @@ mouse_pos :: proc() -> [2]f32 {
 	return {f32(x), f32(y)}
 }
 
+left_mouse_down :: proc() -> bool {
+	return (sdl.GetMouseState(nil, nil) & sdl.BUTTON_LMASK) != 0
+}
+
 set_cursor_visible :: proc(visible: bool) {
 	target: i32 = visible ? 1 : 0
 	if sdl.ShowCursor(-1) != target {

@@ -4,7 +4,6 @@ import "core:fmt"
 import "core:strconv"
 import "core:strings"
 import "layer"
-import "score"
 import win "window"
 
 @(private = "file")
@@ -44,6 +43,28 @@ format_popup_val :: proc(buf: []u8, val: f32) -> string {
 }
 
 @(private = "file")
+compute_popup_rects :: proc(anchor_screen: [2]f32, win_w, win_h: f32) -> Popup_Rects {
+	cx := anchor_screen.x - POPUP_CARD_W * 0.5
+	cy := anchor_screen.y + 12.0
+	max_y := max(layer.TOOLBAR_H + 6.0, win_h - layer.STATUS_H - POPUP_CARD_H - 6.0)
+	if cy > max_y {
+		cy = anchor_screen.y - POPUP_CARD_H - 12.0
+	}
+	cx = clamp(cx, 8.0, max(8.0, win_w - POPUP_CARD_W - 8.0))
+	cy = clamp(cy, layer.TOOLBAR_H + 6.0, max_y)
+
+	return Popup_Rects {
+		card       = {cx, cy, POPUP_CARD_W, POPUP_CARD_H},
+		input      = {cx + 10.0, cy + 50.0, POPUP_CARD_W - 72.0, 26.0},
+		btn_dec    = {cx + POPUP_CARD_W - 58.0, cy + 50.0, 22.0, 26.0},
+		btn_inc    = {cx + POPUP_CARD_W - 32.0, cy + 50.0, 22.0, 26.0},
+		btn_apply  = {cx + 10.0, cy + 84.0, 70.0, 26.0},
+		btn_reset  = {cx + 86.0, cy + 84.0, 66.0, 26.0},
+		btn_cancel = {cx + 158.0, cy + 84.0, 64.0, 26.0},
+	}
+}
+
+@(private = "file")
 popup_set_value_str :: proc(popup: ^Layout_Popup, val: f32) {
 	buf: [32]u8
 	s := format_popup_val(buf[:], val)
@@ -62,83 +83,39 @@ popup_sel_range :: proc(popup: ^Layout_Popup) -> (lo, hi: int, has_sel: bool) {
 	return min(a, b), max(a, b), true
 }
 
-@(private = "file")
-compute_popup_rects :: proc(
-	popup: Layout_Popup,
-	cam: layer.Camera,
-	win_w, win_h: f32,
-) -> Popup_Rects {
-	anchor_s := layer.world_to_screen(cam, win_w, win_h, popup.anchor_world)
-	cx := anchor_s.x - POPUP_CARD_W * 0.5
-	cy := anchor_s.y + 12.0
-	max_y := max(layer.TOOLBAR_H + 6.0, win_h - layer.STATUS_H - POPUP_CARD_H - 6.0)
-	if cy > max_y {
-		cy = anchor_s.y - POPUP_CARD_H - 12.0
-	}
-	cx = clamp(cx, 8.0, max(8.0, win_w - POPUP_CARD_W - 8.0))
-	cy = clamp(cy, layer.TOOLBAR_H + 6.0, max_y)
-
-	return Popup_Rects {
-		card       = {cx, cy, POPUP_CARD_W, POPUP_CARD_H},
-		input      = {cx + 10.0, cy + 50.0, POPUP_CARD_W - 72.0, 26.0},
-		btn_dec    = {cx + POPUP_CARD_W - 58.0, cy + 50.0, 22.0, 26.0},
-		btn_inc    = {cx + POPUP_CARD_W - 32.0, cy + 50.0, 22.0, 26.0},
-		btn_apply  = {cx + 10.0, cy + 84.0, 70.0, 26.0},
-		btn_reset  = {cx + 86.0, cy + 84.0, 66.0, 26.0},
-		btn_cancel = {cx + 158.0, cy + 84.0, 64.0, 26.0},
-	}
-}
-
-open_layout_popup :: proc(
+popup_open :: proc(
 	popup: ^Layout_Popup,
-	s: ^score.Score,
-	atlas: ^layer.Glyph_Atlas,
-	target: score.Layout_Target,
-) -> bool {
-	metrics, ok := score.layout_target_metrics(s, atlas, target)
-	if !ok {
-		return false
-	}
+	title: string,
+	cur_val, default_val, min_val, max_val: f32,
+	anchor_world: [2]f32,
+) {
 	popup^ = Layout_Popup {
 		active       = true,
-		target       = target,
-		cur_val      = metrics.cur_val,
-		default_val  = metrics.default_val,
-		min_val      = metrics.min_val,
-		max_val      = metrics.max_val,
-		anchor_world = metrics.world_pos,
+		cur_val      = cur_val,
+		default_val  = default_val,
+		min_val      = min_val,
+		max_val      = max_val,
+		anchor_world = anchor_world,
 	}
-	popup_set_value_str(popup, metrics.cur_val)
-	return true
+	tlen := min(len(title), len(popup.title_buf))
+	copy(popup.title_buf[:tlen], title[:tlen])
+	popup.title_len = tlen
+	popup_set_value_str(popup, cur_val)
 }
 
-close_layout_popup :: proc(popup: ^Layout_Popup) {
+popup_close :: proc(popup: ^Layout_Popup) {
 	popup^ = {}
 }
 
 @(private = "file")
-popup_commit_value :: proc(
-	popup: ^Layout_Popup,
-	s: ^score.Score,
-	atlas: ^layer.Glyph_Atlas,
-) -> bool {
+popup_parse_value :: proc(popup: ^Layout_Popup) -> (f32, bool) {
 	trimmed := strings.trim_space(layer.text_buf_str(&popup.input))
-	val, ok := strconv.parse_f32(trimmed)
-	if !ok {
-		return false
-	}
-	changed := score.apply_layout_target_value(s, atlas, popup.target, val)
-	if changed {
-		score.save_score(s)
-	}
-	close_layout_popup(popup)
-	return true
+	return strconv.parse_f32(trimmed)
 }
 
 @(private = "file")
 popup_step_value :: proc(popup: ^Layout_Popup, delta: f32) {
-	trimmed := strings.trim_space(layer.text_buf_str(&popup.input))
-	base, ok := strconv.parse_f32(trimmed)
+	base, ok := popup_parse_value(popup)
 	if !ok {
 		base = popup.cur_val
 	}
@@ -214,28 +191,25 @@ popup_paste_from_clipboard :: proc(popup: ^Layout_Popup) -> bool {
 	return popup_insert_numeric_bytes(popup, clip_buf[:n])
 }
 
-handle_layout_popup_event :: proc(
-	event: win.Event,
+popup_handle_event :: proc(
 	popup: ^Layout_Popup,
-	s: ^score.Score,
-	fonts: ^layer.Fonts,
-	cam: layer.Camera,
+	event: win.Event,
+	text_atlas: ^layer.Glyph_Atlas,
+	anchor_screen: [2]f32,
 	win_w, win_h: f32,
-) -> (
-	handled: bool,
-	redraw: bool,
-) {
+) -> Popup_Event_Result {
 	if !popup.active {
-		return false, false
+		return {}
 	}
 
 	#partial switch e in event {
 	case win.Event_Text_Input:
 		if win.ctrl_held() {
-			return true, false
+			return {handled = true}
 		}
 		text := e.text
-		return true, popup_insert_numeric_bytes(popup, text[:e.len])
+		changed := popup_insert_numeric_bytes(popup, text[:e.len])
+		return {handled = true, action = changed ? .Redraw : .None}
 
 	case win.Event_Key_Down:
 		if e.ctrl {
@@ -243,133 +217,134 @@ handle_layout_popup_event :: proc(
 			case .A:
 				popup.sel_anchor = 0
 				popup.caret = popup.input.len
-				return true, true
+				return {handled = true, action = .Redraw}
 			case .C, .Insert:
 				popup_copy_to_clipboard(popup)
-				return true, false
+				return {handled = true}
 			case .X:
-				return true, popup_cut_to_clipboard(popup)
+				return {handled = true, action = popup_cut_to_clipboard(popup) ? .Redraw : .None}
 			case .V:
-				return true, popup_paste_from_clipboard(popup)
+				return {handled = true, action = popup_paste_from_clipboard(popup) ? .Redraw : .None}
 			}
 		}
 		if e.shift {
 			if e.key == .Insert {
-				return true, popup_paste_from_clipboard(popup)
+				return {handled = true, action = popup_paste_from_clipboard(popup) ? .Redraw : .None}
 			}
 			if e.key == .Delete {
-				return true, popup_cut_to_clipboard(popup)
+				return {handled = true, action = popup_cut_to_clipboard(popup) ? .Redraw : .None}
 			}
 		}
 		#partial switch e.key {
 		case .Escape:
-			close_layout_popup(popup)
-			return true, true
+			popup_close(popup)
+			return {handled = true, action = .Cancel}
 		case .Enter:
-			if popup_commit_value(popup, s, &fonts.music) {
-				return true, true
+			if val, ok := popup_parse_value(popup); ok {
+				popup_close(popup)
+				return {handled = true, action = .Apply, value = val}
 			}
-			return true, false
+			return {handled = true}
 		case .Up:
 			popup_step_value(popup, e.shift ? 5.0 : 1.0)
-			return true, true
+			return {handled = true, action = .Redraw}
 		case .Down:
 			popup_step_value(popup, e.shift ? -5.0 : -1.0)
-			return true, true
+			return {handled = true, action = .Redraw}
 		case .Backspace:
 			if lo, hi, has_sel := popup_sel_range(popup); has_sel {
 				layer.text_buf_delete_range(&popup.input, lo, hi)
 				popup.caret = lo
 				popup.sel_anchor = lo
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
 			if layer.text_buf_backspace(&popup.input, &popup.caret, e.ctrl) {
 				popup.sel_anchor = popup.caret
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
-			return true, false
+			return {handled = true}
 		case .Delete:
 			if lo, hi, has_sel := popup_sel_range(popup); has_sel {
 				layer.text_buf_delete_range(&popup.input, lo, hi)
 				popup.caret = lo
 				popup.sel_anchor = lo
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
 			if layer.text_buf_delete(&popup.input, &popup.caret) {
 				popup.sel_anchor = popup.caret
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
-			return true, false
+			return {handled = true}
 		case .Left:
 			if e.shift {
 				if popup.caret > 0 {
 					popup.caret -= 1
-					return true, true
+					return {handled = true, action = .Redraw}
 				}
-				return true, false
+				return {handled = true}
 			}
 			if lo, _, has_sel := popup_sel_range(popup); has_sel {
 				popup.caret = lo
 				popup.sel_anchor = lo
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
 			if popup.caret > 0 {
 				popup.caret -= 1
 				popup.sel_anchor = popup.caret
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
-			return true, false
+			return {handled = true}
 		case .Right:
 			if e.shift {
 				if popup.caret < popup.input.len {
 					popup.caret += 1
-					return true, true
+					return {handled = true, action = .Redraw}
 				}
-				return true, false
+				return {handled = true}
 			}
 			if _, hi, has_sel := popup_sel_range(popup); has_sel {
 				popup.caret = hi
 				popup.sel_anchor = hi
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
 			if popup.caret < popup.input.len {
 				popup.caret += 1
 				popup.sel_anchor = popup.caret
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
-			return true, false
+			return {handled = true}
 		case .Home:
 			popup.caret = 0
 			if !e.shift {
 				popup.sel_anchor = 0
 			}
-			return true, true
+			return {handled = true, action = .Redraw}
 		case .End:
 			popup.caret = popup.input.len
 			if !e.shift {
 				popup.sel_anchor = popup.caret
 			}
-			return true, true
+			return {handled = true, action = .Redraw}
 		}
-		return true, false
+		return {handled = true}
 
 	case win.Event_Mouse_Down:
 		mx := f32(e.x)
 		my := f32(e.y)
-		rects := compute_popup_rects(popup^, cam, win_w, win_h)
+		rects := compute_popup_rects(anchor_screen, win_w, win_h)
 		if layer.rect_contains(rects.card, mx, my) {
 			if e.button != .Left {
-				return true, false
+				return {handled = true}
 			}
 			if layer.rect_contains(rects.input, mx, my) {
 				if e.clicks >= 2 {
 					popup.sel_anchor = 0
 					popup.caret = popup.input.len
 					popup.selecting_text = false
-					return true, true
+					return {handled = true, action = .Redraw}
 				}
 				next_caret := layer.caret_from_click(
-					&fonts.text,
+					text_atlas,
 					layer.text_buf_str(&popup.input),
 					rects.input.x + POPUP_PAD_X,
 					mx,
@@ -380,50 +355,49 @@ handle_layout_popup_event :: proc(
 				}
 				popup.caret = next_caret
 				popup.selecting_text = true
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
 			if layer.rect_contains(rects.btn_dec, mx, my) {
 				popup_step_value(popup, win.shift_held() ? -5.0 : -1.0)
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
 			if layer.rect_contains(rects.btn_inc, mx, my) {
 				popup_step_value(popup, win.shift_held() ? 5.0 : 1.0)
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
 			if layer.rect_contains(rects.btn_apply, mx, my) {
-				popup_commit_value(popup, s, &fonts.music)
-				return true, true
+				if val, ok := popup_parse_value(popup); ok {
+					popup_close(popup)
+					return {handled = true, action = .Apply, value = val}
+				}
+				return {handled = true}
 			}
 			if layer.rect_contains(rects.btn_reset, mx, my) {
-				if score.reset_layout_target(s, &fonts.music, popup.target) {
-					score.save_score(s)
-				}
-				close_layout_popup(popup)
-				return true, true
+				popup_close(popup)
+				return {handled = true, action = .Reset}
 			}
 			if layer.rect_contains(rects.btn_cancel, mx, my) {
-				close_layout_popup(popup)
-				return true, true
+				popup_close(popup)
+				return {handled = true, action = .Cancel}
 			}
-			return true, false
+			return {handled = true}
 		}
 
-		// Click outside closes the current popup; right-clicking another box opens it directly
-		close_layout_popup(popup)
-		if e.button == .Right && my > layer.TOOLBAR_H && my < win_h - layer.STATUS_H {
-			world := layer.screen_to_world(cam, win_w, win_h, {mx, my})
-			box_target := score.hit_test_layout_box(s, &fonts.music, world)
-			if box_target.kind != .None {
-				open_layout_popup(popup, s, &fonts.music, box_target)
+		popup_close(popup)
+		if e.button == .Right {
+			return {
+				handled   = true,
+				action    = .Outside_Right_Click,
+				click_pos = {mx, my},
 			}
 		}
-		return true, true
+		return {handled = true, action = .Cancel}
 
 	case win.Event_Mouse_Move:
 		if popup.selecting_text {
-			rects := compute_popup_rects(popup^, cam, win_w, win_h)
+			rects := compute_popup_rects(anchor_screen, win_w, win_h)
 			next_caret := layer.caret_from_click(
-				&fonts.text,
+				text_atlas,
 				layer.text_buf_str(&popup.input),
 				rects.input.x + POPUP_PAD_X,
 				f32(e.x),
@@ -431,21 +405,21 @@ handle_layout_popup_event :: proc(
 			)
 			if next_caret != popup.caret {
 				popup.caret = next_caret
-				return true, true
+				return {handled = true, action = .Redraw}
 			}
-			return true, false
+			return {handled = true}
 		}
-		return false, false
+		return {}
 
 	case win.Event_Mouse_Up:
 		if e.button == .Left && popup.selecting_text {
 			popup.selecting_text = false
-			return true, false
+			return {handled = true}
 		}
-		return false, false
+		return {}
 	}
 
-	return false, false
+	return {}
 }
 
 @(private = "file")
@@ -467,39 +441,21 @@ draw_popup_btn :: proc(
 draw_layout_popup :: proc(
 	l: ^layer.Layer,
 	popup: ^Layout_Popup,
-	fonts: ^layer.Fonts,
-	cam: layer.Camera,
+	text_atlas: ^layer.Glyph_Atlas,
+	anchor_screen: [2]f32,
 	win_w, win_h: f32,
 ) {
 	if !popup.active {
 		return
 	}
-	text_atlas := &fonts.text
-	rects := compute_popup_rects(popup^, cam, win_w, win_h)
+	rects := compute_popup_rects(anchor_screen, win_w, win_h)
 	c := rects.card
 
-	// Drop shadow + card container
 	layer.draw_rect(l, c.x + 3.0, c.y + 4.0, c.w, c.h, {0.0, 0.0, 0.0, 0.44})
 	layer.draw_rect(l, c, {0.14, 0.15, 0.18, 0.98})
 	layer.draw_rect_outline(l, c, 1.2, {0.30, 0.58, 0.96, 0.95})
 
-	title_buf: [64]u8
-	title_str: string
-	if popup.target.kind == .Note_Handle {
-		title_str = fmt.bprintf(
-			title_buf[:],
-			"Note Position (Bar %d, #%d)",
-			popup.target.measure_idx + 1,
-			popup.target.entry_idx + 1,
-		)
-	}
-	else {
-		title_str = fmt.bprintf(
-			title_buf[:],
-			"Bar %d Barline / Width",
-			popup.target.measure_idx + 1,
-		)
-	}
+	title_str := string(popup.title_buf[:popup.title_len])
 	layer.draw_text(
 		l,
 		text_atlas,
@@ -530,7 +486,6 @@ draw_layout_popup :: proc(
 		{0.68, 0.73, 0.80, 1.0},
 	)
 
-	// Numeric input box
 	ir := rects.input
 	layer.draw_rect(l, ir, {0.09, 0.10, 0.13, 1.0})
 	layer.draw_rect_outline(l, ir, 1.4, {0.28, 0.56, 0.95, 1.0})
