@@ -302,6 +302,8 @@ wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 					key = .Minus
 				case .EQUALS:
 					key = .Equals
+				case .PERIOD, .KP_PERIOD:
+					key = .Period
 				}
 				append(
 					&w.events,

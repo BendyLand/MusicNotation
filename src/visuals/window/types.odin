@@ -45,6 +45,7 @@ Key :: enum {
 	U,
 	Minus,
 	Equals,
+	Period,
 }
 
 Mouse_Button :: enum {

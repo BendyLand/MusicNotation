@@ -501,6 +501,11 @@ handle_editor_event :: proc(
 				tool.is_rest = !tool.is_rest
 			}
 			res.redraw = true
+		case .Period:
+			reset_editor_interaction(s, drag)
+			score.toggle_dot(tool)
+			sel^ = {}
+			res.redraw = true
 		case .Minus:
 			reset_editor_interaction(s, drag)
 			score.toggle_accidental(tool, .Flat)
@@ -643,6 +648,7 @@ handle_editor_event :: proc(
 						&layout,
 						&fonts.music,
 						tool.duration,
+						tool.is_dotted,
 						tool.is_rest,
 						tool.accidental,
 						world,
@@ -651,6 +657,7 @@ handle_editor_event :: proc(
 						s,
 						target,
 						tool.duration,
+						tool.is_dotted,
 						tool.is_rest,
 						tool.accidental,
 					) {

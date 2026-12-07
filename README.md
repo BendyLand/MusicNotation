@@ -38,6 +38,7 @@ lash run
 | **`B` / Toolbar Barline Button** | Open graphical barline picker popup menu (Single Thin, Single Thick, Double Thin, Final, Double Thick, Dashed, Forward Repeat, End Repeat, Start/End Repeat, Invisible) |
 | **`1` – `6`** | Switch to Note Entry with Whole, Half, Quarter, 8th, 16th, or 32nd duration |
 | **`R`** | Toggle rest input |
+| **`.` / Toolbar Dot Button** | Toggle dotted note / rest duration |
 | **`-` / `N` / `=`** | Toggle Flat, Natural, or Sharp accidental override |
 | **`Backspace` / `Delete`** | Pop last entry (Note Entry), clear measure (Select), or reset hovered barline/note spacing (Layout) |
 | **`Ctrl + S`** | Save score to `demo.toml` |

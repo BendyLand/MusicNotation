@@ -647,12 +647,13 @@ draw_note_cursor :: proc(
 	em_size := space * 4.0
 	if target.kind == .None {
 		idle_ghost := [4]f32{0.18, 0.48, 0.92, 0.45}
+		idle_dots := tool.is_dotted ? 1 : 0
 		if tool.is_rest {
 			layer.draw_rest(
 				l,
 				atlas,
 				tool.duration,
-				0,
+				idle_dots,
 				world_pos.x,
 				world_pos.y - 2.0 * space,
 				space,
@@ -670,6 +671,8 @@ draw_note_cursor :: proc(
 				world_pos.y,
 				space,
 				idle_ghost,
+				idle_dots,
+				false,
 			)
 		}
 		return
@@ -712,7 +715,18 @@ draw_note_cursor :: proc(
 		acc_w := layer.glyph_advance(atlas, acc_cp, em_size)
 		layer.draw_glyph(l, atlas, acc_cp, head_x - acc_w - space * 0.25, cy, em_size, ghost_color)
 	}
-	layer.draw_note_symbol(l, atlas, preview_kind, stem_up, target.cx, cy, space, ghost_color)
+	layer.draw_note_symbol(
+		l,
+		atlas,
+		preview_kind,
+		stem_up,
+		target.cx,
+		cy,
+		space,
+		ghost_color,
+		target.will_delete ? 0 : preview_dots,
+		target.staff_step % 2 == 0,
+	)
 }
 
 draw_layout_overlay :: proc(

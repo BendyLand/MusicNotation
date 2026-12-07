@@ -129,6 +129,7 @@ Layout_Target_Metrics :: struct {
 Editor_Tool :: struct {
 	mode:       Edit_Mode,
 	duration:   theory.Note_Kind,
+	is_dotted:  bool,
 	is_rest:    bool,
 	accidental: theory.Accidental_Override,
 }

@@ -45,6 +45,10 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 		}
 		return .Tool_Changed
 	}
+	if hit(mx, BTN_DOT_X) {
+		score.toggle_dot(tool)
+		return .Tool_Changed
+	}
 	acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
 	for mode, i in acc_modes {
 		if hit(mx, BTN_ACC_X0 + f32(i) * BTN_STEP_X) {
@@ -125,7 +129,7 @@ draw_ui :: proc(
 	layer.draw_rect_outline(l, npx, npy, 12.0, 16.0, 1.5, fg_idle)
 	layer.draw_rect(l, npx + 3.5, npy + 7.25, 5.0, 1.5, fg_idle)
 	layer.draw_rect(l, npx + 5.25, npy + 5.5, 1.5, 5.0, fg_idle)
-	layer.draw_rect(l, BTN_NEW_X + BTN_SIZE + 5.0, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
+	layer.draw_rect(l, BTN_NEW_X + BTN_SIZE + 4.5, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
 
 	// Play / Stop button
 	layer.draw_rect(l, BTN_PLAY_X, BTN_Y, BTN_SIZE, BTN_SIZE, is_playing ? bg_active : bg_idle)
@@ -147,7 +151,7 @@ draw_ui :: proc(
 	}
 	layer.draw_rect(
 		l,
-		BTN_PLAY_X + BTN_SIZE + 5.0,
+		BTN_PLAY_X + BTN_SIZE + 4.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -189,7 +193,7 @@ draw_ui :: proc(
 	layer.draw_rect(l, BTN_LAYOUT_X + BTN_SIZE - 8.0, ay - 3.0, 1.5, 6.0, lay_col)
 	layer.draw_rect(
 		l,
-		BTN_LAYOUT_X + BTN_SIZE + 5.0,
+		BTN_LAYOUT_X + BTN_SIZE + 4.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -225,7 +229,22 @@ draw_ui :: proc(
 		rest_em,
 		rest_active ? fg_active : fg_idle,
 	)
-	layer.draw_rect(l, BTN_REST_X + BTN_SIZE + 5.0, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
+
+	// Augmentation Dot Toggle button
+	dot_active := tool.mode == .Note_Entry && tool.is_dotted
+	dot_armed := tool.mode != .Note_Entry && tool.is_dotted
+	dot_bg := dot_active ? bg_active : (dot_armed ? bg_armed : bg_idle)
+	layer.draw_rect(l, BTN_DOT_X, BTN_Y, BTN_SIZE, BTN_SIZE, dot_bg)
+	layer.draw_glyph_centered(
+		l,
+		atlas,
+		theory.SMUFL_AUGMENTATION_DOT,
+		BTN_DOT_X + BTN_SIZE * 0.5,
+		BTN_Y + BTN_SIZE * 0.5,
+		54.0,
+		dot_active ? fg_active : fg_idle,
+	)
+	layer.draw_rect(l, BTN_DOT_X + BTN_SIZE + 4.5, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
 
 	// 3 Accidental Override buttons
 	acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
@@ -262,7 +281,7 @@ draw_ui :: proc(
 	}
 	layer.draw_rect(
 		l,
-		BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + 5.0,
+		BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + 4.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -285,7 +304,7 @@ draw_ui :: proc(
 	layer.draw_rect(l, BTN_REM_BAR_X + 10.5, BTN_Y + 13.25, 7.0, 1.5, rem_col)
 	layer.draw_rect(
 		l,
-		BTN_REM_BAR_X + BTN_SIZE + 5.0,
+		BTN_REM_BAR_X + BTN_SIZE + 4.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -367,7 +386,7 @@ draw_ui :: proc(
 	layer.draw_rect(l, tri_x + 0.5, tri_y + 2.4, 1.0, 1.2, bar_col)
 	layer.draw_rect(
 		l,
-		BTN_BARLINE_X + BTN_SIZE + 5.0,
+		BTN_BARLINE_X + BTN_SIZE + 4.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -415,7 +434,7 @@ draw_ui :: proc(
 	}
 	layer.draw_rect(
 		l,
-		BTN_TRANSPOSE_X + BTN_SIZE + 5.0,
+		BTN_TRANSPOSE_X + BTN_SIZE + 4.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -585,6 +604,7 @@ draw_scene :: proc(
 				&layout,
 				&fonts.music,
 				tool.duration,
+				tool.is_dotted,
 				tool.is_rest,
 				tool.accidental,
 				world_mouse,

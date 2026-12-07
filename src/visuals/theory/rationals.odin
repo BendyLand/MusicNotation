@@ -65,8 +65,12 @@ rational_to_f32 :: proc(r: Rational) -> f32 {
 	return f32(r.num) / f32(r.den)
 }
 
-note_kind_to_rational :: proc(kind: Note_Kind) -> Rational {
-	return NOTE_KIND_RATIONALS[kind]
+note_kind_to_rational :: proc(kind: Note_Kind, is_dotted: bool = false) -> Rational {
+	base := NOTE_KIND_RATIONALS[kind]
+	if !is_dotted {
+		return base
+	}
+	return rational_reduce({base.num * 3, base.den * 2})
 }
 
 measure_capacity :: proc(meta: Measure_Meta) -> Rational {
@@ -150,10 +154,40 @@ rational_sub :: proc(a, b: Rational) -> Rational {
 	return rational_add(a, {-b.num, b.den})
 }
 
-largest_standard_dur_le :: proc(rem: Rational) -> (Rational, bool) {
-	for c in NOTE_KIND_RATIONALS {
-		if rational_cmp(c, rem) <= 0 {
-			return c, true
+largest_standard_dur_le :: proc(
+	rem: Rational,
+	allow_dotted: bool = false,
+) -> (
+	Rational,
+	bool,
+) {
+	if allow_dotted {
+		@(static, rodata)
+		dotted_and_plain := [12]Rational {
+			{3, 2},
+			{1, 1},
+			{3, 4},
+			{1, 2},
+			{3, 8},
+			{1, 4},
+			{3, 16},
+			{1, 8},
+			{3, 32},
+			{1, 16},
+			{3, 64},
+			{1, 32},
+		}
+		for c in dotted_and_plain {
+			if rational_cmp(c, rem) <= 0 {
+				return c, true
+			}
+		}
+	}
+	else {
+		for c in NOTE_KIND_RATIONALS {
+			if rational_cmp(c, rem) <= 0 {
+				return c, true
+			}
 		}
 	}
 	if rem.num > 0 && rem.den > 0 {
@@ -176,21 +210,21 @@ inject_remainder_rests :: proc(entries: ^[dynamic]Entry, insert_idx: int, rem: R
 		return
 	}
 	idx := insert_idx
-	if norm.den <= 32 && (32 % norm.den) == 0 {
-		ticks := norm.num * (32 / norm.den)
-		units := [6]i32{1, 2, 4, 8, 16, 32}
+	if norm.den <= 64 && (64 % norm.den) == 0 {
+		ticks := norm.num * (64 / norm.den)
+		units := [7]i32{1, 2, 4, 8, 16, 32, 64}
 		for u in units {
 			if (ticks & u) != 0 {
-				dur := rational_reduce({u, 32})
+				dur := rational_reduce({u, 64})
 				inject_at(entries, idx, Entry{duration = dur})
 				idx += 1
 				ticks -= u
 			}
 		}
-		for ticks >= 32 {
+		for ticks >= 64 {
 			inject_at(entries, idx, Entry{duration = {1, 1}})
 			idx += 1
-			ticks -= 32
+			ticks -= 64
 		}
 	}
 	else {

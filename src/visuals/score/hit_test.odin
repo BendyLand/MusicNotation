@@ -145,6 +145,7 @@ resolve_note_target :: proc(
 	layout: ^Score_Layout,
 	atlas: ^layer.Glyph_Atlas,
 	tool_dur: theory.Note_Kind,
+	is_dotted: bool,
 	is_rest: bool,
 	acc_override: theory.Accidental_Override,
 	world_pos: [2]f32,
@@ -239,7 +240,7 @@ resolve_note_target :: proc(
 		staff_step   = staff_step,
 		clef         = staff.clef,
 	}
-	req_dur := theory.note_kind_to_rational(tool_dur)
+	req_dur := theory.note_kind_to_rational(tool_dur, is_dotted)
 	stop_idx := len(entries)
 	if best_idx >= 0 && (!has_room || best_dist <= layout.space * 1.35) {
 		target.kind = .Existing_Entry
@@ -247,7 +248,6 @@ resolve_note_target :: proc(
 		target.cx = best_cx
 		entry_dur := entries[best_idx].duration
 		if len(entries[best_idx].notes) == 0 &&
-		   !is_rest &&
 		   theory.rational_cmp(req_dur, entry_dur) < 0 {
 			target.effective_dur = req_dur
 		}
@@ -259,7 +259,7 @@ resolve_note_target :: proc(
 	else if has_room {
 		fit_dur, fit_ok := req_dur, true
 		if theory.rational_cmp(req_dur, rem) > 0 {
-			fit_dur, fit_ok = theory.largest_standard_dur_le(rem)
+			fit_dur, fit_ok = theory.largest_standard_dur_le(rem, is_dotted)
 		}
 		if !fit_ok {
 			return {}

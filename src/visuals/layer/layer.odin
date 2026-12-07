@@ -415,12 +415,21 @@ draw_note_symbol :: proc(
 	stem_up: bool,
 	cx, cy, space: f32,
 	color: [4]f32,
+	dots: int = 0,
+	on_line: bool = false,
 ) {
 	em_size := space * 4.0
 	head_cp := theory.notehead_glyph(kind)
 	head_w := glyph_advance(atlas, head_cp, em_size)
 	head_x := cx - head_w * 0.5
 	draw_glyph(l, atlas, head_cp, head_x, cy, em_size, color)
+	if dots > 0 {
+		dot_y := on_line ? cy - space * 0.5 : cy
+		for d in 0 ..< dots {
+			dot_x := head_x + head_w + space * (0.35 + f32(d) * 0.55)
+			draw_glyph(l, atlas, theory.SMUFL_AUGMENTATION_DOT, dot_x, dot_y, em_size, color)
+		}
+	}
 	if kind != .Whole {
 		stem_thick := max(0.7, space * 0.12)
 		stem_len := space * 3.5
@@ -442,6 +451,26 @@ draw_note_symbol :: proc(
 			draw_glyph(l, atlas, flag_cp, stem_x, tip_y, em_size, color)
 		}
 	}
+}
+
+draw_glyph_centered :: proc(
+	l: ^Layer,
+	atlas: ^Glyph_Atlas,
+	cp: rune,
+	cx, cy, em_size: f32,
+	color: [4]f32,
+) {
+	if atlas == nil {
+		return
+	}
+	if g, ok := atlas.glyphs[cp]; ok && g.x1 > g.x0 {
+		ox := cx - (g.x0 + g.x1) * 0.5 * em_size
+		oy := cy - (g.y0 + g.y1) * 0.5 * em_size
+		draw_glyph(l, atlas, cp, ox, oy, em_size, color)
+		return
+	}
+	adv := glyph_advance(atlas, cp, em_size)
+	draw_glyph(l, atlas, cp, cx - adv * 0.5, cy, em_size, color)
 }
 
 draw_text_centered :: proc(

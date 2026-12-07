@@ -16,6 +16,16 @@ toggle_accidental :: proc(tool: ^Editor_Tool, target: theory.Accidental_Override
 	}
 }
 
+toggle_dot :: proc(tool: ^Editor_Tool) {
+	if tool.mode != .Note_Entry {
+		tool.mode = .Note_Entry
+		tool.is_dotted = true
+	}
+	else {
+		tool.is_dotted = !tool.is_dotted
+	}
+}
+
 toggle_concert_pitch :: proc(s: ^Score) -> bool {
 	s.concert_pitch = !s.concert_pitch
 	return true
@@ -289,6 +299,7 @@ apply_note_target :: proc(
 	s: ^Score,
 	target: Note_Target,
 	tool_dur: theory.Note_Kind,
+	is_dotted: bool,
 	is_rest: bool,
 	acc_override: theory.Accidental_Override,
 ) -> bool {
@@ -316,8 +327,17 @@ apply_note_target :: proc(
 		}
 		v := &sm.voices[0]
 		entry := &v.entries[target.entry_idx]
+		req_dur := theory.note_kind_to_rational(tool_dur, is_dotted)
 		if is_rest {
 			if len(entry.notes) == 0 {
+				old_dur := entry.duration
+				if theory.rational_cmp(req_dur, old_dur) < 0 {
+					entry.duration = req_dur
+					entry.x_offset = 0.0
+					rem := theory.rational_sub(old_dur, req_dur)
+					theory.inject_remainder_rests(&v.entries, target.entry_idx + 1, rem)
+					return true
+				}
 				return false
 			}
 			clear(&entry.notes)
@@ -326,7 +346,6 @@ apply_note_target :: proc(
 		}
 		if len(entry.notes) == 0 {
 			old_dur := entry.duration
-			req_dur := theory.note_kind_to_rational(tool_dur)
 			entry.x_offset = 0.0
 			if theory.rational_cmp(req_dur, old_dur) < 0 {
 				entry.duration = req_dur
