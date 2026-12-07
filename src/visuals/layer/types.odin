@@ -128,6 +128,7 @@ Renderer :: struct {
 	program:     u32,
 	vao:         u32,
 	vbo:         u32,
+	blank_tex:   u32,
 	proj_loc:    i32,
 	atlas_loc:   i32,
 	layers:      [MAX_LAYERS]Layer,

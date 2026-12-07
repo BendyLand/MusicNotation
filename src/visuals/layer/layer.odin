@@ -82,6 +82,17 @@ renderer_init :: proc() -> (r: Renderer, ok: bool) {
 
 	gl.BindVertexArray(0)
 
+	white_px := [1]u8{255}
+	gl.GenTextures(1, &r.blank_tex)
+	gl.BindTexture(gl.TEXTURE_2D, r.blank_tex)
+	gl.PixelStorei(gl.UNPACK_ALIGNMENT, 1)
+	gl.TexImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, &white_px[0])
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+	gl.TexParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+	gl.BindTexture(gl.TEXTURE_2D, 0)
+
 	gl.Disable(gl.DEPTH_TEST)
 	gl.Enable(gl.BLEND)
 	gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
@@ -92,6 +103,10 @@ renderer_init :: proc() -> (r: Renderer, ok: bool) {
 renderer_destroy :: proc(r: ^Renderer) {
 	for &l in r.layers {
 		delete(l.verts)
+	}
+	if r.blank_tex != 0 {
+		gl.DeleteTextures(1, &r.blank_tex)
+		r.blank_tex = 0
 	}
 	gl.DeleteBuffers(1, &r.vbo)
 	gl.DeleteVertexArrays(1, &r.vao)
@@ -120,6 +135,9 @@ renderer_flush :: proc(r: ^Renderer, cam: Camera, win_w, win_h: f32) {
 		1,
 	)
 
+	gl.Disable(gl.DEPTH_TEST)
+	gl.Enable(gl.BLEND)
+	gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
 	gl.UseProgram(r.program)
 	gl.Uniform1i(r.atlas_loc, 0)
 	gl.ActiveTexture(gl.TEXTURE0)
@@ -157,9 +175,7 @@ renderer_flush :: proc(r: ^Renderer, cam: Camera, win_w, win_h: f32) {
 			}
 		}
 		if run_start < vert_count {
-			if cur_tex != 0 {
-				gl.BindTexture(gl.TEXTURE_2D, cur_tex)
-			}
+			gl.BindTexture(gl.TEXTURE_2D, cur_tex != 0 ? cur_tex : r.blank_tex)
 			gl.DrawArrays(gl.TRIANGLES, i32(run_start), i32(vert_count - run_start))
 		}
 	}

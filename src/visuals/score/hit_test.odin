@@ -233,12 +233,13 @@ resolve_note_target :: proc(
 		}
 	}
 	target := Note_Target {
-		part_idx     = part_idx,
-		staff_idx    = staff_idx,
-		measure_idx  = measure_idx,
-		top_center_y = top_center_y,
-		staff_step   = staff_step,
-		clef         = staff.clef,
+		part_idx       = part_idx,
+		staff_idx      = staff_idx,
+		measure_idx    = measure_idx,
+		match_note_idx = -1,
+		top_center_y   = top_center_y,
+		staff_step     = staff_step,
+		clef           = staff.clef,
 	}
 	req_dur := theory.note_kind_to_rational(tool_dur, is_dotted)
 	stop_idx := len(entries)
@@ -303,18 +304,190 @@ resolve_note_target :: proc(
 	target.pitch = theory.transpose_pitch(target.written_pitch, -d_to_written, -c_to_written)
 	target.draw_acc = !is_rest && (written_alter != active_alter)
 	if target.kind == .Existing_Entry && !is_rest {
-		for n in entries[target.entry_idx].notes {
+		for n, n_idx in entries[target.entry_idx].notes {
 			disp_p := theory.transpose_pitch(n.pitch, d_to_written, c_to_written)
 			if disp_p.step == target.written_pitch.step &&
 			   disp_p.octave == target.written_pitch.octave {
+				target.match_note_idx = n_idx
 				if acc_override == .None || disp_p.alter == target.written_pitch.alter {
-					target.will_delete = true
+					target.will_select = true
 				}
 				break
 			}
 		}
 	}
 	return target
+}
+
+resolve_erase_target :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+	include_rests: bool = true,
+) -> Erase_Target {
+	space := layout.space
+	em_size := space * 4.0
+	disp_transposed := !s.concert_pitch
+	spans: [MAX_VOICE_ENTRIES]Entry_Span
+
+	best_note := Erase_Target{}
+	best_note_dist_sq := max(f32)
+	best_rest := Erase_Target{}
+	best_rest_dist_sq := max(f32)
+
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		if world_pos.y < sys.y - space * 5.5 ||
+		   world_pos.y > sys.y + layout.system_h + space * 5.5 {
+			continue
+		}
+		staff_y := sys.y
+		for &part, p_idx in s.parts {
+			for &staff, s_idx in part.staves {
+				if world_pos.y >= staff_y - space * 5.5 &&
+				   world_pos.y <= staff_y + layout.staff_h + space * 5.5 {
+					top_center_y := staff_y + layout.line_thick * 0.5
+					for m_idx in sys.start_measure ..< min(sys.end_measure, len(staff.measures)) {
+						bx, bw := measure_x_and_w(layout, m_idx)
+						if world_pos.x < bx - space * 1.2 || world_pos.x > bx + bw + space * 1.2 {
+							continue
+						}
+						sm := &staff.measures[m_idx]
+						left_inset, right_inset := measure_barline_insets(
+							s,
+							m_idx,
+							sys.start_measure,
+							sys.end_measure,
+							space,
+						)
+						notes_x0, usable_w := staff_measure_notes_bounds(
+							&staff,
+							m_idx,
+							sys.start_measure,
+							bx,
+							bw,
+							space,
+							part.transpose.diatonic,
+							part.transpose.chromatic,
+							disp_transposed,
+							atlas,
+							right_inset,
+							left_inset,
+						)
+						d_to_written, c_to_written, written_key := theory.effective_transposition(
+							part.transpose,
+							sm.meta.key_sig,
+							disp_transposed,
+						)
+						cap := theory.measure_capacity(sm.meta)
+						for &voice, v_idx in sm.voices {
+							n := compute_voice_entry_spans(
+								voice.entries[:],
+								notes_x0,
+								usable_w,
+								space,
+								cap,
+								staff.clef,
+								written_key,
+								d_to_written,
+								c_to_written,
+								atlas,
+								spans[:],
+							)
+							for e_idx in 0 ..< n {
+								entry := &voice.entries[e_idx]
+								cx := spans[e_idx].cx
+								kind, _ := theory.classify_duration(entry.duration)
+								if len(entry.notes) > 0 {
+									head_w := layer.glyph_advance(
+										atlas,
+										theory.notehead_glyph(kind),
+										em_size,
+									)
+									hit_rx := max(space * 1.0, head_w * 0.78)
+									hit_ry := space * 0.72
+									dx := abs(world_pos.x - cx)
+									if dx > hit_rx {
+										continue
+									}
+									for note, n_idx in entry.notes {
+										wp := theory.transpose_pitch(
+											note.pitch,
+											d_to_written,
+											c_to_written,
+										)
+										st := theory.pitch_to_staff_step(wp, staff.clef)
+										ncy := top_center_y + f32(st) * (space * 0.5)
+										dy := abs(world_pos.y - ncy)
+										if dy <= hit_ry {
+											dist_sq := dx * dx + dy * dy
+											if dist_sq < best_note_dist_sq {
+												best_note_dist_sq = dist_sq
+												best_note = Erase_Target {
+													valid        = true,
+													is_rest      = false,
+													part_idx     = p_idx,
+													staff_idx    = s_idx,
+													measure_idx  = m_idx,
+													voice_idx    = v_idx,
+													entry_idx    = e_idx,
+													note_idx     = n_idx,
+													cx           = cx,
+													cy           = ncy,
+													top_center_y = top_center_y,
+													staff_step   = st,
+												}
+											}
+										}
+									}
+								}
+								else if include_rests {
+									all_trailing_rests := true
+									for tail_i in e_idx ..< len(voice.entries) {
+										if len(voice.entries[tail_i].notes) > 0 {
+											all_trailing_rests = false
+											break
+										}
+									}
+									if all_trailing_rests {
+										rest_cy := top_center_y + 2.0 * space
+										dx := abs(world_pos.x - cx)
+										dy := abs(world_pos.y - rest_cy)
+										if dx <= space * 1.15 && dy <= space * 1.75 {
+											dist_sq := dx * dx + dy * dy
+											if dist_sq < best_rest_dist_sq {
+												best_rest_dist_sq = dist_sq
+												best_rest = Erase_Target {
+													valid        = true,
+													is_rest      = true,
+													part_idx     = p_idx,
+													staff_idx    = s_idx,
+													measure_idx  = m_idx,
+													voice_idx    = v_idx,
+													entry_idx    = e_idx,
+													note_idx     = -1,
+													cx           = cx,
+													cy           = rest_cy,
+													top_center_y = top_center_y,
+													staff_step   = 4,
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+				staff_y += layout.staff_step_y
+			}
+		}
+	}
+	if best_note.valid {
+		return best_note
+	}
+	return best_rest
 }
 
 hit_test_layout_box :: proc(

@@ -115,11 +115,32 @@ get_clipboard_text :: proc(dst: []u8) -> int {
 	return n
 }
 
-begin_frame :: proc(w: ^Window, clear_color: [4]f32) {
-	sdl.GL_GetDrawableSize(w.handle, &w.draw_w, &w.draw_h)
-	sdl.GetWindowSize(w.handle, &w.win_w, &w.win_h)
+@(private = "file")
+sync_window_dimensions :: proc(w: ^Window) {
+	qw, qh: i32
+	sdl.GetWindowSize(w.handle, &qw, &qh)
+	if qw > 0 && qh > 0 {
+		w.win_w = qw
+		w.win_h = qh
+	}
+	dw, dh: i32
+	sdl.GL_GetDrawableSize(w.handle, &dw, &dh)
+	if dw > 0 && dh > 0 {
+		w.draw_w = dw
+		w.draw_h = dh
+	}
+	else {
+		w.draw_w = w.win_w
+		w.draw_h = w.win_h
+	}
+}
 
-	gl.Viewport(0, 0, w.draw_w, w.draw_h)
+begin_frame :: proc(w: ^Window, clear_color: [4]f32) {
+	sync_window_dimensions(w)
+
+	if w.draw_w > 0 && w.draw_h > 0 {
+		gl.Viewport(0, 0, w.draw_w, w.draw_h)
+	}
 	gl.ClearColor(clear_color.r, clear_color.g, clear_color.b, clear_color.a)
 	gl.Clear(gl.COLOR_BUFFER_BIT)
 
@@ -150,12 +171,16 @@ create :: proc(
 	sdl.GL_SetAttribute(.MULTISAMPLEBUFFERS, 1)
 	sdl.GL_SetAttribute(.MULTISAMPLESAMPLES, 4)
 	init_w, init_h := compute_initial_size(target_w, target_h, min_w, min_h)
+	// Start at slightly smaller dummy dimensions first, then resize to the real page-sized
+	// portrait dimensions right after initial Wayland/libdecor mapping so the compositor honors it.
+	dummy_w := max(min_w, init_w - 32)
+	dummy_h := max(min_h, init_h - 32)
 	handle := sdl.CreateWindow(
 		title,
 		sdl.WINDOWPOS_CENTERED,
 		sdl.WINDOWPOS_CENTERED,
-		init_w,
-		init_h,
+		dummy_w,
+		dummy_h,
 		{.OPENGL, .RESIZABLE, .ALLOW_HIGHDPI, .HIDDEN},
 	)
 	if handle == nil {
@@ -182,16 +207,57 @@ create :: proc(
 		return {}, false
 	}
 	sdl.StopTextInput()
-	sdl.SetWindowMinimumSize(handle, init_w, init_h)
-	sdl.ShowWindow(handle)
+	sdl.SetWindowMinimumSize(handle, min_w, min_h)
 	w.handle = handle
 	w.gl_ctx = gl_ctx
 	w.renderer = renderer
 	w.min_w = min_w
 	w.min_h = min_h
-	sdl.GetWindowSize(handle, &w.win_w, &w.win_h)
-	sdl.GL_GetDrawableSize(handle, &w.draw_w, &w.draw_h)
+	w.target_w = init_w
+	w.target_h = init_h
+	w.win_w = dummy_w
+	w.win_h = dummy_h
+	w.draw_w = dummy_w
+	w.draw_h = dummy_h
+	sync_window_dimensions(&w)
 	return w, true
+}
+
+show :: proc(w: ^Window) {
+	if w.handle == nil {
+		return
+	}
+	sdl.ShowWindow(w.handle)
+	sdl.PumpEvents()
+	sync_window_dimensions(w)
+	w.resize_stage = 1
+	w.settle_frames = 16
+}
+
+@(private = "file")
+step_startup_resize :: proc(w: ^Window) -> bool {
+	if w.handle == nil || w.resize_stage == 0 {
+		return false
+	}
+	if w.resize_stage == 1 {
+		sdl.SetWindowMinimumSize(w.handle, w.target_w, w.target_h)
+		sdl.SetWindowSize(w.handle, w.target_w, w.target_h)
+		sdl.SetWindowPosition(w.handle, sdl.WINDOWPOS_CENTERED, sdl.WINDOWPOS_CENTERED)
+		sdl.PumpEvents()
+		sync_window_dimensions(w)
+		w.resize_stage = 2
+		w.settle_frames = max(w.settle_frames, 12)
+		return true
+	}
+	if w.resize_stage == 2 && w.settle_frames <= 6 {
+		sdl.SetWindowMinimumSize(w.handle, w.min_w, w.min_h)
+		sdl.PumpEvents()
+		sync_window_dimensions(w)
+		w.resize_stage = 0
+		w.settle_frames = max(w.settle_frames, 8)
+		return true
+	}
+	return false
 }
 
 destroy :: proc(w: ^Window) {
@@ -209,14 +275,27 @@ destroy :: proc(w: ^Window) {
 
 wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 	clear(&w.events)
+	did_step_resize := step_startup_resize(w)
+	eff_timeout := timeout_ms
+	if w.settle_frames > 0 && (eff_timeout < 0 || eff_timeout > 16) {
+		eff_timeout = 16
+	}
 	ev: sdl.Event
-	if timeout_ms < 0 {
+	if eff_timeout < 0 {
 		if !sdl.WaitEvent(&ev) {
 			return nil, false
 		}
 	}
 	else {
-		if !sdl.WaitEventTimeout(&ev, timeout_ms) {
+		if !sdl.WaitEventTimeout(&ev, eff_timeout) {
+			was_settling := w.settle_frames > 0
+			if was_settling {
+				w.settle_frames -= 1
+			}
+			if did_step_resize || was_settling {
+				sync_window_dimensions(w)
+				append(&w.events, Event_Redraw{})
+			}
 			return w.events[:], true
 		}
 	}
@@ -368,28 +447,55 @@ wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 			append(&w.events, Event_Mouse_Wheel{dy = ev.wheel.y})
 		case .WINDOWEVENT:
 			#partial switch ev.window.event {
-			case .EXPOSED, .FOCUS_GAINED:
-				if !w.unlocked_min_size {
-					sdl.SetWindowMinimumSize(w.handle, w.min_w, w.min_h)
-					w.unlocked_min_size = true
-				}
+			case .SHOWN,
+			     .EXPOSED,
+			     .MOVED,
+			     .MAXIMIZED,
+			     .RESTORED,
+			     .ENTER,
+			     .LEAVE,
+			     .FOCUS_GAINED,
+			     .FOCUS_LOST,
+			     .TAKE_FOCUS:
+				sync_window_dimensions(w)
+				w.settle_frames = max(w.settle_frames, 4)
 				append(&w.events, Event_Redraw{})
-			case .SIZE_CHANGED:
-				w.win_w = ev.window.data1
-				w.win_h = ev.window.data2
-				sdl.GL_GetDrawableSize(w.handle, &w.draw_w, &w.draw_h)
-				fmt.printfln(
-					"Resized: %dx%d (drawable: %dx%d)",
-					w.win_w,
-					w.win_h,
-					w.draw_w,
-					w.draw_h,
-				)
+			case .RESIZED, .SIZE_CHANGED:
+				if ev.window.data1 > 0 && ev.window.data2 > 0 {
+					w.win_w = ev.window.data1
+					w.win_h = ev.window.data2
+				}
+				sync_window_dimensions(w)
+				w.settle_frames = max(w.settle_frames, 4)
+				if ev.window.event == .SIZE_CHANGED {
+					fmt.printfln(
+						"Resized: %dx%d (drawable: %dx%d)",
+						w.win_w,
+						w.win_h,
+						w.draw_w,
+						w.draw_h,
+					)
+				}
 				append(&w.events, Event_Redraw{})
 			}
 		}
 		if !sdl.PollEvent(&ev) {
 			break
+		}
+	}
+	if did_step_resize || w.settle_frames > 0 {
+		if w.settle_frames > 0 {
+			w.settle_frames -= 1
+		}
+		has_redraw := false
+		for queued in w.events {
+			if _, is_r := queued.(Event_Redraw); is_r {
+				has_redraw = true
+				break
+			}
+		}
+		if !has_redraw {
+			append(&w.events, Event_Redraw{})
 		}
 	}
 	return w.events[:], true

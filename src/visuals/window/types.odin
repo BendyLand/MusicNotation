@@ -103,15 +103,17 @@ Event :: union {
 }
 
 Window :: struct {
-	handle:            ^sdl.Window,
-	gl_ctx:            sdl.GLContext,
-	renderer:          layer.Renderer,
-	min_w, min_h:      i32,
-	win_w, win_h:      i32,
-	draw_w, draw_h:    i32,
-	unlocked_min_size: bool,
-	text_input_active: bool,
-	events:            [dynamic]Event,
+	handle:             ^sdl.Window,
+	gl_ctx:             sdl.GLContext,
+	renderer:           layer.Renderer,
+	min_w, min_h:       i32,
+	target_w, target_h: i32,
+	win_w, win_h:       i32,
+	draw_w, draw_h:     i32,
+	resize_stage:       int,
+	settle_frames:      int,
+	text_input_active:  bool,
+	events:             [dynamic]Event,
 }
 
 Scene :: struct {

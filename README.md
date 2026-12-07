@@ -29,19 +29,21 @@ lash run
 
 | Input | Action |
 | :--- | :--- |
-| **Left Click / Drag** | Select measure (Select mode) / Place or remove note (Note Entry) / Drag barlines, note handles, & dynamic markings (Reposition mode) |
+| **Left Click / Drag** | Select measure (Select mode) / Place note or click placed note to select & edit it (Note Entry) / Erase placed notes (Eraser mode) / Drag barlines, note handles, & dynamic markings (Reposition mode) |
 | **Right / Double Click (Handle Box)** | Open numeric X/Y coordinate & barline style popup in Reposition mode |
 | **Right Drag** | Pan canvas |
 | **Mouse Wheel** | Zoom in / out (`0` to reset camera) |
 | **`Tab`** | Toggle Select and Note Entry modes (`Shift + Tab` or `M` for Reposition mode) |
+| **`E` / Toolbar Eraser Button** | Toggle Eraser mode (click or drag placed notes to remove them) |
+| **`Up` / `Down` (Selected Note)** | Step selected note pitch up or down on the staff (`Shift + Up/Down` for octave; `Left/Right` to walk notes) |
 | **`M`** | Toggle Reposition mode (drag barlines to reflow, note handles horizontally, or dynamic markings/hairpin endpoints in 2D) |
 | **`B` / Toolbar Barline Button** | Open graphical barline picker popup menu (Single Thin, Single Thick, Double Thin, Final, Double Thick, Dashed, Forward Repeat, End Repeat, Start/End Repeat, Invisible) |
 | **`D` / Toolbar Dynamics Button** | Open graphical dynamics picker (`ppp`–`fff`, `fp`, `sfz`, `<`, `>`, `cresc.`, `dim.`, `decresc.`); applies to selected measures or enters interactive click/drag placement |
 | **`1` – `6`** | Switch to Note Entry with Whole, Half, Quarter, 8th, 16th, or 32nd duration |
 | **`R`** | Toggle rest input |
 | **`.` / Toolbar Dot Button** | Toggle dotted note / rest duration |
-| **`-` / `N` / `=`** | Toggle Flat, Natural, or Sharp accidental override |
-| **`Backspace` / `Delete`** | Pop last entry (Note Entry), clear measure (Select), or reset hovered barline/note/dynamic offset (Reposition) |
+| **`-` / `N` / `=`** | Apply/toggle Flat, Natural, or Sharp on selected note, or toggle accidental override in Note Entry |
+| **`Backspace` / `Delete`** | Remove selected note, pop last entry (Note Entry), clear measure (Select), or reset hovered barline/note/dynamic offset (Reposition) |
 | **`Ctrl + S`** | Save score to `demo.toml` |
 | **`Ctrl + E` / `Ctrl + P`** | Export page to `score.pdf` |
 | **Hold `Ctrl`** | Inspect hovered render layer |

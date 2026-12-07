@@ -14,6 +14,24 @@ reset_editor_interaction :: proc(s: ^score.Score, drag: ^Drag_State) {
 	drag.popup_style_target = .None
 	drag.left_down = false
 	drag.marquee = false
+	drag.erasing = false
+}
+
+@(private = "file")
+populate_selected_note_preview :: proc(
+	s: ^score.Score,
+	sn: score.Selected_Note,
+	res: ^Editor_Event_Result,
+) {
+	if cp, _, _, dur, beat, ok := score.selected_note_info(s, sn); ok {
+		res.preview_note = true
+		res.preview_pitch = cp
+		res.preview_dur = dur
+		res.preview_part_idx = sn.part_idx
+		res.preview_staff = sn.staff_idx
+		res.preview_measure = sn.measure_idx
+		res.preview_beat = beat
+	}
 }
 
 set_editor_mode :: proc(
@@ -25,6 +43,9 @@ set_editor_mode :: proc(
 ) {
 	reset_editor_interaction(s, drag)
 	tool.mode = next_mode
+	if next_mode != .Note_Select {
+		tool.sel_note = {}
+	}
 	if next_mode != .Select {
 		sel^ = {}
 	}
@@ -480,7 +501,12 @@ handle_editor_event :: proc(
 				res.stop_playback = true
 				res.redraw = true
 			}
+			else if tool.mode == .Note_Select {
+				set_editor_mode(s, tool, sel, drag, .Note_Entry)
+				res.redraw = true
+			}
 			else if tool.mode == .Note_Entry ||
+			        tool.mode == .Erase ||
 			        tool.mode == .Layout ||
 			        tool.mode == .Dynamics {
 				set_editor_mode(s, tool, sel, drag, .Select)
@@ -524,6 +550,17 @@ handle_editor_event :: proc(
 			if !e.repeat && open_dynamics_picker_menu(drag, s, sel, tool) {
 				res.redraw = true
 			}
+		case .Enter:
+			if tool.mode == .Note_Select {
+				set_editor_mode(s, tool, sel, drag, .Note_Entry)
+				res.redraw = true
+			}
+		case .E:
+			if !e.repeat {
+				next_mode: score.Edit_Mode = tool.mode == .Erase ? .Select : .Erase
+				set_editor_mode(s, tool, sel, drag, next_mode)
+				res.redraw = true
+			}
 		case .M:
 			next_mode: score.Edit_Mode = tool.mode == .Layout ? .Select : .Layout
 			set_editor_mode(s, tool, sel, drag, next_mode)
@@ -538,27 +575,57 @@ handle_editor_event :: proc(
 			}
 			set_editor_mode(s, tool, sel, drag, next_mode)
 			res.redraw = true
+		case .Left:
+			if tool.mode == .Note_Select &&
+			   tool.sel_note.active &&
+			   score.step_selected_note_horizontal(s, &tool.sel_note, -1) {
+				populate_selected_note_preview(s, tool.sel_note, &res)
+				res.redraw = true
+			}
+		case .Right:
+			if tool.mode == .Note_Select &&
+			   tool.sel_note.active &&
+			   score.step_selected_note_horizontal(s, &tool.sel_note, 1) {
+				populate_selected_note_preview(s, tool.sel_note, &res)
+				res.redraw = true
+			}
 		case .Down:
-			if tool.mode == .Select &&
-			   sel.active &&
-			   apply_system_layout_op(
-				   s,
-				   &fonts.music,
-				   sel.start_measure,
-				   score.push_measure_next_line,
-			   ) {
+			if tool.mode == .Note_Select && tool.sel_note.active {
+				delta := e.shift ? 7 : 1
+				if score.step_selected_note_pitch(s, &tool.sel_note, delta) {
+					populate_selected_note_preview(s, tool.sel_note, &res)
+					res.score_dirty = true
+					res.redraw = true
+				}
+			}
+			else if tool.mode == .Select &&
+			        sel.active &&
+			        apply_system_layout_op(
+				        s,
+				        &fonts.music,
+				        sel.start_measure,
+				        score.push_measure_next_line,
+			        ) {
 				res.score_dirty = true
 				res.redraw = true
 			}
 		case .Up:
-			if tool.mode == .Select &&
-			   sel.active &&
-			   apply_system_layout_op(
-				   s,
-				   &fonts.music,
-				   sel.start_measure,
-				   score.pull_measure_prev_line,
-			   ) {
+			if tool.mode == .Note_Select && tool.sel_note.active {
+				delta := e.shift ? -7 : -1
+				if score.step_selected_note_pitch(s, &tool.sel_note, delta) {
+					populate_selected_note_preview(s, tool.sel_note, &res)
+					res.score_dirty = true
+					res.redraw = true
+				}
+			}
+			else if tool.mode == .Select &&
+			        sel.active &&
+			        apply_system_layout_op(
+				        s,
+				        &fonts.music,
+				        sel.start_measure,
+				        score.pull_measure_prev_line,
+			        ) {
 				res.score_dirty = true
 				res.redraw = true
 			}
@@ -581,6 +648,25 @@ handle_editor_event :: proc(
 				if score.clear_selection(s, sel^) {
 					res.score_dirty = true
 					res.redraw = true
+				}
+			}
+			else if tool.mode == .Note_Select && tool.sel_note.active {
+				if score.delete_selected_note(s, &tool.sel_note) {
+					res.score_dirty = true
+				}
+				set_editor_mode(s, tool, sel, drag, .Note_Entry)
+				res.redraw = true
+			}
+			else if tool.mode == .Erase {
+				mouse := win.mouse_pos()
+				if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+					layout := score.compute_score_layout(s, &fonts.music)
+					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
+					etarget := score.resolve_erase_target(s, &layout, &fonts.music, world)
+					if score.apply_erase_target(s, etarget) {
+						res.score_dirty = true
+						res.redraw = true
+					}
 				}
 			}
 			else if tool.mode == .Note_Entry {
@@ -640,18 +726,42 @@ handle_editor_event :: proc(
 			res.redraw = true
 		case .Minus:
 			reset_editor_interaction(s, drag)
-			score.toggle_accidental(tool, .Flat)
-			sel^ = {}
+			if tool.mode == .Note_Select && tool.sel_note.active {
+				if score.apply_selected_note_accidental(s, &tool.sel_note, .Flat) {
+					populate_selected_note_preview(s, tool.sel_note, &res)
+					res.score_dirty = true
+				}
+			}
+			else {
+				score.toggle_accidental(tool, .Flat)
+				sel^ = {}
+			}
 			res.redraw = true
 		case .N:
 			reset_editor_interaction(s, drag)
-			score.toggle_accidental(tool, .Natural)
-			sel^ = {}
+			if tool.mode == .Note_Select && tool.sel_note.active {
+				if score.apply_selected_note_accidental(s, &tool.sel_note, .Natural) {
+					populate_selected_note_preview(s, tool.sel_note, &res)
+					res.score_dirty = true
+				}
+			}
+			else {
+				score.toggle_accidental(tool, .Natural)
+				sel^ = {}
+			}
 			res.redraw = true
 		case .Equals:
 			reset_editor_interaction(s, drag)
-			score.toggle_accidental(tool, .Sharp)
-			sel^ = {}
+			if tool.mode == .Note_Select && tool.sel_note.active {
+				if score.apply_selected_note_accidental(s, &tool.sel_note, .Sharp) {
+					populate_selected_note_preview(s, tool.sel_note, &res)
+					res.score_dirty = true
+				}
+			}
+			else {
+				score.toggle_accidental(tool, .Sharp)
+				sel^ = {}
+			}
 			res.redraw = true
 		}
 
@@ -690,6 +800,15 @@ handle_editor_event :: proc(
 					res.redraw = true
 				case .Tool_Changed:
 					set_editor_mode(s, tool, sel, drag, tool.mode)
+					res.redraw = true
+				case .Apply_Selected_Accidental:
+					reset_editor_interaction(s, drag)
+					acc := tool.accidental
+					tool.accidental = .None
+					if score.apply_selected_note_accidental(s, &tool.sel_note, acc) {
+						populate_selected_note_preview(s, tool.sel_note, &res)
+						res.score_dirty = true
+					}
 					res.redraw = true
 				case .Open_Dynamics_Picker:
 					if open_dynamics_picker_menu(drag, s, sel, tool) {
@@ -789,15 +908,26 @@ handle_editor_event :: proc(
 						tool.accidental,
 						world,
 					)
-					if score.apply_note_target(
+					mutated, selected := score.apply_note_target(
 						s,
 						target,
 						tool.duration,
 						tool.is_dotted,
 						tool.is_rest,
 						tool.accidental,
-					) {
-						if !tool.is_rest && !target.will_delete && target.kind != .None {
+					)
+					if selected.active {
+						set_editor_mode(s, tool, sel, drag, .Note_Select)
+						tool.sel_note = selected
+						tool.accidental = .None
+						populate_selected_note_preview(s, selected, &res)
+						if mutated {
+							res.score_dirty = true
+						}
+						res.redraw = true
+					}
+					else if mutated {
+						if !tool.is_rest && target.kind != .None {
 							res.preview_note = true
 							res.preview_pitch = target.pitch
 							res.preview_dur = target.effective_dur
@@ -808,6 +938,40 @@ handle_editor_event :: proc(
 						res.score_dirty = true
 						res.redraw = true
 					}
+				}
+				else if tool.mode == .Note_Select {
+					hit := score.resolve_erase_target(s, &layout, &fonts.music, world, false)
+					if hit.valid && !hit.is_rest {
+						clicked_sn := score.Selected_Note {
+							active      = true,
+							part_idx    = hit.part_idx,
+							staff_idx   = hit.staff_idx,
+							measure_idx = hit.measure_idx,
+							voice_idx   = hit.voice_idx,
+							entry_idx   = hit.entry_idx,
+							note_idx    = hit.note_idx,
+						}
+						if clicked_sn == tool.sel_note {
+							set_editor_mode(s, tool, sel, drag, .Note_Entry)
+						}
+						else {
+							tool.sel_note = clicked_sn
+							populate_selected_note_preview(s, clicked_sn, &res)
+						}
+						res.redraw = true
+					}
+					else {
+						set_editor_mode(s, tool, sel, drag, .Note_Entry)
+						res.redraw = true
+					}
+				}
+				else if tool.mode == .Erase {
+					drag.erasing = true
+					etarget := score.resolve_erase_target(s, &layout, &fonts.music, world)
+					if score.apply_erase_target(s, etarget) {
+						res.score_dirty = true
+					}
+					res.redraw = true
 				}
 				else if tool.mode == .Dynamics {
 					if tool.dyn_kind == .None {
@@ -876,6 +1040,7 @@ handle_editor_event :: proc(
 			}
 			drag.left_down = false
 			drag.marquee = false
+			drag.erasing = false
 		}
 
 	case win.Event_Mouse_Move:
@@ -918,6 +1083,20 @@ handle_editor_event :: proc(
 					}
 				}
 			}
+			else if drag.erasing && tool.mode == .Erase {
+				layout := score.compute_score_layout(s, &fonts.music)
+				world := layer.screen_to_world(
+					cam^,
+					win_w,
+					win_h,
+					{f32(e.x), f32(e.y)},
+				)
+				etarget := score.resolve_erase_target(s, &layout, &fonts.music, world)
+				if score.apply_erase_target(s, etarget) {
+					res.score_dirty = true
+					res.redraw = true
+				}
+			}
 			else if drag.left_down && tool.mode == .Select {
 				drag.cur_pos = {e.x, e.y}
 				dx := abs(drag.cur_pos.x - drag.press_pos.x)
@@ -951,6 +1130,7 @@ handle_editor_event :: proc(
 				}
 			}
 			if tool.mode == .Note_Entry ||
+			   tool.mode == .Erase ||
 			   tool.mode == .Layout ||
 			   tool.mode == .Dynamics ||
 			   win.ctrl_held() {

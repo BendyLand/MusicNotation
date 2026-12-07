@@ -22,20 +22,29 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 	}
 	if hit(mx, BTN_SELECT_X) {
 		tool.mode = .Select
+		tool.sel_note = {}
 		return .Tool_Changed
 	}
 	if hit(mx, BTN_LAYOUT_X) {
 		tool.mode = tool.mode == .Layout ? .Select : .Layout
+		tool.sel_note = {}
+		return .Tool_Changed
+	}
+	if hit(mx, BTN_ERASER_X) {
+		tool.mode = tool.mode == .Erase ? .Select : .Erase
+		tool.sel_note = {}
 		return .Tool_Changed
 	}
 	for kind in theory.Note_Kind {
 		if hit(mx, BTN_NOTES_X0 + f32(int(kind)) * BTN_STEP_X) {
 			tool.mode = .Note_Entry
 			tool.duration = kind
+			tool.sel_note = {}
 			return .Tool_Changed
 		}
 	}
 	if hit(mx, BTN_REST_X) {
+		tool.sel_note = {}
 		if tool.mode != .Note_Entry {
 			tool.mode = .Note_Entry
 			tool.is_rest = true
@@ -52,6 +61,10 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 	acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
 	for mode, i in acc_modes {
 		if hit(mx, BTN_ACC_X0 + f32(i) * BTN_STEP_X) {
+			if tool.mode == .Note_Select && tool.sel_note.active {
+				tool.accidental = mode
+				return .Apply_Selected_Accidental
+			}
 			score.toggle_accidental(tool, mode)
 			return .Tool_Changed
 		}
@@ -133,7 +146,7 @@ draw_ui :: proc(
 	layer.draw_rect_outline(l, npx, npy, 12.0, 16.0, 1.5, fg_idle)
 	layer.draw_rect(l, npx + 3.5, npy + 7.25, 5.0, 1.5, fg_idle)
 	layer.draw_rect(l, npx + 5.25, npy + 5.5, 1.5, 5.0, fg_idle)
-	layer.draw_rect(l, BTN_NEW_X + BTN_SIZE + 3.5, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
+	layer.draw_rect(l, BTN_NEW_X + BTN_SIZE + BTN_DIVIDER_DX, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
 
 	// Play / Stop button
 	layer.draw_rect(l, BTN_PLAY_X, BTN_Y, BTN_SIZE, BTN_SIZE, is_playing ? bg_active : bg_idle)
@@ -155,7 +168,7 @@ draw_ui :: proc(
 	}
 	layer.draw_rect(
 		l,
-		BTN_PLAY_X + BTN_SIZE + 3.5,
+		BTN_PLAY_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -181,7 +194,7 @@ draw_ui :: proc(
 	layer.draw_rect(l, rx1 - arm, ry1 - th, arm, th, ret_col)
 	layer.draw_rect(l, rx1 - th, ry1 - arm, th, arm, ret_col)
 
-	// Layout Mode button (barline + handle + lateral arrows)
+	// Reposition Mode button (barline + handle + lateral arrows)
 	lay_active := tool.mode == .Layout
 	layer.draw_rect(l, BTN_LAYOUT_X, BTN_Y, BTN_SIZE, BTN_SIZE, lay_active ? bg_active : bg_idle)
 	lay_col := lay_active ? fg_active : fg_idle
@@ -195,14 +208,37 @@ draw_ui :: proc(
 	layer.draw_rect(l, BTN_LAYOUT_X + BTN_SIZE - 10.5, ay - 0.75, 5.5, 1.5, lay_col)
 	layer.draw_rect(l, BTN_LAYOUT_X + BTN_SIZE - 6.5, ay - 2.0, 1.5, 4.0, lay_col)
 	layer.draw_rect(l, BTN_LAYOUT_X + BTN_SIZE - 8.0, ay - 3.0, 1.5, 6.0, lay_col)
+
+	// Eraser Mode button (angled block eraser + wipe baseline)
+	erase_active := tool.mode == .Erase
+	bg_eraser := [4]f32{0.78, 0.26, 0.24, 1.0}
+	layer.draw_rect(l, BTN_ERASER_X, BTN_Y, BTN_SIZE, BTN_SIZE, erase_active ? bg_eraser : bg_idle)
+	er_col := erase_active ? fg_active : fg_idle
+	ex := BTN_ERASER_X
+	ey := BTN_Y
+	layer.draw_line(l, ex + 14.5, ey + 6.5, ex + 21.5, ey + 13.5, 1.5, er_col)
+	layer.draw_line(l, ex + 21.5, ey + 13.5, ex + 13.0, ey + 21.5, 1.5, er_col)
+	layer.draw_line(l, ex + 13.0, ey + 21.5, ex + 6.0, ey + 14.5, 1.5, er_col)
+	layer.draw_line(l, ex + 6.0, ey + 14.5, ex + 14.5, ey + 6.5, 1.5, er_col)
+	layer.draw_line(l, ex + 10.0, ey + 10.8, ex + 17.0, ey + 17.8, 1.4, er_col)
+	layer.draw_line(l, ex + 12.2, ey + 8.8, ex + 19.2, ey + 15.8, 2.6, er_col)
+	layer.draw_rect(l, ex + 13.5, ey + 20.5, 9.0, 1.5, er_col)
 	layer.draw_rect(
 		l,
-		BTN_LAYOUT_X + BTN_SIZE + 3.5,
+		BTN_ERASER_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
 		divider_col,
 	)
+
+	_, sel_wp, sel_act_alter, sel_dur, _, has_sel_note := score.selected_note_info(s, tool.sel_note)
+	note_sel_active := tool.mode == .Note_Select && has_sel_note
+	sel_dur_kind: theory.Note_Kind = .Quarter
+	sel_dur_dots := 0
+	if note_sel_active {
+		sel_dur_kind, sel_dur_dots = theory.classify_duration(sel_dur)
+	}
 
 	// 6 Note Duration buttons
 	icon_space: f32 = 3.4
@@ -210,8 +246,9 @@ draw_ui :: proc(
 		kind := theory.Note_Kind(i)
 		bx := BTN_NOTES_X0 + f32(i) * BTN_STEP_X
 		active := tool.mode == .Note_Entry && tool.duration == kind
-		layer.draw_rect(l, bx, BTN_Y, BTN_SIZE, BTN_SIZE, active ? bg_active : bg_idle)
-		fg := active ? fg_active : fg_idle
+		armed := note_sel_active && sel_dur_kind == kind
+		layer.draw_rect(l, bx, BTN_Y, BTN_SIZE, BTN_SIZE, active ? bg_active : (armed ? bg_armed : bg_idle))
+		fg := (active || armed) ? fg_active : fg_idle
 		cx := bx + BTN_SIZE * 0.5
 		cy := kind == .Whole ? (BTN_Y + BTN_SIZE * 0.5) : (BTN_Y + 19.5)
 		layer.draw_note_symbol(l, atlas, kind, true, cx, cy, icon_space, fg)
@@ -219,7 +256,7 @@ draw_ui :: proc(
 
 	// Rest Toggle button
 	rest_active := tool.mode == .Note_Entry && tool.is_rest
-	rest_armed := tool.mode != .Note_Entry && tool.is_rest
+	rest_armed := tool.mode != .Note_Entry && tool.mode != .Note_Select && tool.is_rest
 	rest_bg := rest_active ? bg_active : (rest_armed ? bg_armed : bg_idle)
 	layer.draw_rect(l, BTN_REST_X, BTN_Y, BTN_SIZE, BTN_SIZE, rest_bg)
 	rest_em := icon_space * 4.2
@@ -236,7 +273,9 @@ draw_ui :: proc(
 
 	// Augmentation Dot Toggle button
 	dot_active := tool.mode == .Note_Entry && tool.is_dotted
-	dot_armed := tool.mode != .Note_Entry && tool.is_dotted
+	dot_armed :=
+		(note_sel_active && sel_dur_dots > 0) ||
+		(tool.mode != .Note_Entry && tool.mode != .Note_Select && tool.is_dotted)
 	dot_bg := dot_active ? bg_active : (dot_armed ? bg_armed : bg_idle)
 	layer.draw_rect(l, BTN_DOT_X, BTN_Y, BTN_SIZE, BTN_SIZE, dot_bg)
 	layer.draw_glyph_centered(
@@ -246,9 +285,9 @@ draw_ui :: proc(
 		BTN_DOT_X + BTN_SIZE * 0.5,
 		BTN_Y + BTN_SIZE * 0.5,
 		54.0,
-		dot_active ? fg_active : fg_idle,
+		(dot_active || (note_sel_active && sel_dur_dots > 0)) ? fg_active : fg_idle,
 	)
-	layer.draw_rect(l, BTN_DOT_X + BTN_SIZE + 3.5, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
+	layer.draw_rect(l, BTN_DOT_X + BTN_SIZE + BTN_DIVIDER_DX, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
 
 	// 3 Accidental Override buttons
 	acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
@@ -261,8 +300,22 @@ draw_ui :: proc(
 	acc_em := icon_space * 4.4
 	for mode, i in acc_modes {
 		bx := BTN_ACC_X0 + f32(i) * BTN_STEP_X
-		active := tool.mode == .Note_Entry && tool.accidental == mode && !tool.is_rest
-		armed := tool.accidental == mode && !active
+		sel_note_acc_match := false
+		if note_sel_active {
+			switch mode {
+			case .None:
+			case .Flat:
+				sel_note_acc_match = sel_wp.alter < 0
+			case .Natural:
+				sel_note_acc_match = sel_wp.alter == 0 && sel_act_alter != 0
+			case .Sharp:
+				sel_note_acc_match = sel_wp.alter > 0
+			}
+		}
+		active :=
+			sel_note_acc_match ||
+			(tool.mode == .Note_Entry && tool.accidental == mode && !tool.is_rest)
+		armed := !note_sel_active && tool.accidental == mode && !active
 		layer.draw_rect(
 			l,
 			bx,
@@ -285,7 +338,7 @@ draw_ui :: proc(
 	}
 	layer.draw_rect(
 		l,
-		BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + 3.5,
+		BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -344,7 +397,7 @@ draw_ui :: proc(
 	layer.draw_rect(l, dtri_x + 0.5, dtri_y + 2.4, 1.0, 1.2, dyn_col)
 	layer.draw_rect(
 		l,
-		BTN_DYNAMICS_X + BTN_SIZE + 3.5,
+		BTN_DYNAMICS_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -367,7 +420,7 @@ draw_ui :: proc(
 	layer.draw_rect(l, BTN_REM_BAR_X + 10.5, BTN_Y + 13.25, 7.0, 1.5, rem_col)
 	layer.draw_rect(
 		l,
-		BTN_REM_BAR_X + BTN_SIZE + 3.5,
+		BTN_REM_BAR_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -449,7 +502,7 @@ draw_ui :: proc(
 	layer.draw_rect(l, tri_x + 0.5, tri_y + 2.4, 1.0, 1.2, bar_col)
 	layer.draw_rect(
 		l,
-		BTN_BARLINE_X + BTN_SIZE + 3.5,
+		BTN_BARLINE_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -497,7 +550,7 @@ draw_ui :: proc(
 	}
 	layer.draw_rect(
 		l,
-		BTN_TRANSPOSE_X + BTN_SIZE + 3.5,
+		BTN_TRANSPOSE_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -523,10 +576,12 @@ draw_ui :: proc(
 	layer.draw_rect(l, 0, status_y, win_w, layer.STATUS_H, {0.14, 0.15, 0.17, 0.96})
 	status_buf: [224]u8
 	tool_names := [score.Edit_Mode]string {
-		.Select     = "Select",
-		.Note_Entry = "Note Entry",
-		.Layout     = "Reposition",
-		.Dynamics   = "Dynamics",
+		.Select      = "Select",
+		.Note_Entry  = "Note Entry",
+		.Note_Select = "Note Selected",
+		.Erase       = "Eraser",
+		.Layout      = "Reposition",
+		.Dynamics    = "Dynamics",
 	}
 	mode_str := is_playing ? "Playing" : tool_names[tool.mode]
 	pitch_str := s.concert_pitch ? "Concert" : "Transposed"
@@ -539,6 +594,23 @@ draw_ui :: proc(
 			playhead.measure_idx + 1,
 			total_bars,
 			playhead.beat_num,
+		)
+	}
+	else if note_sel_active {
+		p_buf: [16]u8
+		pname := theory.format_pitch_name(p_buf[:], sel_wp)
+		status_str = fmt.bprintf(
+			status_buf[:],
+			"Note [%s, Bar %d]  |  Up/Down: Pitch (Shift: Oct)  |  -/N/=: Accidental  |  Del: Erase  |  Esc: Resume Entry",
+			pname,
+			tool.sel_note.measure_idx + 1,
+		)
+	}
+	else if tool.mode == .Erase {
+		status_str = fmt.bprintf(
+			status_buf[:],
+			"Eraser [%s]  |  Click or drag placed notes to remove  |  E / Esc: Exit",
+			pitch_str,
 		)
 	}
 	else if tool.mode == .Layout {
@@ -632,6 +704,7 @@ draw_scene :: proc(
 	is_playing: bool,
 	playhead: score.Playhead = {},
 ) {
+	win.scene_begin(scene, {0.22, 0.23, 0.25, 1.0})
 	win_w := f32(scene.window.win_w)
 	win_h := f32(scene.window.win_h)
 	mouse := win.mouse_pos()
@@ -641,7 +714,6 @@ draw_scene :: proc(
 	// Compute Score_Layout ONCE for the entire frame and pass down to all consumers
 	layout := score.compute_score_layout(s, &fonts.music)
 
-	win.scene_begin(scene, {0.22, 0.23, 0.25, 1.0})
 	layer.draw_page(win.scene_layer(scene, layer.LAYER_PAGE), s.page, layout.page_count)
 	score.draw_score(win.scene_layer(scene, layer.LAYER_SCORE), s, &layout, fonts)
 
@@ -669,6 +741,16 @@ draw_scene :: proc(
 			hovered,
 			popup_target,
 		)
+	}
+	else if !wiz_open && tool.mode == .Note_Select && tool.sel_note.active {
+		score.draw_selected_note_overlay(overlay, s, &layout, &fonts.music, tool.sel_note)
+	}
+	else if !wiz_open && tool.mode == .Erase && !drag.panning && !inspecting && !drag.popup.active {
+		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
+			etarget := score.resolve_erase_target(s, &layout, &fonts.music, world_mouse)
+			score.draw_erase_cursor(overlay, s, &layout, &fonts.music, etarget)
+		}
 	}
 	else if !wiz_open && tool.mode == .Note_Entry && !drag.panning && !inspecting {
 		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {

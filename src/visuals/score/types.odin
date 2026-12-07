@@ -22,6 +22,8 @@ Measure_Break :: enum {
 Edit_Mode :: enum {
 	Select,
 	Note_Entry,
+	Note_Select,
+	Erase,
 	Layout,
 	Dynamics,
 }
@@ -155,6 +157,31 @@ Dynamic_Sys_Geometry :: struct {
 	max_y:         f32,
 }
 
+Selected_Note :: struct {
+	active:      bool,
+	part_idx:    int,
+	staff_idx:   int,
+	measure_idx: int,
+	voice_idx:   int,
+	entry_idx:   int,
+	note_idx:    int,
+}
+
+Erase_Target :: struct {
+	valid:        bool,
+	is_rest:      bool,
+	part_idx:     int,
+	staff_idx:    int,
+	measure_idx:  int,
+	voice_idx:    int,
+	entry_idx:    int,
+	note_idx:     int,
+	cx:           f32,
+	cy:           f32,
+	top_center_y: f32,
+	staff_step:   int,
+}
+
 // ---------------------------------------------------------------------------
 // Theory & document model structs (strictly bottom-up)
 // ---------------------------------------------------------------------------
@@ -166,6 +193,7 @@ Editor_Tool :: struct {
 	is_rest:    bool,
 	accidental: theory.Accidental_Override,
 	dyn_kind:   theory.Dynamic_Kind,
+	sel_note:   Selected_Note,
 }
 
 Dynamic_Target :: struct {
@@ -189,20 +217,21 @@ Dynamic_Drag :: struct {
 }
 
 Note_Target :: struct {
-	kind:          Note_Target_Kind,
-	part_idx:      int,
-	staff_idx:     int,
-	measure_idx:   int,
-	entry_idx:     int,
-	cx:            f32,
-	top_center_y:  f32,
-	staff_step:    int,
-	clef:          theory.Clef,
-	pitch:         theory.Pitch,
-	written_pitch: theory.Pitch,
-	draw_acc:      bool,
-	will_delete:   bool,
-	effective_dur: theory.Rational,
+	kind:           Note_Target_Kind,
+	part_idx:       int,
+	staff_idx:      int,
+	measure_idx:    int,
+	entry_idx:      int,
+	match_note_idx: int,
+	cx:             f32,
+	top_center_y:   f32,
+	staff_step:     int,
+	clef:           theory.Clef,
+	pitch:          theory.Pitch,
+	written_pitch:  theory.Pitch,
+	draw_acc:       bool,
+	will_select:    bool,
+	effective_dur:  theory.Rational,
 }
 
 Staff_Measure :: struct {

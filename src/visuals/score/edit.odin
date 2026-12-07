@@ -4,6 +4,7 @@ import "../layer"
 import "../theory"
 
 toggle_accidental :: proc(tool: ^Editor_Tool, target: theory.Accidental_Override) {
+	tool.sel_note = {}
 	if tool.mode != .Note_Entry {
 		tool.mode = .Note_Entry
 		tool.accidental = target
@@ -17,6 +18,7 @@ toggle_accidental :: proc(tool: ^Editor_Tool, target: theory.Accidental_Override
 }
 
 toggle_dot :: proc(tool: ^Editor_Tool) {
+	tool.sel_note = {}
 	if tool.mode != .Note_Entry {
 		tool.mode = .Note_Entry
 		tool.is_dotted = true
@@ -295,6 +297,317 @@ pop_entry_at_world :: proc(s: ^Score, layout: ^Score_Layout, world_pos: [2]f32) 
 	return pop_last_entry(sm)
 }
 
+@(private = "file")
+find_note_pitch_index :: proc(notes: []theory.Note, target_pitch: theory.Pitch) -> int {
+	for n, idx in notes {
+		if n.pitch == target_pitch {
+			return idx
+		}
+	}
+	return 0
+}
+
+remove_note_at :: proc(
+	s: ^Score,
+	part_idx, staff_idx, measure_idx, voice_idx, entry_idx, note_idx: int,
+) -> bool {
+	_, _, ok := lookup_note(s, part_idx, staff_idx, measure_idx, voice_idx, entry_idx, note_idx)
+	if !ok {
+		return false
+	}
+	v := &s.parts[part_idx].staves[staff_idx].measures[measure_idx].voices[voice_idx]
+	entry := &v.entries[entry_idx]
+	ordered_remove(&entry.notes, note_idx)
+	if len(entry.notes) == 0 {
+		entry.x_offset = 0.0
+		all_tail_empty := true
+		for tail_i in entry_idx ..< len(v.entries) {
+			if len(v.entries[tail_i].notes) > 0 {
+				all_tail_empty = false
+				break
+			}
+		}
+		if all_tail_empty {
+			for len(v.entries) > 0 && len(v.entries[len(v.entries) - 1].notes) == 0 {
+				last := pop(&v.entries)
+				delete(last.notes)
+			}
+		}
+	}
+	return true
+}
+
+delete_selected_note :: proc(s: ^Score, sn: ^Selected_Note) -> bool {
+	if !sn.active {
+		return false
+	}
+	cur := sn^
+	sn^ = {}
+	return remove_note_at(
+		s,
+		cur.part_idx,
+		cur.staff_idx,
+		cur.measure_idx,
+		cur.voice_idx,
+		cur.entry_idx,
+		cur.note_idx,
+	)
+}
+
+apply_erase_target :: proc(s: ^Score, target: Erase_Target) -> bool {
+	if !target.valid {
+		return false
+	}
+	if !target.is_rest {
+		return remove_note_at(
+			s,
+			target.part_idx,
+			target.staff_idx,
+			target.measure_idx,
+			target.voice_idx,
+			target.entry_idx,
+			target.note_idx,
+		)
+	}
+	_, ok := lookup_entry(
+		s,
+		target.part_idx,
+		target.staff_idx,
+		target.measure_idx,
+		target.voice_idx,
+		target.entry_idx,
+	)
+	if !ok {
+		return false
+	}
+	v := &s.parts[target.part_idx].staves[target.staff_idx].measures[target.measure_idx].voices[target.voice_idx]
+	for tail_i in target.entry_idx ..< len(v.entries) {
+		if len(v.entries[tail_i].notes) > 0 {
+			return false
+		}
+	}
+	removed := false
+	for len(v.entries) > target.entry_idx {
+		last := pop(&v.entries)
+		delete(last.notes)
+		removed = true
+	}
+	return removed
+}
+
+step_selected_note_pitch :: proc(s: ^Score, sn: ^Selected_Note, delta_staff_step: int) -> bool {
+	if !sn.active || delta_staff_step == 0 {
+		return false
+	}
+	entry_ptr, note_ptr, ok := lookup_note(
+		s,
+		sn.part_idx,
+		sn.staff_idx,
+		sn.measure_idx,
+		sn.voice_idx,
+		sn.entry_idx,
+		sn.note_idx,
+	)
+	if !ok {
+		return false
+	}
+	part := &s.parts[sn.part_idx]
+	staff := &part.staves[sn.staff_idx]
+	sm := &staff.measures[sn.measure_idx]
+	d_to_w, c_to_w, written_key := theory.effective_transposition(
+		part.transpose,
+		sm.meta.key_sig,
+		!s.concert_pitch,
+	)
+	cur_wp := theory.transpose_pitch(note_ptr.pitch, d_to_w, c_to_w)
+	cur_st := theory.pitch_to_staff_step(cur_wp, staff.clef)
+	dir := delta_staff_step < 0 ? -1 : 1
+	cand_st := clamp(cur_st + delta_staff_step, -12, 20)
+
+	for {
+		cand_base := theory.staff_step_to_pitch(cand_st, staff.clef, 0)
+		occupied := false
+		for other, o_idx in entry_ptr.notes {
+			if o_idx == sn.note_idx {
+				continue
+			}
+			other_wp := theory.transpose_pitch(other.pitch, d_to_w, c_to_w)
+			if other_wp.step == cand_base.step && other_wp.octave == cand_base.octave {
+				occupied = true
+				break
+			}
+		}
+		if !occupied {
+			break
+		}
+		next_st := cand_st + dir
+		if next_st < -12 || next_st > 20 {
+			return false
+		}
+		cand_st = next_st
+	}
+
+	if cand_st == cur_st {
+		return false
+	}
+	bar_acc := theory.accidental_state_before(
+		written_key,
+		sm.voices[sn.voice_idx].entries[:],
+		sn.entry_idx,
+		d_to_w,
+		c_to_w,
+	)
+	base_wp := theory.staff_step_to_pitch(cand_st, staff.clef, 0)
+	oct := clamp(int(base_wp.octave), 0, len(bar_acc.active) - 1)
+	new_wp := theory.Pitch {
+		step   = base_wp.step,
+		octave = base_wp.octave,
+		alter  = bar_acc.active[oct][base_wp.step],
+	}
+	new_concert := theory.transpose_pitch(new_wp, -d_to_w, -c_to_w)
+	note_ptr.pitch = new_concert
+	theory.sort_chord_notes(entry_ptr.notes[:])
+	sn.note_idx = find_note_pitch_index(entry_ptr.notes[:], new_concert)
+	return true
+}
+
+apply_selected_note_accidental :: proc(
+	s: ^Score,
+	sn: ^Selected_Note,
+	acc: theory.Accidental_Override,
+) -> bool {
+	if !sn.active || acc == .None {
+		return false
+	}
+	entry_ptr, note_ptr, ok := lookup_note(
+		s,
+		sn.part_idx,
+		sn.staff_idx,
+		sn.measure_idx,
+		sn.voice_idx,
+		sn.entry_idx,
+		sn.note_idx,
+	)
+	if !ok {
+		return false
+	}
+	part := &s.parts[sn.part_idx]
+	staff := &part.staves[sn.staff_idx]
+	sm := &staff.measures[sn.measure_idx]
+	d_to_w, c_to_w, written_key := theory.effective_transposition(
+		part.transpose,
+		sm.meta.key_sig,
+		!s.concert_pitch,
+	)
+	bar_acc := theory.accidental_state_before(
+		written_key,
+		sm.voices[sn.voice_idx].entries[:],
+		sn.entry_idx,
+		d_to_w,
+		c_to_w,
+	)
+	cur_wp := theory.transpose_pitch(note_ptr.pitch, d_to_w, c_to_w)
+	oct := clamp(int(cur_wp.octave), 0, len(bar_acc.active) - 1)
+	active_alter := bar_acc.active[oct][cur_wp.step]
+
+	want_alter: i8 = active_alter
+	#partial switch acc {
+	case .Flat:
+		want_alter = -1
+	case .Natural:
+		want_alter = 0
+	case .Sharp:
+		want_alter = 1
+	}
+	if cur_wp.alter == want_alter {
+		if want_alter != active_alter {
+			want_alter = active_alter
+		}
+		else {
+			return false
+		}
+	}
+	new_wp := theory.Pitch {
+		step   = cur_wp.step,
+		octave = cur_wp.octave,
+		alter  = want_alter,
+	}
+	new_concert := theory.transpose_pitch(new_wp, -d_to_w, -c_to_w)
+	if new_concert == note_ptr.pitch {
+		return false
+	}
+	note_ptr.pitch = new_concert
+	theory.sort_chord_notes(entry_ptr.notes[:])
+	sn.note_idx = find_note_pitch_index(entry_ptr.notes[:], new_concert)
+	return true
+}
+
+step_selected_note_horizontal :: proc(s: ^Score, sn: ^Selected_Note, dir: int) -> bool {
+	if !sn.active || dir == 0 {
+		return false
+	}
+	if sn.part_idx < 0 || sn.part_idx >= len(s.parts) {
+		return false
+	}
+	part := &s.parts[sn.part_idx]
+	if sn.staff_idx < 0 || sn.staff_idx >= len(part.staves) {
+		return false
+	}
+	staff := &part.staves[sn.staff_idx]
+	m := sn.measure_idx
+	e := sn.entry_idx
+	step := dir > 0 ? 1 : -1
+
+	if step > 0 {
+		e += 1
+		for m < len(staff.measures) {
+			sm := &staff.measures[m]
+			if sn.voice_idx >= 0 && sn.voice_idx < len(sm.voices) {
+				entries := sm.voices[sn.voice_idx].entries[:]
+				for e < len(entries) {
+					if len(entries[e].notes) > 0 {
+						sn.measure_idx = m
+						sn.entry_idx = e
+						sn.note_idx = len(entries[e].notes) - 1
+						return true
+					}
+					e += 1
+				}
+			}
+			m += 1
+			e = 0
+		}
+	}
+	else {
+		e -= 1
+		for m >= 0 {
+			if m < len(staff.measures) {
+				sm := &staff.measures[m]
+				if sn.voice_idx >= 0 && sn.voice_idx < len(sm.voices) {
+					entries := sm.voices[sn.voice_idx].entries[:]
+					if e >= len(entries) {
+						e = len(entries) - 1
+					}
+					for e >= 0 {
+						if len(entries[e].notes) > 0 {
+							sn.measure_idx = m
+							sn.entry_idx = e
+							sn.note_idx = len(entries[e].notes) - 1
+							return true
+						}
+						e -= 1
+					}
+				}
+			}
+			m -= 1
+			if m >= 0 && m < len(staff.measures) && sn.voice_idx < len(staff.measures[m].voices) {
+				e = len(staff.measures[m].voices[sn.voice_idx].entries) - 1
+			}
+		}
+	}
+	return false
+}
+
 apply_note_target :: proc(
 	s: ^Score,
 	target: Note_Target,
@@ -302,10 +615,13 @@ apply_note_target :: proc(
 	is_dotted: bool,
 	is_rest: bool,
 	acc_override: theory.Accidental_Override,
-) -> bool {
+) -> (
+	mutated: bool,
+	selected: Selected_Note,
+) {
 	#partial switch target.kind {
 	case .None:
-		return false
+		return false, {}
 	case .Append_Entry:
 		sm := &s.parts[target.part_idx].staves[target.staff_idx].measures[target.measure_idx]
 		if len(sm.voices) == 0 {
@@ -318,12 +634,12 @@ apply_note_target :: proc(
 			append(&entry.notes, theory.Note{pitch = target.pitch})
 		}
 		append(&sm.voices[0].entries, entry)
-		return true
+		return true, {}
 	case .Existing_Entry:
 		part := &s.parts[target.part_idx]
 		sm := &part.staves[target.staff_idx].measures[target.measure_idx]
 		if len(sm.voices) == 0 || target.entry_idx >= len(sm.voices[0].entries) {
-			return false
+			return false, {}
 		}
 		v := &sm.voices[0]
 		entry := &v.entries[target.entry_idx]
@@ -336,13 +652,13 @@ apply_note_target :: proc(
 					entry.x_offset = 0.0
 					rem := theory.rational_sub(old_dur, req_dur)
 					theory.inject_remainder_rests(&v.entries, target.entry_idx + 1, rem)
-					return true
+					return true, {}
 				}
-				return false
+				return false, {}
 			}
 			clear(&entry.notes)
 			entry.x_offset = 0.0
-			return true
+			return true, {}
 		}
 		if len(entry.notes) == 0 {
 			old_dur := entry.duration
@@ -356,7 +672,7 @@ apply_note_target :: proc(
 			else {
 				append(&entry.notes, theory.Note{pitch = target.pitch})
 			}
-			return true
+			return true, {}
 		}
 		d_to_written, c_to_written, _ := theory.effective_transposition(
 			part.transpose,
@@ -367,27 +683,30 @@ apply_note_target :: proc(
 			disp_p := theory.transpose_pitch(n.pitch, d_to_written, c_to_written)
 			if disp_p.step == target.written_pitch.step &&
 			   disp_p.octave == target.written_pitch.octave {
+				mut := false
+				sel_idx := n_idx
 				if acc_override != .None && disp_p.alter != target.written_pitch.alter {
 					n.pitch = target.pitch
 					theory.sort_chord_notes(entry.notes[:])
-					return true
+					sel_idx = find_note_pitch_index(entry.notes[:], target.pitch)
+					mut = true
 				}
-				ordered_remove(&entry.notes, n_idx)
-				if len(entry.notes) == 0 {
-					entry.x_offset = 0.0
-					if target.entry_idx == len(v.entries) - 1 {
-						last := pop(&v.entries)
-						delete(last.notes)
-					}
+				return mut, Selected_Note {
+					active      = true,
+					part_idx    = target.part_idx,
+					staff_idx   = target.staff_idx,
+					measure_idx = target.measure_idx,
+					voice_idx   = 0,
+					entry_idx   = target.entry_idx,
+					note_idx    = sel_idx,
 				}
-				return true
 			}
 		}
 		append(&entry.notes, theory.Note{pitch = target.pitch})
 		theory.sort_chord_notes(entry.notes[:])
-		return true
+		return true, {}
 	}
-	return false
+	return false, {}
 }
 
 @(private = "file")

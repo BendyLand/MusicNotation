@@ -774,9 +774,25 @@ draw_note_cursor :: proc(
 		}
 		return
 	}
-	ghost_color :=
-		target.will_delete ? [4]f32{0.88, 0.30, 0.26, 0.80} : [4]f32{0.18, 0.48, 0.92, 0.78}
 	preview_kind, preview_dots := theory.classify_duration(target.effective_dur)
+	if target.will_select {
+		half_space := space * 0.5
+		cy := target.top_center_y + f32(target.staff_step) * half_space
+		head_cp := theory.notehead_glyph(preview_kind)
+		head_w := layer.glyph_advance(atlas, head_cp, em_size)
+		pad_x := max(space * 0.48, head_w * 0.35)
+		pad_y := space * 0.68
+		box := layer.Rect {
+			x = target.cx - head_w * 0.5 - pad_x,
+			y = cy - pad_y,
+			w = head_w + pad_x * 2.0,
+			h = pad_y * 2.0,
+		}
+		layer.draw_rect(l, box, {0.98, 0.76, 0.20, 0.20})
+		layer.draw_rect_outline(l, box, max(1.1, space * 0.18), {0.96, 0.68, 0.12, 0.92})
+		return
+	}
+	ghost_color := [4]f32{0.18, 0.48, 0.92, 0.78}
 	if tool.is_rest {
 		layer.draw_rest(
 			l,
@@ -807,7 +823,7 @@ draw_note_cursor :: proc(
 		layout.line_thick,
 		ghost_color,
 	)
-	if target.draw_acc && !target.will_delete {
+	if target.draw_acc {
 		acc_cp := theory.accidental_glyph(target.written_pitch.alter)
 		acc_w := layer.glyph_advance(atlas, acc_cp, em_size)
 		layer.draw_glyph(l, atlas, acc_cp, head_x - acc_w - space * 0.25, cy, em_size, ghost_color)
@@ -821,8 +837,238 @@ draw_note_cursor :: proc(
 		cy,
 		space,
 		ghost_color,
-		target.will_delete ? 0 : preview_dots,
+		preview_dots,
 		target.staff_step % 2 == 0,
+	)
+}
+
+draw_selected_note_overlay :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	sn: Selected_Note,
+) {
+	if !sn.active {
+		return
+	}
+	entry_ptr, note_ptr, ok := lookup_note(
+		s,
+		sn.part_idx,
+		sn.staff_idx,
+		sn.measure_idx,
+		sn.voice_idx,
+		sn.entry_idx,
+		sn.note_idx,
+	)
+	if !ok {
+		return
+	}
+	sys_idx, sys_ok := find_system_index_for_measure(layout, sn.measure_idx)
+	if !sys_ok {
+		return
+	}
+	flat_s, flat_ok := staff_flat_index(s, sn.part_idx, sn.staff_idx)
+	if !flat_ok {
+		return
+	}
+
+	space := layout.space
+	em_size := space * 4.0
+	sys := layout.systems[sys_idx]
+	staff_y := sys.y + f32(flat_s) * layout.staff_step_y
+	top_center_y := staff_y + layout.line_thick * 0.5
+	part := &s.parts[sn.part_idx]
+	staff := &part.staves[sn.staff_idx]
+	sm := &staff.measures[sn.measure_idx]
+	voice := &sm.voices[sn.voice_idx]
+
+	bar_x, bar_w := measure_x_and_w(layout, sn.measure_idx)
+	left_inset, right_inset := measure_barline_insets(
+		s,
+		sn.measure_idx,
+		sys.start_measure,
+		sys.end_measure,
+		space,
+	)
+	disp_transposed := !s.concert_pitch
+	notes_x0, usable_w := staff_measure_notes_bounds(
+		staff,
+		sn.measure_idx,
+		sys.start_measure,
+		bar_x,
+		bar_w,
+		space,
+		part.transpose.diatonic,
+		part.transpose.chromatic,
+		disp_transposed,
+		atlas,
+		right_inset,
+		left_inset,
+	)
+	d_to_w, c_to_w, written_key := theory.effective_transposition(
+		part.transpose,
+		sm.meta.key_sig,
+		disp_transposed,
+	)
+	cap := theory.measure_capacity(sm.meta)
+	spans: [MAX_VOICE_ENTRIES]Entry_Span
+	span_n := compute_voice_entry_spans(
+		voice.entries[:],
+		notes_x0,
+		usable_w,
+		space,
+		cap,
+		staff.clef,
+		written_key,
+		d_to_w,
+		c_to_w,
+		atlas,
+		spans[:],
+	)
+	if sn.entry_idx >= span_n {
+		return
+	}
+
+	cx := spans[sn.entry_idx].cx
+	wp := theory.transpose_pitch(note_ptr.pitch, d_to_w, c_to_w)
+	st := theory.pitch_to_staff_step(wp, staff.clef)
+	cy := top_center_y + f32(st) * (space * 0.5)
+	kind, _ := theory.classify_duration(entry_ptr.duration)
+	head_cp := theory.notehead_glyph(kind)
+	head_w := layer.glyph_advance(atlas, head_cp, em_size)
+
+	// Subtle vertical beat lane highlight
+	lane_w := max(space * 2.0, head_w + space * 1.1)
+	layer.draw_rect(
+		l,
+		cx - lane_w * 0.5,
+		staff_y - space * 0.6,
+		lane_w,
+		layout.staff_h + space * 1.2,
+		{0.16, 0.54, 0.98, 0.08},
+	)
+
+	// Highlight box around the selected notehead (and accidental if displayed)
+	bar_acc := theory.accidental_state_before(
+		written_key,
+		voice.entries[:],
+		sn.entry_idx,
+		d_to_w,
+		c_to_w,
+	)
+	oct := clamp(int(wp.octave), 0, len(bar_acc.active) - 1)
+	shows_acc := !note_ptr.tie_end && wp.alter != bar_acc.active[oct][wp.step]
+	left_pad := space * 0.52
+	if shows_acc {
+		acc_cp := theory.accidental_glyph(wp.alter)
+		acc_w := layer.glyph_advance(atlas, acc_cp, em_size)
+		left_pad += acc_w + space * 0.25
+	}
+	right_pad := space * 0.52
+	pad_y := space * 0.74
+	box := layer.Rect {
+		x = cx - head_w * 0.5 - left_pad,
+		y = cy - pad_y,
+		w = head_w + left_pad + right_pad,
+		h = pad_y * 2.0,
+	}
+	layer.draw_rect(l, box, {0.16, 0.56, 0.98, 0.22})
+	layer.draw_rect_outline(l, box, max(1.2, space * 0.20), {0.16, 0.58, 1.0, 0.96})
+
+	// Tint selected notehead (and accidental) so chord selection is unmistakable
+	sel_ink := [4]f32{0.08, 0.44, 0.92, 0.95}
+	head_x := cx - head_w * 0.5
+	layer.draw_glyph(l, atlas, head_cp, head_x, cy, em_size, sel_ink)
+	if shows_acc {
+		acc_cp := theory.accidental_glyph(wp.alter)
+		acc_w := layer.glyph_advance(atlas, acc_cp, em_size)
+		layer.draw_glyph(l, atlas, acc_cp, head_x - acc_w - space * 0.25, cy, em_size, sel_ink)
+	}
+
+	// Small Up / Down pitch-step chevron indicators above and below the notehead
+	chev_col := [4]f32{0.16, 0.58, 1.0, 0.85}
+	up_y := box.y - space * 0.52
+	dn_y := box.y + box.h + space * 0.30
+	th := max(0.8, space * 0.15)
+	layer.draw_rect(l, cx - space * 0.12, up_y, space * 0.24, th, chev_col)
+	layer.draw_rect(l, cx - space * 0.28, up_y + th, space * 0.56, th, chev_col)
+	layer.draw_rect(l, cx - space * 0.28, dn_y, space * 0.56, th, chev_col)
+	layer.draw_rect(l, cx - space * 0.12, dn_y + th, space * 0.24, th, chev_col)
+}
+
+draw_erase_cursor :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	target: Erase_Target,
+) {
+	if !target.valid {
+		return
+	}
+	space := layout.space
+	em_size := space * 4.0
+	entry_ptr, ok := lookup_entry(
+		s,
+		target.part_idx,
+		target.staff_idx,
+		target.measure_idx,
+		target.voice_idx,
+		target.entry_idx,
+	)
+	if !ok {
+		return
+	}
+	kind, dots := theory.classify_duration(entry_ptr.duration)
+	err_fill := [4]f32{0.92, 0.24, 0.22, 0.22}
+	err_border := [4]f32{0.90, 0.22, 0.20, 0.94}
+	err_ink := [4]f32{0.88, 0.18, 0.18, 0.90}
+
+	if target.is_rest {
+		box := layer.Rect {
+			x = target.cx - space * 1.1,
+			y = target.top_center_y + space * 0.4,
+			w = space * 2.2,
+			h = space * 3.2,
+		}
+		layer.draw_rect(l, box, err_fill)
+		layer.draw_rect_outline(l, box, max(1.1, space * 0.18), err_border)
+		layer.draw_rest(
+			l,
+			atlas,
+			kind,
+			dots,
+			target.cx,
+			target.top_center_y,
+			space,
+			em_size,
+			err_ink,
+		)
+		return
+	}
+
+	head_cp := theory.notehead_glyph(kind)
+	head_w := layer.glyph_advance(atlas, head_cp, em_size)
+	pad_x := max(space * 0.50, head_w * 0.36)
+	pad_y := space * 0.72
+	box := layer.Rect {
+		x = target.cx - head_w * 0.5 - pad_x,
+		y = target.cy - pad_y,
+		w = head_w + pad_x * 2.0,
+		h = pad_y * 2.0,
+	}
+	layer.draw_rect(l, box, err_fill)
+	layer.draw_rect_outline(l, box, max(1.2, space * 0.19), err_border)
+	layer.draw_glyph(l, atlas, head_cp, target.cx - head_w * 0.5, target.cy, em_size, err_ink)
+	layer.draw_line(
+		l,
+		box.x + space * 0.22,
+		box.y + space * 0.22,
+		box.x + box.w - space * 0.22,
+		box.y + box.h - space * 0.22,
+		max(1.0, space * 0.18),
+		err_border,
 	)
 }
 

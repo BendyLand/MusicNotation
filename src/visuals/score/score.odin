@@ -191,6 +191,72 @@ lookup_entry :: proc(
 	return &voice.entries[entry_idx], true
 }
 
+lookup_note :: proc(
+	s: ^Score,
+	part_idx, staff_idx, measure_idx, voice_idx, entry_idx, note_idx: int,
+) -> (
+	^theory.Entry,
+	^theory.Note,
+	bool,
+) {
+	entry_ptr, ok := lookup_entry(s, part_idx, staff_idx, measure_idx, voice_idx, entry_idx)
+	if !ok || note_idx < 0 || note_idx >= len(entry_ptr.notes) {
+		return nil, nil, false
+	}
+	return entry_ptr, &entry_ptr.notes[note_idx], true
+}
+
+selected_note_info :: proc(
+	s: ^Score,
+	sn: Selected_Note,
+) -> (
+	concert_pitch: theory.Pitch,
+	written_pitch: theory.Pitch,
+	active_alter: i8,
+	duration: theory.Rational,
+	beat_offset: theory.Rational,
+	ok: bool,
+) {
+	if !sn.active {
+		return {}, {}, 0, {}, {}, false
+	}
+	entry_ptr, note_ptr, n_ok := lookup_note(
+		s,
+		sn.part_idx,
+		sn.staff_idx,
+		sn.measure_idx,
+		sn.voice_idx,
+		sn.entry_idx,
+		sn.note_idx,
+	)
+	if !n_ok {
+		return {}, {}, 0, {}, {}, false
+	}
+	part := &s.parts[sn.part_idx]
+	sm := &part.staves[sn.staff_idx].measures[sn.measure_idx]
+	entries := sm.voices[sn.voice_idx].entries[:]
+	d_to_w, c_to_w, written_key := theory.effective_transposition(
+		part.transpose,
+		sm.meta.key_sig,
+		!s.concert_pitch,
+	)
+	bar_acc := theory.accidental_state_before(
+		written_key,
+		entries,
+		sn.entry_idx,
+		d_to_w,
+		c_to_w,
+	)
+	wp := theory.transpose_pitch(note_ptr.pitch, d_to_w, c_to_w)
+	oct := clamp(int(wp.octave), 0, len(bar_acc.active) - 1)
+	act := bar_acc.active[oct][wp.step]
+	beat := theory.Rational{0, 1}
+	for i in 0 ..< sn.entry_idx {
+		beat = theory.rational_add(beat, entries[i].duration)
+	}
+	return note_ptr.pitch, wp, act, entry_ptr.duration, beat, true
+}
+
 is_dynamic_layout_kind :: proc(kind: Layout_Target_Kind) -> bool {
 	#partial switch kind {
 	case .Dynamic_Point, .Dynamic_Start, .Dynamic_End, .Dynamic_Body:

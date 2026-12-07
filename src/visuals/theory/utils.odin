@@ -841,6 +841,30 @@ abbreviate_part_name :: proc(name: string, buf: []u8) -> string {
 	return string(buf[:pos])
 }
 
+format_pitch_name :: proc(buf: []u8, p: Pitch) -> string {
+	step_names := [Step]string {
+		.C = "C",
+		.D = "D",
+		.E = "E",
+		.F = "F",
+		.G = "G",
+		.A = "A",
+		.B = "B",
+	}
+	acc_str := ""
+	switch p.alter {
+	case -2:
+		acc_str = "bb"
+	case -1:
+		acc_str = "b"
+	case 1:
+		acc_str = "#"
+	case 2:
+		acc_str = "##"
+	}
+	return fmt.bprintf(buf, "%s%s%d", step_names[p.step], acc_str, p.octave)
+}
+
 pitch_to_midi :: proc(p: Pitch) -> int {
 	return (int(p.octave) + 1) * 12 + STEP_SEMITONES[p.step] + int(p.alter)
 }

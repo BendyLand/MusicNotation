@@ -7,12 +7,14 @@ import "theory"
 BTN_Y           :: f32(4.0)
 BTN_SIZE        :: f32(28.0)
 BTN_STEP_X      :: f32(30.0)
-BTN_GROUP_GAP   :: f32(8.0)
+BTN_GROUP_GAP   :: f32(6.0)
+BTN_DIVIDER_DX  :: (BTN_GROUP_GAP - 1.0) * 0.5
 BTN_NEW_X       :: f32(6.0)
 BTN_PLAY_X      :: BTN_NEW_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_SELECT_X    :: BTN_PLAY_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_LAYOUT_X    :: BTN_SELECT_X + BTN_STEP_X
-BTN_NOTES_X0    :: BTN_LAYOUT_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_ERASER_X    :: BTN_LAYOUT_X + BTN_STEP_X
+BTN_NOTES_X0    :: BTN_ERASER_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_REST_X      :: BTN_NOTES_X0 + 6.0 * BTN_STEP_X
 BTN_DOT_X       :: BTN_REST_X + BTN_STEP_X
 BTN_ACC_X0      :: BTN_DOT_X + BTN_SIZE + BTN_GROUP_GAP
@@ -31,6 +33,7 @@ Toolbar_Action :: enum {
 	New_Score,
 	Toggle_Playback,
 	Tool_Changed,
+	Apply_Selected_Accidental,
 	Open_Dynamics_Picker,
 	Add_Measure,
 	Remove_Measure,
@@ -138,6 +141,7 @@ Drag_State :: struct {
 	panning:            bool,
 	left_down:          bool,
 	marquee:            bool,
+	erasing:            bool,
 	press_pos:          [2]i32,
 	cur_pos:            [2]i32,
 	layout:             score.Layout_Drag,

@@ -73,6 +73,8 @@ main_loop :: proc(
 	pb_cursor := Playback_Cursor {
 		bpm = audio.DEFAULT_BPM,
 	}
+	last_win_w := scene.window.win_w
+	last_win_h := scene.window.win_h
 	for running^ {
 		was_playing := audio.is_playing(aud)
 		events, wait_ok := win.wait_events(scene.window, was_playing ? 16 : -1)
@@ -83,6 +85,14 @@ main_loop :: proc(
 		score_dirty := false
 		win_w := f32(scene.window.win_w)
 		win_h := f32(scene.window.win_h)
+		if scene.window.win_w != last_win_w || scene.window.win_h != last_win_h {
+			if wiz.active || scene.window.settle_frames > 0 {
+				cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
+			}
+			last_win_w = scene.window.win_w
+			last_win_h = scene.window.win_h
+			needs_redraw = true
+		}
 
 		for event in events {
 			if wiz.active {
@@ -235,6 +245,7 @@ main :: proc() {
 	}
 	defer layer.fonts_destroy(&fonts)
 	scene := win.scene_init(&w, .World, .World, .World, .Screen)
+	win.show(&w)
 	cam := layer.fit_camera_to_page(s.page, f32(w.win_w), f32(w.win_h))
 	sel := score.Selection{}
 	tool := score.Editor_Tool {
@@ -246,7 +257,7 @@ main :: proc() {
 	}
 	drag := visuals.Drag_State{}
 	running := true
-	win.set_text_input(&w, wiz.active && wiz.focus != .None)
 	visuals.draw_scene(&scene, &s, &fonts, cam, sel, tool, &wiz, drag, false)
+	win.set_text_input(&w, wiz.active && wiz.focus != .None)
 	main_loop(&cam, &scene, &s, &fonts, &sel, &tool, &drag, &wiz, &aud, &running)
 }
