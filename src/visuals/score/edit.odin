@@ -528,6 +528,7 @@ begin_layout_drag :: proc(s: ^Score, target: Layout_Target) -> Layout_Drag {
 		active = true,
 		target = target,
 		cur_x  = target.x,
+		cur_y  = target.y,
 	}
 	if target.kind == .Note_Handle {
 		if entry_ptr, ok := lookup_entry(
@@ -541,6 +542,13 @@ begin_layout_drag :: proc(s: ^Score, target: Layout_Target) -> Layout_Drag {
 			ld.orig_x_offset = entry_ptr.x_offset
 		}
 	}
+	else if is_dynamic_layout_kind(target.kind) {
+		if dm_ptr, ok := lookup_dynamic(s, target.part_idx, target.staff_idx, target.dynamic_idx); ok {
+			ld.orig_start_dx = dm_ptr.start_dx
+			ld.orig_end_dx = dm_ptr.end_dx
+			ld.orig_dy = dm_ptr.dy
+		}
+	}
 	return ld
 }
 
@@ -549,18 +557,47 @@ update_layout_drag :: proc(
 	layout: ^Score_Layout,
 	atlas: ^layer.Glyph_Atlas,
 	ld: ^Layout_Drag,
-	world_x: f32,
+	world_pos: [2]f32,
 ) -> bool {
 	if !ld.active {
 		return false
 	}
-	clamped_x := clamp(world_x, ld.target.min_x, ld.target.max_x)
-	if abs(clamped_x - ld.target.x) > 0.05 {
+	t := ld.target
+	clamped_x := clamp(world_pos.x, t.min_x, t.max_x)
+	if abs(clamped_x - t.x) > 0.05 {
 		ld.moved = true
 	}
 	ld.cur_x = clamped_x
-	if ld.target.kind == .Note_Handle {
-		t := ld.target
+
+	if is_dynamic_layout_kind(t.kind) {
+		clamped_y := clamp(world_pos.y, t.min_y, t.max_y)
+		if abs(clamped_y - t.y) > 0.05 {
+			ld.moved = true
+		}
+		ld.cur_y = clamped_y
+		dm_ptr, ok := lookup_dynamic(s, t.part_idx, t.staff_idx, t.dynamic_idx)
+		if !ok {
+			return false
+		}
+		inv_space := 1.0 / max(1.0, layout.space)
+		dx_sp := (clamped_x - t.x) * inv_space
+		dy_sp := (clamped_y - t.y) * inv_space
+		#partial switch t.kind {
+		case .Dynamic_Point, .Dynamic_Start:
+			dm_ptr.start_dx = ld.orig_start_dx + dx_sp
+			dm_ptr.dy = ld.orig_dy + dy_sp
+		case .Dynamic_End:
+			dm_ptr.end_dx = ld.orig_end_dx + dx_sp
+			dm_ptr.dy = ld.orig_dy + dy_sp
+		case .Dynamic_Body:
+			dm_ptr.start_dx = ld.orig_start_dx + dx_sp
+			dm_ptr.end_dx = ld.orig_end_dx + dx_sp
+			dm_ptr.dy = ld.orig_dy + dy_sp
+		}
+		return true
+	}
+
+	if t.kind == .Note_Handle {
 		return set_entry_world_x(
 			s,
 			layout,
@@ -594,7 +631,7 @@ finish_layout_drag :: proc(
 	switch target.kind {
 	case .None:
 		return false
-	case .Note_Handle:
+	case .Note_Handle, .Dynamic_Point, .Dynamic_Start, .Dynamic_End, .Dynamic_Body:
 		return true
 	case .Barline:
 		return apply_barline_drag(s, layout, target.sys_idx, target.measure_idx, cur_x)
@@ -606,8 +643,8 @@ cancel_layout_drag :: proc(s: ^Score, ld: ^Layout_Drag) -> bool {
 	if !ld.active {
 		return false
 	}
-	if ld.target.kind == .Note_Handle {
-		t := ld.target
+	t := ld.target
+	if t.kind == .Note_Handle {
 		if entry_ptr, ok := lookup_entry(
 			s,
 			t.part_idx,
@@ -617,6 +654,13 @@ cancel_layout_drag :: proc(s: ^Score, ld: ^Layout_Drag) -> bool {
 			t.entry_idx,
 		); ok {
 			entry_ptr.x_offset = ld.orig_x_offset
+		}
+	}
+	else if is_dynamic_layout_kind(t.kind) {
+		if dm_ptr, ok := lookup_dynamic(s, t.part_idx, t.staff_idx, t.dynamic_idx); ok {
+			dm_ptr.start_dx = ld.orig_start_dx
+			dm_ptr.end_dx = ld.orig_end_dx
+			dm_ptr.dy = ld.orig_dy
 		}
 	}
 	ld^ = {}
@@ -629,17 +673,37 @@ apply_layout_target_value :: proc(
 	atlas: ^layer.Glyph_Atlas,
 	target: Layout_Target,
 	local_val: f32,
+	local_val_y: f32 = 0.0,
 ) -> bool {
 	metrics, ok := layout_target_metrics(s, layout, atlas, target)
 	if !ok {
 		return false
 	}
-	bar_x, _ := measure_x_and_w(layout, target.measure_idx)
 	clamped_local := clamp(local_val, metrics.min_val, metrics.max_val)
+	if is_dynamic_layout_kind(target.kind) {
+		dm_ptr, dm_ok := lookup_dynamic(s, target.part_idx, target.staff_idx, target.dynamic_idx)
+		if !dm_ok {
+			return false
+		}
+		inv_space := 1.0 / max(1.0, layout.space)
+		clamped_y := clamp(local_val_y, metrics.min_val_y, metrics.max_val_y)
+		if target.kind == .Dynamic_End {
+			dm_ptr.end_dx = clamped_local * inv_space
+		}
+		else if target.kind == .Dynamic_Body {
+			delta_dx := clamped_local * inv_space - dm_ptr.start_dx
+			dm_ptr.start_dx += delta_dx
+			dm_ptr.end_dx += delta_dx
+		}
+		else {
+			dm_ptr.start_dx = clamped_local * inv_space
+		}
+		dm_ptr.dy = clamped_y * inv_space
+		return true
+	}
+	bar_x, _ := measure_x_and_w(layout, target.measure_idx)
 	clamped_world_x := bar_x + clamped_local
-	switch target.kind {
-	case .None:
-		return false
+	#partial switch target.kind {
 	case .Note_Handle:
 		return set_entry_world_x(
 			s,
@@ -672,6 +736,15 @@ reset_layout_target :: proc(
 	switch target.kind {
 	case .None:
 		return false
+	case .Dynamic_Point, .Dynamic_Start, .Dynamic_End, .Dynamic_Body:
+		dm_ptr, ok := lookup_dynamic(s, target.part_idx, target.staff_idx, target.dynamic_idx)
+		if !ok || !theory.dynamic_has_custom_offset(dm_ptr^) {
+			return false
+		}
+		dm_ptr.start_dx = 0.0
+		dm_ptr.end_dx = 0.0
+		dm_ptr.dy = 0.0
+		return true
 	case .Note_Handle:
 		entry_ptr, ok := lookup_entry(
 			s,
@@ -723,4 +796,283 @@ reset_layout_at_world :: proc(
 ) -> bool {
 	target := resolve_layout_target(s, layout, atlas, world_pos)
 	return reset_layout_target(s, layout, target)
+}
+
+@(private = "file")
+upsert_staff_dynamic :: proc(
+	staff: ^Staff,
+	raw_dm: theory.Dynamic_Mark,
+	toggle_if_identical: bool,
+) -> bool {
+	if raw_dm.kind == .None {
+		return false
+	}
+	dm := raw_dm
+	dm.start_beat = theory.rational_reduce(dm.start_beat)
+	dm.end_beat = theory.rational_reduce(dm.end_beat)
+	is_span := theory.dynamic_is_spanner(dm.kind)
+	for existing, i in staff.dynamics {
+		if existing.start_measure == dm.start_measure &&
+		   theory.rational_cmp(existing.start_beat, dm.start_beat) == 0 &&
+		   theory.dynamic_is_spanner(existing.kind) == is_span {
+			if toggle_if_identical &&
+			   existing.kind == dm.kind &&
+			   existing.end_measure == dm.end_measure &&
+			   theory.rational_cmp(existing.end_beat, dm.end_beat) == 0 {
+				ordered_remove(&staff.dynamics, i)
+				return true
+			}
+			staff.dynamics[i] = dm
+			sort_staff_dynamics(staff.dynamics[:])
+			return true
+		}
+	}
+	// If inserting a spanner, remove any overlapping spanner on this staff to prevent stacked double hairpins
+	if is_span {
+		for i := len(staff.dynamics) - 1; i >= 0; i -= 1 {
+			ex := staff.dynamics[i]
+			if !theory.dynamic_is_spanner(ex.kind) {
+				continue
+			}
+			ends_before :=
+				compare_dynamic_pos(ex.end_measure, ex.end_beat, dm.start_measure, dm.start_beat) <= 0
+			starts_after :=
+				compare_dynamic_pos(ex.start_measure, ex.start_beat, dm.end_measure, dm.end_beat) >= 0
+			if !ends_before && !starts_after {
+				ordered_remove(&staff.dynamics, i)
+			}
+		}
+	}
+	append(&staff.dynamics, dm)
+	sort_staff_dynamics(staff.dynamics[:])
+	return true
+}
+
+clear_selection_dynamics :: proc(s: ^Score, sel: Selection) -> bool {
+	if !sel.active {
+		return false
+	}
+	total := measure_count(s)
+	if total <= 0 {
+		return false
+	}
+	m_lo := clamp(sel.start_measure, 0, total - 1)
+	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	changed := false
+	flat_s := 0
+	for &part in s.parts {
+		for &staff in part.staves {
+			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
+				for i := len(staff.dynamics) - 1; i >= 0; i -= 1 {
+					dm := staff.dynamics[i]
+					if dm.start_measure >= m_lo && dm.start_measure <= m_hi {
+						ordered_remove(&staff.dynamics, i)
+						changed = true
+					}
+				}
+			}
+			flat_s += 1
+		}
+	}
+	return changed
+}
+
+apply_selection_dynamic :: proc(
+	s: ^Score,
+	sel: Selection,
+	kind: theory.Dynamic_Kind,
+) -> bool {
+	if !sel.active {
+		return false
+	}
+	if kind == .None {
+		return clear_selection_dynamics(s, sel)
+	}
+	total := measure_count(s)
+	if total <= 0 {
+		return false
+	}
+	m_lo := clamp(sel.start_measure, 0, total - 1)
+	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	changed := false
+	flat_s := 0
+	for &part in s.parts {
+		part_first_flat := flat_s
+		part_last_flat := flat_s + len(part.staves) - 1
+		whole_grand_selected :=
+			len(part.staves) > 1 &&
+			sel.start_staff <= part_first_flat &&
+			sel.end_staff >= part_last_flat
+		for &staff, st_idx in part.staves {
+			in_sel := flat_s >= sel.start_staff && flat_s <= sel.end_staff
+			flat_s += 1
+			if !in_sel || (whole_grand_selected && st_idx > 0) {
+				continue
+			}
+			end_cap := theory.Rational{4, 4}
+			if m_hi < len(staff.measures) {
+				end_cap = theory.measure_capacity(staff.measures[m_hi].meta)
+			}
+			dm := theory.Dynamic_Mark {
+				kind          = kind,
+				start_measure = m_lo,
+				start_beat    = {0, 1},
+				end_measure   = theory.dynamic_is_spanner(kind) ? m_hi : m_lo,
+				end_beat      = theory.dynamic_is_spanner(kind) ? end_cap : theory.Rational{0, 1},
+			}
+			if upsert_staff_dynamic(&staff, dm, true) {
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+selection_dynamic_preview :: proc(s: ^Score, sel: Selection) -> theory.Dynamic_Kind {
+	if !sel.active {
+		return .None
+	}
+	flat_s := 0
+	for &part in s.parts {
+		for &staff in part.staves {
+			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
+				for dm in staff.dynamics {
+					if dm.start_measure >= sel.start_measure &&
+					   dm.start_measure <= sel.end_measure {
+						return dm.kind
+					}
+				}
+			}
+			flat_s += 1
+		}
+	}
+	return .None
+}
+
+begin_dynamic_drag :: proc(target: Dynamic_Target) -> Dynamic_Drag {
+	if !target.valid {
+		return {}
+	}
+	return Dynamic_Drag {
+		active = true,
+		start  = target,
+		cur    = target,
+		moved  = false,
+	}
+}
+
+update_dynamic_drag :: proc(dd: ^Dynamic_Drag, target: Dynamic_Target) -> bool {
+	if !dd.active || !target.valid {
+		return false
+	}
+	if target.part_idx != dd.start.part_idx || target.staff_idx != dd.start.staff_idx {
+		return false
+	}
+	if target.measure_idx != dd.cur.measure_idx ||
+	   theory.rational_cmp(target.beat, dd.cur.beat) != 0 {
+		dd.cur = target
+		if target.measure_idx != dd.start.measure_idx ||
+		   theory.rational_cmp(target.beat, dd.start.beat) != 0 {
+			dd.moved = true
+		}
+		return true
+	}
+	return false
+}
+
+cancel_dynamic_drag :: proc(dd: ^Dynamic_Drag) -> bool {
+	if !dd.active {
+		return false
+	}
+	dd^ = {}
+	return true
+}
+
+finish_dynamic_drag :: proc(
+	s: ^Score,
+	dd: ^Dynamic_Drag,
+	kind: theory.Dynamic_Kind,
+) -> bool {
+	if !dd.active {
+		return false
+	}
+	drag_copy := dd^
+	dd^ = {}
+	dm, ok := resolve_dynamic_drag_mark(drag_copy, kind)
+	if !ok {
+		return false
+	}
+	if drag_copy.start.part_idx < 0 || drag_copy.start.part_idx >= len(s.parts) {
+		return false
+	}
+	part := &s.parts[drag_copy.start.part_idx]
+	if drag_copy.start.staff_idx < 0 || drag_copy.start.staff_idx >= len(part.staves) {
+		return false
+	}
+	staff := &part.staves[drag_copy.start.staff_idx]
+	if dm.end_measure >= len(staff.measures) {
+		dm.end_measure = max(0, len(staff.measures) - 1)
+		if dm.end_measure < len(staff.measures) {
+			dm.end_beat = theory.measure_capacity(staff.measures[dm.end_measure].meta)
+		}
+	}
+	return upsert_staff_dynamic(staff, dm, !drag_copy.moved)
+}
+
+remove_dynamic_at_world :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+) -> bool {
+	sys_idx, part_idx, staff_idx, _, measure_idx, _, hit_ok := locate_measure_at_world(
+		s,
+		layout,
+		world_pos,
+		layout.space * 5.0,
+	)
+	if !hit_ok {
+		return false
+	}
+	staff := &s.parts[part_idx].staves[staff_idx]
+	if len(staff.dynamics) == 0 {
+		return false
+	}
+	best_idx := -1
+	best_dist := max(f32)
+	for dm, i in staff.dynamics {
+		if measure_idx < dm.start_measure || measure_idx > dm.end_measure {
+			continue
+		}
+		x0 := staff_beat_to_world_x(
+			s,
+			layout,
+			atlas,
+			part_idx,
+			staff_idx,
+			sys_idx,
+			max(dm.start_measure, layout.systems[sys_idx].start_measure),
+			dm.start_measure >= layout.systems[sys_idx].start_measure ? dm.start_beat : theory.Rational{0, 1},
+			false,
+		)
+		d := abs(world_pos.x - x0)
+		if theory.dynamic_is_spanner(dm.kind) {
+			sys := layout.systems[sys_idx]
+			em := min(dm.end_measure, sys.end_measure - 1)
+			eb := dm.end_measure < sys.end_measure ? dm.end_beat : theory.measure_capacity(staff.measures[em].meta)
+			x1 := staff_beat_to_world_x(s, layout, atlas, part_idx, staff_idx, sys_idx, em, eb, true)
+			if world_pos.x >= min(x0, x1) - layout.space && world_pos.x <= max(x0, x1) + layout.space {
+				d = min(d, layout.space * 0.5)
+			}
+		}
+		if d < best_dist {
+			best_dist = d
+			best_idx = i
+		}
+	}
+	if best_idx >= 0 && best_dist <= layout.space * 3.0 {
+		ordered_remove(&staff.dynamics, best_idx)
+		return true
+	}
+	return false
 }

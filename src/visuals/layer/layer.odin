@@ -2,6 +2,7 @@ package layer
 
 import "../theory"
 import "core:fmt"
+import "core:math"
 import "core:math/linalg"
 import gl "vendor:OpenGL"
 
@@ -195,6 +196,75 @@ draw_rect_bounds :: proc(l: ^Layer, r: Rect, color: [4]f32) {
 draw_rect :: proc {
 	draw_rect_xywh,
 	draw_rect_bounds,
+}
+
+draw_line :: proc(l: ^Layer, x0, y0, x1, y1, thick: f32, color: [4]f32) {
+	if thick <= 0.0 || color.a <= 0.0 {
+		return
+	}
+	if l.pdf_cmds != nil {
+		append(
+			l.pdf_cmds,
+			Pdf_Line{x0 = x0, y0 = y0, x1 = x1, y1 = y1, thick = thick, color = color},
+		)
+		return
+	}
+	dx := x1 - x0
+	dy := y1 - y0
+	seg_len := math.sqrt_f32(dx * dx + dy * dy)
+	if seg_len <= 0.0001 {
+		return
+	}
+	nx := (-dy / seg_len) * (thick * 0.5)
+	ny := (dx / seg_len) * (thick * 0.5)
+	p0 := [2]f32{x0 + nx, y0 + ny}
+	p1 := [2]f32{x1 + nx, y1 + ny}
+	p2 := [2]f32{x1 - nx, y1 - ny}
+	p3 := [2]f32{x0 - nx, y0 - ny}
+	append(
+		&l.verts,
+		Vertex{p0, {0, 0}, color, 0.0, 0},
+		Vertex{p1, {0, 0}, color, 0.0, 0},
+		Vertex{p2, {0, 0}, color, 0.0, 0},
+		Vertex{p0, {0, 0}, color, 0.0, 0},
+		Vertex{p2, {0, 0}, color, 0.0, 0},
+		Vertex{p3, {0, 0}, color, 0.0, 0},
+	)
+}
+
+draw_dashed_hline :: proc(
+	l: ^Layer,
+	x0, x1, y, thick, dash_w, gap_w: f32,
+	color: [4]f32,
+) {
+	if x1 <= x0 || thick <= 0.0 {
+		return
+	}
+	step := max(1.0, dash_w + gap_w)
+	cur_x := x0
+	top_y := y - thick * 0.5
+	for cur_x < x1 {
+		seg_w := min(dash_w, x1 - cur_x)
+		if seg_w > 0.0 {
+			draw_rect(l, cur_x, top_y, seg_w, thick, color)
+		}
+		cur_x += step
+	}
+}
+
+draw_hairpin :: proc(
+	l: ^Layer,
+	is_dim: bool,
+	x0, x1, cy, left_open, right_open, thick: f32,
+	color: [4]f32,
+) {
+	if x1 <= x0 + 0.5 || thick <= 0.0 {
+		return
+	}
+	l_off := is_dim ? right_open : left_open
+	r_off := is_dim ? left_open : right_open
+	draw_line(l, x0, cy - l_off, x1, cy - r_off, thick, color)
+	draw_line(l, x0, cy + l_off, x1, cy + r_off, thick, color)
 }
 
 draw_glyph :: proc(
@@ -721,6 +791,43 @@ draw_barline_icon :: proc(
 		dx := cur_x + dot_pad
 		draw_rect(l, dx, y1, dot_sz, dot_sz, color)
 		draw_rect(l, dx, y2, dot_sz, dot_sz, color)
+	}
+}
+
+draw_dynamic_icon :: proc(
+	l: ^Layer,
+	music_atlas: ^Glyph_Atlas,
+	italic_atlas: ^Glyph_Atlas,
+	kind: theory.Dynamic_Kind,
+	r: Rect,
+	color: [4]f32,
+) {
+	cx := r.x + r.w * 0.5
+	cy := r.y + r.h * 0.5
+	if cp, has_cp := theory.dynamic_glyph(kind); has_cp {
+		em: f32 = (kind == .PPP || kind == .FFF) ? 24.0 : 28.0
+		draw_glyph_centered(l, music_atlas, cp, cx, cy, em, color)
+		return
+	}
+	if theory.dynamic_is_hairpin(kind) {
+		pad_x: f32 = 8.0
+		draw_hairpin(
+			l,
+			kind == .Hairpin_Dim,
+			r.x + pad_x,
+			r.x + r.w - pad_x,
+			cy,
+			0.0,
+			5.5,
+			1.5,
+			color,
+		)
+		return
+	}
+	label := theory.dynamic_written_text(kind)
+	if len(label) > 0 && italic_atlas != nil {
+		em: f32 = kind == .Written_Decresc ? 10.5 : 12.0
+		draw_text_centered(l, italic_atlas, label, r, em, color)
 	}
 }
 

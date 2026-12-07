@@ -191,6 +191,257 @@ lookup_entry :: proc(
 	return &voice.entries[entry_idx], true
 }
 
+is_dynamic_layout_kind :: proc(kind: Layout_Target_Kind) -> bool {
+	#partial switch kind {
+	case .Dynamic_Point, .Dynamic_Start, .Dynamic_End, .Dynamic_Body:
+		return true
+	}
+	return false
+}
+
+lookup_dynamic :: proc(
+	s: ^Score,
+	part_idx, staff_idx, dynamic_idx: int,
+) -> (
+	^theory.Dynamic_Mark,
+	bool,
+) {
+	if part_idx < 0 || part_idx >= len(s.parts) {
+		return nil, false
+	}
+	part := &s.parts[part_idx]
+	if staff_idx < 0 || staff_idx >= len(part.staves) {
+		return nil, false
+	}
+	staff := &part.staves[staff_idx]
+	if dynamic_idx < 0 || dynamic_idx >= len(staff.dynamics) {
+		return nil, false
+	}
+	return &staff.dynamics[dynamic_idx], true
+}
+
+compare_dynamic_pos :: proc(
+	m0: int,
+	b0: theory.Rational,
+	m1: int,
+	b1: theory.Rational,
+) -> int {
+	if m0 < m1 {
+		return -1
+	}
+	if m0 > m1 {
+		return 1
+	}
+	return theory.rational_cmp(b0, b1)
+}
+
+resolve_dynamic_drag_mark :: proc(
+	dd: Dynamic_Drag,
+	kind: theory.Dynamic_Kind,
+) -> (
+	dm: theory.Dynamic_Mark,
+	ok: bool,
+) {
+	if !dd.active || !dd.start.valid || kind == .None {
+		return {}, false
+	}
+	if !theory.dynamic_is_spanner(kind) {
+		return theory.Dynamic_Mark {
+			kind          = kind,
+			start_measure = dd.start.measure_idx,
+			start_beat    = dd.start.beat,
+			end_measure   = dd.start.measure_idx,
+			end_beat      = dd.start.beat,
+		}, true
+	}
+
+	a := dd.start
+	b := dd.cur
+	if compare_dynamic_pos(b.measure_idx, b.beat, a.measure_idx, a.beat) < 0 {
+		a, b = b, a
+	}
+	end_m := b.measure_idx
+	end_b := b.beat
+	if end_m == a.measure_idx && theory.rational_cmp(end_b, a.beat) <= 0 {
+		end_b = a.measure_cap
+		if theory.rational_cmp(end_b, a.beat) <= 0 {
+			end_m = a.measure_idx + 1
+			end_b = a.measure_cap
+		}
+	}
+	return theory.Dynamic_Mark {
+		kind          = kind,
+		start_measure = a.measure_idx,
+		start_beat    = a.beat,
+		end_measure   = end_m,
+		end_beat      = end_b,
+	}, true
+}
+
+sort_staff_dynamics :: proc(marks: []theory.Dynamic_Mark) {
+	for i := 1; i < len(marks); i += 1 {
+		cur := marks[i]
+		j := i - 1
+		for j >= 0 {
+			prev := marks[j]
+			cmp := compare_dynamic_pos(
+				prev.start_measure,
+				prev.start_beat,
+				cur.start_measure,
+				cur.start_beat,
+			)
+			if cmp < 0 ||
+			   (cmp == 0 && !theory.dynamic_is_spanner(prev.kind) && theory.dynamic_is_spanner(cur.kind)) {
+				break
+			}
+			if cmp == 0 && theory.dynamic_is_spanner(prev.kind) == theory.dynamic_is_spanner(cur.kind) {
+				break
+			}
+			marks[j + 1] = marks[j]
+			j -= 1
+		}
+		marks[j + 1] = cur
+	}
+}
+
+staff_pos_to_whole :: proc(staff: ^Staff, target_m: int, beat: theory.Rational) -> f64 {
+	sum: f64 = 0.0
+	limit := clamp(target_m, 0, len(staff.measures))
+	for m in 0 ..< limit {
+		cap := theory.measure_capacity(staff.measures[m].meta)
+		if cap.den > 0 {
+			sum += f64(cap.num) / f64(cap.den)
+		}
+	}
+	if target_m > len(staff.measures) {
+		sum += f64(target_m - len(staff.measures))
+	}
+	if beat.den > 0 {
+		sum += f64(beat.num) / f64(beat.den)
+	}
+	return sum
+}
+
+evaluate_staff_note_dynamics :: proc(
+	s: ^Score,
+	part_idx, staff_idx: int,
+	abs_start_whole, abs_end_whole: f64,
+) -> (
+	onset_mul: f32,
+	has_ramp: bool,
+	ramp_delay_whole: f64,
+	ramp_dur_whole: f64,
+	ramp_target_expr: f32,
+	is_fp: bool,
+	is_sfz: bool,
+) {
+	onset_mul = 1.0
+	if part_idx < 0 || part_idx >= len(s.parts) {
+		return
+	}
+	part := &s.parts[part_idx]
+	if staff_idx < 0 || staff_idx >= len(part.staves) {
+		return
+	}
+	dyn_staff := &part.staves[staff_idx]
+	if len(dyn_staff.dynamics) == 0 && len(part.staves) > 1 {
+		for &st in part.staves {
+			if len(st.dynamics) > 0 {
+				dyn_staff = &st
+				break
+			}
+		}
+	}
+	if len(dyn_staff.dynamics) == 0 {
+		return
+	}
+
+	cur_mul: f32 = 1.0
+	marks := dyn_staff.dynamics[:]
+	for dm, i in marks {
+		t0 := staff_pos_to_whole(dyn_staff, dm.start_measure, dm.start_beat)
+		if theory.dynamic_is_level(dm.kind) {
+			if t0 <= abs_start_whole + 0.001 {
+				cur_mul = theory.dynamic_gain_mul(dm.kind)
+			}
+			continue
+		}
+		if dm.kind == .FP {
+			if abs(t0 - abs_start_whole) <= 0.005 {
+				is_fp = true
+				cur_mul = theory.dynamic_gain_mul(.P)
+			}
+			else if t0 < abs_start_whole - 0.005 {
+				cur_mul = theory.dynamic_gain_mul(.P)
+			}
+			continue
+		}
+		if dm.kind == .SFZ {
+			if abs(t0 - abs_start_whole) <= 0.005 {
+				is_sfz = true
+			}
+			continue
+		}
+		if theory.dynamic_is_spanner(dm.kind) {
+			t1 := staff_pos_to_whole(dyn_staff, dm.end_measure, dm.end_beat)
+			if t1 <= t0 + 0.001 {
+				continue
+			}
+			g0 := cur_mul
+			is_cresc := theory.dynamic_is_cresc(dm.kind)
+			g1: f32 = is_cresc ? clamp(g0 * 1.65, 0.36, 2.05) : clamp(g0 * 0.56, 0.22, 2.05)
+
+			for j in i + 1 ..< len(marks) {
+				next_dm := marks[j]
+				nt := staff_pos_to_whole(dyn_staff, next_dm.start_measure, next_dm.start_beat)
+				if nt > t1 + 0.08 {
+					break
+				}
+				if nt >= t1 - 0.01 &&
+				   (theory.dynamic_is_level(next_dm.kind) ||
+				    (is_cresc && (next_dm.kind == .FP || next_dm.kind == .SFZ))) {
+					cand := theory.dynamic_gain_mul(next_dm.kind)
+					if (is_cresc && cand > g0) || (!is_cresc && cand < g0) {
+						g1 = cand
+					}
+					break
+				}
+			}
+
+			if t1 <= abs_start_whole + 0.001 {
+				cur_mul = g1
+			}
+			else if t0 < abs_end_whole - 0.001 {
+				note_onset_g := g0
+				if abs_start_whole > t0 {
+					u0 := clamp(f32((abs_start_whole - t0) / (t1 - t0)), 0.0, 1.0)
+					note_onset_g = g0 + (g1 - g0) * u0
+					cur_mul = note_onset_g
+				}
+				ov_start := max(abs_start_whole, t0)
+				ov_end := min(abs_end_whole, t1)
+				if ov_end > ov_start + 0.005 {
+					u1 := clamp(f32((ov_end - t0) / (t1 - t0)), 0.0, 1.0)
+					g_end := g0 + (g1 - g0) * u1
+					has_ramp = true
+					ramp_delay_whole = max(0.0, ov_start - abs_start_whole)
+					ramp_dur_whole = ov_end - ov_start
+					ramp_target_expr = clamp(g_end / max(0.05, cur_mul), 0.15, 2.5)
+				}
+			}
+		}
+	}
+
+	onset_mul = cur_mul
+	if is_fp {
+		onset_mul = theory.dynamic_gain_mul(.FP)
+	}
+	else if is_sfz {
+		onset_mul = max(cur_mul * 1.45, theory.dynamic_gain_mul(.SFZ))
+	}
+	return
+}
+
 destroy_score :: proc(s: ^Score) {
 	delete(s.file_path)
 	delete(s.title)
@@ -203,6 +454,7 @@ destroy_score :: proc(s: ^Score) {
 				destroy_measure(&m)
 			}
 			delete(staff.measures)
+			delete(staff.dynamics)
 		}
 		delete(part.staves)
 	}
@@ -263,6 +515,13 @@ clear_measures_range :: proc(
 						changed = true
 					}
 				}
+				for d_i := len(staff.dynamics) - 1; d_i >= 0; d_i -= 1 {
+					dm := staff.dynamics[d_i]
+					if dm.start_measure >= start_measure && dm.start_measure <= end_measure {
+						ordered_remove(&staff.dynamics, d_i)
+						changed = true
+					}
+				}
 			}
 			flat_s += 1
 		}
@@ -292,6 +551,14 @@ insert_measure :: proc(s: ^Score, at_idx: int) -> bool {
 			}
 			insert_at := clamp(idx, 0, len(staff.measures))
 			inject_at(&staff.measures, insert_at, new_sm)
+			for &dm in staff.dynamics {
+				if dm.start_measure >= insert_at {
+					dm.start_measure += 1
+				}
+				if dm.end_measure >= insert_at {
+					dm.end_measure += 1
+				}
+			}
 		}
 	}
 
@@ -325,6 +592,37 @@ remove_measure :: proc(s: ^Score, at_idx: int) -> bool {
 			if at_idx < len(staff.measures) {
 				destroy_measure(&staff.measures[at_idx])
 				ordered_remove(&staff.measures, at_idx)
+			}
+			for d_i := len(staff.dynamics) - 1; d_i >= 0; d_i -= 1 {
+				dm := &staff.dynamics[d_i]
+				if dm.start_measure == at_idx && dm.end_measure == at_idx {
+					ordered_remove(&staff.dynamics, d_i)
+					continue
+				}
+				if !theory.dynamic_is_spanner(dm.kind) {
+					if dm.start_measure > at_idx {
+						dm.start_measure -= 1
+						dm.end_measure = dm.start_measure
+					}
+					continue
+				}
+				if dm.start_measure == at_idx {
+					dm.start_beat = {0, 1}
+					dm.end_measure -= 1
+				}
+				else if dm.start_measure > at_idx {
+					dm.start_measure -= 1
+					dm.end_measure -= 1
+				}
+				else if dm.end_measure == at_idx {
+					dm.end_measure = max(dm.start_measure, at_idx - 1)
+					if dm.end_measure < len(staff.measures) {
+						dm.end_beat = theory.measure_capacity(staff.measures[dm.end_measure].meta)
+					}
+				}
+				else if dm.end_measure > at_idx {
+					dm.end_measure -= 1
+				}
 			}
 		}
 	}

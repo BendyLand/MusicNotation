@@ -6,6 +6,88 @@ import "core:fmt"
 import "core:strings"
 
 @(private = "file")
+draw_dynamic_mark_on_system :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	layout: ^Score_Layout,
+	fonts: ^layer.Fonts,
+	part_idx, staff_idx, sys_idx: int,
+	staff_y: f32,
+	dm: theory.Dynamic_Mark,
+	all_marks: []theory.Dynamic_Mark,
+	color: [4]f32,
+) {
+	music_atlas := &fonts.music
+	italic_atlas := &fonts.italic
+	dg := compute_dynamic_system_geometry(
+		s,
+		layout,
+		music_atlas,
+		part_idx,
+		staff_idx,
+		sys_idx,
+		staff_y,
+		dm,
+		all_marks,
+	)
+	if !dg.visible {
+		return
+	}
+
+	space := layout.space
+	dyn_em := space * 3.55
+	italic_em := space * 1.92
+	sys := layout.systems[sys_idx]
+
+	if !theory.dynamic_is_spanner(dm.kind) {
+		if cp, ok := theory.dynamic_glyph(dm.kind); ok {
+			gw := layer.glyph_advance(music_atlas, cp, dyn_em)
+			layer.draw_glyph(l, music_atlas, cp, dg.x0 - gw * 0.5, dg.cy + space * 0.35, dyn_em, color)
+		}
+		return
+	}
+
+	if theory.dynamic_is_hairpin(dm.kind) {
+		half_open := space * 0.66
+		hair_thick := max(0.75, space * 0.145)
+		if dm.kind == .Hairpin_Cresc {
+			l_open := dg.starts_on_sys ? f32(0.0) : half_open * 0.36
+			r_open := dg.ends_on_sys ? half_open : half_open * 0.72
+			layer.draw_hairpin(l, false, dg.x0, dg.x1, dg.cy, l_open, r_open, hair_thick, color)
+		}
+		else {
+			l_open := dg.ends_on_sys ? f32(0.0) : half_open * 0.36
+			r_open := dg.starts_on_sys ? half_open : half_open * 0.72
+			layer.draw_hairpin(l, true, dg.x0, dg.x1, dg.cy, l_open, r_open, hair_thick, color)
+		}
+		return
+	}
+
+	label := theory.dynamic_written_text(dm.kind)
+	if len(label) > 0 {
+		dash_start_x := dg.x0
+		if dg.starts_on_sys {
+			tw := layer.measure_text(italic_atlas, label, italic_em)
+			tx := max(s.page.margin_left, min(dg.x0, sys.music_x0) == dg.x0 ? dg.x0 : (dg.x0 - space * 0.35))
+			layer.draw_text(l, italic_atlas, label, tx, dg.cy + space * 0.35, italic_em, color)
+			dash_start_x = tx + tw + space * 0.55
+		}
+		if dg.x1 > dash_start_x + space * 0.9 {
+			layer.draw_dashed_hline(
+				l,
+				dash_start_x,
+				dg.x1,
+				dg.cy + space * 0.12,
+				max(0.7, space * 0.13),
+				space * 0.75,
+				space * 0.65,
+				color,
+			)
+		}
+	}
+}
+
+@(private = "file")
 draw_measure_barline_strokes :: proc(
 	l: ^layer.Layer,
 	style: theory.Barline_Style,
@@ -332,10 +414,10 @@ draw_score :: proc(
 		open_style, has_open := system_opening_barline(s, sys.start_measure)
 		open_x := sys.music_x0 + space * 0.25
 		staff_y := sys.y
-		for &part in s.parts {
+		for &part, p_idx in s.parts {
 			part_top_y := staff_y
 			part_staff_count := len(part.staves)
-			for &staff in part.staves {
+			for &staff, st_idx in part.staves {
 				top_center_y := staff_y + line_thick * 0.5
 				for i in 0 ..< 5 {
 					y := staff_y + f32(i) * space
@@ -556,6 +638,21 @@ draw_score :: proc(
 						}
 					}
 				}
+				for dm in staff.dynamics {
+					draw_dynamic_mark_on_system(
+						l,
+						s,
+						layout,
+						fonts,
+						p_idx,
+						st_idx,
+						sys_idx,
+						staff_y,
+						dm,
+						staff.dynamics[:],
+						ink,
+					)
+				}
 				staff_y += layout.staff_step_y
 			}
 			if part_staff_count > 0 {
@@ -727,6 +824,79 @@ draw_note_cursor :: proc(
 		target.will_delete ? 0 : preview_dots,
 		target.staff_step % 2 == 0,
 	)
+}
+
+draw_dynamic_cursor :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	layout: ^Score_Layout,
+	fonts: ^layer.Fonts,
+	kind: theory.Dynamic_Kind,
+	target: Dynamic_Target,
+	drag: Dynamic_Drag,
+	world_pos: [2]f32,
+) {
+	if kind == .None {
+		return
+	}
+	space := layout.space
+	ghost_col := [4]f32{0.18, 0.48, 0.92, 0.80}
+
+	if drag.active {
+		if dm, ok := resolve_dynamic_drag_mark(drag, kind); ok {
+			p_idx := drag.start.part_idx
+			st_idx := drag.start.staff_idx
+			flat_s := drag.start.flat_staff
+			for sys_i in 0 ..< layout.system_count {
+				staff_y := layout.systems[sys_i].y + f32(flat_s) * layout.staff_step_y
+				draw_dynamic_mark_on_system(
+					l,
+					s,
+					layout,
+					fonts,
+					p_idx,
+					st_idx,
+					sys_i,
+					staff_y,
+					dm,
+					s.parts[p_idx].staves[st_idx].dynamics[:],
+					ghost_col,
+				)
+			}
+			return
+		}
+	}
+
+	if target.valid {
+		preview_dd := Dynamic_Drag {
+			active = true,
+			start  = target,
+			cur    = target,
+		}
+		if dm, ok := resolve_dynamic_drag_mark(preview_dd, kind); ok {
+			for sys_i in 0 ..< layout.system_count {
+				staff_y := layout.systems[sys_i].y + f32(target.flat_staff) * layout.staff_step_y
+				draw_dynamic_mark_on_system(
+					l,
+					s,
+					layout,
+					fonts,
+					target.part_idx,
+					target.staff_idx,
+					sys_i,
+					staff_y,
+					dm,
+					s.parts[target.part_idx].staves[target.staff_idx].dynamics[:],
+					ghost_col,
+				)
+			}
+			return
+		}
+	}
+
+	idle_col := [4]f32{0.18, 0.48, 0.92, 0.45}
+	box := layer.Rect{world_pos.x - space * 2.2, world_pos.y - space * 1.4, space * 4.4, space * 2.8}
+	layer.draw_dynamic_icon(l, &fonts.music, &fonts.italic, kind, box, idle_col)
 }
 
 draw_layout_overlay :: proc(
@@ -1055,6 +1225,115 @@ draw_layout_overlay :: proc(
 							}
 
 							draw_handle_box(l, cx, hy, h_sz, border_thick, fill, bord)
+						}
+					}
+				}
+
+				// Dynamic & hairpin reposition handles on this staff
+				for dm, d_idx in staff.dynamics {
+					dg := compute_dynamic_system_geometry(
+						s,
+						layout,
+						atlas,
+						p_idx,
+						s_idx,
+						sys_idx,
+						staff_y,
+						dm,
+						staff.dynamics[:],
+					)
+					if !dg.visible {
+						continue
+					}
+					is_custom_dyn := theory.dynamic_has_custom_offset(dm)
+					match_dyn :: proc(
+						t: Layout_Target,
+						p_i, s_i, d_i: int,
+					) -> bool {
+						return is_dynamic_layout_kind(t.kind) &&
+						       t.part_idx == p_i &&
+						       t.staff_idx == s_i &&
+						       t.dynamic_idx == d_i
+					}
+
+					if !theory.dynamic_is_spanner(dm.kind) {
+						active :=
+							(drag.active && match_dyn(drag.target, p_idx, s_idx, d_idx)) ||
+							match_dyn(popup_target, p_idx, s_idx, d_idx) ||
+							(!drag.active && match_dyn(hovered, p_idx, s_idx, d_idx))
+						h_sz := active ? space * 0.44 : space * 0.34
+						fill := active ? hot_fill : (is_custom_dyn ? custom_fill : idle_fill)
+						bord := active ? hot_border : (is_custom_dyn ? custom_border : idle_border)
+						stem_top := dg.cy + space * 0.42
+						if dg.handle_y - h_sz > stem_top {
+							stem_col :=
+								active ? [4]f32{0.96, 0.68, 0.12, 0.75} : (is_custom_dyn ? [4]f32{0.10, 0.62, 0.78, 0.50} : [4]f32{0.20, 0.52, 0.95, 0.38})
+							layer.draw_rect(
+								l,
+								dg.x0 - 0.5,
+								stem_top,
+								1.0,
+								(dg.handle_y - h_sz) - stem_top,
+								stem_col,
+							)
+						}
+						draw_handle_box(l, dg.x0, dg.handle_y, h_sz, border_thick, fill, bord)
+					}
+					else {
+						body_active :=
+							(drag.active &&
+								drag.target.kind == .Dynamic_Body &&
+								match_dyn(drag.target, p_idx, s_idx, d_idx)) ||
+							(!drag.active &&
+								hovered.kind == .Dynamic_Body &&
+								match_dyn(hovered, p_idx, s_idx, d_idx))
+						start_active :=
+							body_active ||
+							(drag.active &&
+								drag.target.kind == .Dynamic_Start &&
+								match_dyn(drag.target, p_idx, s_idx, d_idx)) ||
+							(popup_target.kind == .Dynamic_Start &&
+								match_dyn(popup_target, p_idx, s_idx, d_idx)) ||
+							(!drag.active &&
+								hovered.kind == .Dynamic_Start &&
+								match_dyn(hovered, p_idx, s_idx, d_idx))
+						end_active :=
+							body_active ||
+							(drag.active &&
+								drag.target.kind == .Dynamic_End &&
+								match_dyn(drag.target, p_idx, s_idx, d_idx)) ||
+							(popup_target.kind == .Dynamic_End &&
+								match_dyn(popup_target, p_idx, s_idx, d_idx)) ||
+							(!drag.active &&
+								hovered.kind == .Dynamic_End &&
+								match_dyn(hovered, p_idx, s_idx, d_idx))
+
+						guide_col :=
+							(start_active || end_active) ? [4]f32{0.96, 0.68, 0.12, 0.42} : [4]f32{0.20, 0.52, 0.95, 0.22}
+						layer.draw_rect(
+							l,
+							dg.x0,
+							dg.cy - 0.5,
+							max(1.0, dg.x1 - dg.x0),
+							1.0,
+							guide_col,
+						)
+
+						if dg.starts_on_sys {
+							s_custom := abs(dm.start_dx) >= 0.0005 || abs(dm.dy) >= 0.0005
+							h_sz := start_active ? space * 0.44 : space * 0.34
+							fill := start_active ? hot_fill : (s_custom ? custom_fill : idle_fill)
+							bord :=
+								start_active ? hot_border : (s_custom ? custom_border : idle_border)
+							draw_handle_box(l, dg.x0, dg.handle_y, h_sz, border_thick, fill, bord)
+						}
+						if dg.ends_on_sys {
+							e_custom := abs(dm.end_dx) >= 0.0005 || abs(dm.dy) >= 0.0005
+							h_sz := end_active ? space * 0.44 : space * 0.34
+							fill := end_active ? hot_fill : (e_custom ? custom_fill : idle_fill)
+							bord :=
+								end_active ? hot_border : (e_custom ? custom_border : idle_border)
+							draw_handle_box(l, dg.x1, dg.handle_y, h_sz, border_thick, fill, bord)
 						}
 					}
 				}

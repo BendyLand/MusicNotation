@@ -33,6 +33,7 @@ Key :: enum {
 	A,
 	B,
 	C,
+	D,
 	V,
 	X,
 	R,

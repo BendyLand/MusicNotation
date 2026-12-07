@@ -334,12 +334,106 @@ hit_test_layout_box :: proc(
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
 		if world_pos.y < sys.y - space * 8.0 ||
-		   world_pos.y > sys.y + layout.system_h + space * 2.0 {
+		   world_pos.y > sys.y + layout.system_h + space * 10.5 {
 			continue
 		}
+		sys_right_x := s.page.margin_left + sys.staff_w
 		staff_y := sys.y
 		for &part, p_idx in s.parts {
 			for &staff, s_idx in part.staves {
+				// Dynamic handle boxes on this staff
+				for dm, d_idx in staff.dynamics {
+					dg := compute_dynamic_system_geometry(
+						s,
+						layout,
+						atlas,
+						p_idx,
+						s_idx,
+						sys_idx,
+						staff_y,
+						dm,
+						staff.dynamics[:],
+					)
+					if !dg.visible {
+						continue
+					}
+					if !theory.dynamic_is_spanner(dm.kind) {
+						dx := abs(world_pos.x - dg.x0)
+						dy := abs(world_pos.y - dg.handle_y)
+						if dx <= box_tol && dy <= box_tol {
+							dist_sq := dx * dx + dy * dy
+							if dist_sq < best_dist_sq {
+								best_dist_sq = dist_sq
+								best_target = Layout_Target {
+									kind        = .Dynamic_Point,
+									sys_idx     = sys_idx,
+									part_idx    = p_idx,
+									staff_idx   = s_idx,
+									measure_idx = dm.start_measure,
+									dynamic_idx = d_idx,
+									x           = dg.x0,
+									y           = dg.handle_y,
+									min_x       = s.page.margin_left,
+									max_x       = sys_right_x,
+									min_y       = dg.min_y + space * 1.18,
+									max_y       = dg.max_y + space * 1.18,
+								}
+							}
+						}
+					}
+					else {
+						if dg.starts_on_sys {
+							dx := abs(world_pos.x - dg.x0)
+							dy := abs(world_pos.y - dg.handle_y)
+							if dx <= box_tol && dy <= box_tol {
+								dist_sq := dx * dx + dy * dy
+								if dist_sq < best_dist_sq {
+									best_dist_sq = dist_sq
+									hi_x := dg.ends_on_sys ? max(s.page.margin_left, dg.x1 - space * 1.4) : (sys_right_x - space * 1.4)
+									best_target = Layout_Target {
+										kind        = .Dynamic_Start,
+										sys_idx     = sys_idx,
+										part_idx    = p_idx,
+										staff_idx   = s_idx,
+										measure_idx = dm.start_measure,
+										dynamic_idx = d_idx,
+										x           = dg.x0,
+										y           = dg.handle_y,
+										min_x       = s.page.margin_left,
+										max_x       = max(s.page.margin_left, hi_x),
+										min_y       = dg.min_y,
+										max_y       = dg.max_y,
+									}
+								}
+							}
+						}
+						if dg.ends_on_sys {
+							dx := abs(world_pos.x - dg.x1)
+							dy := abs(world_pos.y - dg.handle_y)
+							if dx <= box_tol && dy <= box_tol {
+								dist_sq := dx * dx + dy * dy
+								if dist_sq < best_dist_sq {
+									best_dist_sq = dist_sq
+									lo_x := dg.starts_on_sys ? min(sys_right_x, dg.x0 + space * 1.4) : (sys.music_x0 + space * 1.4)
+									best_target = Layout_Target {
+										kind        = .Dynamic_End,
+										sys_idx     = sys_idx,
+										part_idx    = p_idx,
+										staff_idx   = s_idx,
+										measure_idx = dm.end_measure,
+										dynamic_idx = d_idx,
+										x           = dg.x1,
+										y           = dg.handle_y,
+										min_x       = lo_x,
+										max_x       = max(lo_x, sys_right_x + space * 0.5),
+										min_y       = dg.min_y,
+										max_y       = dg.max_y,
+									}
+								}
+							}
+						}
+					}
+				}
 				if world_pos.y >= staff_y - space * 8.0 && world_pos.y <= staff_y + space * 1.0 {
 					for m_idx in sys.start_measure ..< min(sys.end_measure, len(staff.measures)) {
 						bx, bw := measure_x_and_w(layout, m_idx)
@@ -657,6 +751,94 @@ resolve_layout_target :: proc(
 		return best_note
 	}
 
+	// Hit-test dynamic glyph bodies and hairpin/spanner bodies directly for easy 2D dragging
+	best_dyn := Layout_Target{}
+	best_dyn_dist_sq := max(f32)
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		if world_pos.y < sys.y - space * 7.5 ||
+		   world_pos.y > sys.y + layout.system_h + space * 10.5 {
+			continue
+		}
+		sys_right_x := s.page.margin_left + sys.staff_w
+		staff_y := sys.y
+		for &part, p_idx in s.parts {
+			for &staff, s_idx in part.staves {
+				for dm, d_idx in staff.dynamics {
+					dg := compute_dynamic_system_geometry(
+						s,
+						layout,
+						atlas,
+						p_idx,
+						s_idx,
+						sys_idx,
+						staff_y,
+						dm,
+						staff.dynamics[:],
+					)
+					if !dg.visible {
+						continue
+					}
+					if !theory.dynamic_is_spanner(dm.kind) {
+						dx := abs(world_pos.x - dg.x0)
+						dy := abs(world_pos.y - dg.cy)
+						if dx <= max(space * 0.9, dg.half_w + space * 0.35) && dy <= space * 1.05 {
+							dist_sq := dx * dx + dy * dy
+							if dist_sq < best_dyn_dist_sq {
+								best_dyn_dist_sq = dist_sq
+								best_dyn = Layout_Target {
+									kind        = .Dynamic_Point,
+									sys_idx     = sys_idx,
+									part_idx    = p_idx,
+									staff_idx   = s_idx,
+									measure_idx = dm.start_measure,
+									dynamic_idx = d_idx,
+									x           = world_pos.x,
+									y           = world_pos.y,
+									min_x       = s.page.margin_left + (world_pos.x - dg.x0),
+									max_x       = sys_right_x + (world_pos.x - dg.x0),
+									min_y       = dg.min_y + (world_pos.y - dg.cy),
+									max_y       = dg.max_y + (world_pos.y - dg.cy),
+								}
+							}
+						}
+					}
+					else {
+						dy := abs(world_pos.y - dg.cy)
+						if world_pos.x >= dg.x0 + space * 0.4 &&
+						   world_pos.x <= dg.x1 - space * 0.4 &&
+						   dy <= space * 0.95 {
+							dist_sq := dy * dy
+							if dist_sq < best_dyn_dist_sq {
+								best_dyn_dist_sq = dist_sq
+								left_room := dg.x0 - s.page.margin_left
+								right_room := (sys_right_x + space * 0.5) - dg.x1
+								best_dyn = Layout_Target {
+									kind        = .Dynamic_Body,
+									sys_idx     = sys_idx,
+									part_idx    = p_idx,
+									staff_idx   = s_idx,
+									measure_idx = dm.start_measure,
+									dynamic_idx = d_idx,
+									x           = world_pos.x,
+									y           = world_pos.y,
+									min_x       = world_pos.x - max(0.0, left_room),
+									max_x       = world_pos.x + max(0.0, right_room),
+									min_y       = dg.min_y + (world_pos.y - dg.cy),
+									max_y       = dg.max_y + (world_pos.y - dg.cy),
+								}
+							}
+						}
+					}
+				}
+				staff_y += layout.staff_step_y
+			}
+		}
+	}
+	if best_dyn.kind != .None {
+		return best_dyn
+	}
+
 	bar_tol := space * 1.15
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
@@ -856,6 +1038,205 @@ layout_target_metrics :: proc(
 			max_val     = hi_x - bar_x,
 			world_pos   = {cx, hy},
 		}, true
+	case .Dynamic_Point, .Dynamic_Start, .Dynamic_End, .Dynamic_Body:
+		dm_ptr, dm_ok := lookup_dynamic(s, target.part_idx, target.staff_idx, target.dynamic_idx)
+		if !dm_ok || target.sys_idx < 0 || target.sys_idx >= layout.system_count {
+			return {}, false
+		}
+		flat_s, flat_ok := staff_flat_index(s, target.part_idx, target.staff_idx)
+		if !flat_ok {
+			return {}, false
+		}
+		sys := layout.systems[target.sys_idx]
+		staff_y := sys.y + f32(flat_s) * layout.staff_step_y
+		staff := &s.parts[target.part_idx].staves[target.staff_idx]
+		dg := compute_dynamic_system_geometry(
+			s,
+			layout,
+			atlas,
+			target.part_idx,
+			target.staff_idx,
+			target.sys_idx,
+			staff_y,
+			dm_ptr^,
+			staff.dynamics[:],
+		)
+		if !dg.visible {
+			return {}, false
+		}
+		sys_right_x := s.page.margin_left + sys.staff_w
+		is_end := target.kind == .Dynamic_End
+		cur_dx_pt := (is_end ? dm_ptr.end_dx : dm_ptr.start_dx) * space
+		cur_dy_pt := dm_ptr.dy * space
+		base_x := is_end ? dg.base_x1 : dg.base_x0
+		min_dx := s.page.margin_left - base_x
+		max_dx := (sys_right_x + space * 0.5) - base_x
+		if target.kind == .Dynamic_Start && dg.ends_on_sys {
+			max_dx = max(min_dx, (dg.x1 - space * 1.4) - base_x)
+		}
+		else if target.kind == .Dynamic_End && dg.starts_on_sys {
+			min_dx = min(max_dx, (dg.x0 + space * 1.4) - base_x)
+		}
+		anchor_x := is_end ? dg.x1 : dg.x0
+		return Layout_Target_Metrics {
+			cur_val       = cur_dx_pt,
+			default_val   = 0.0,
+			min_val       = min_dx,
+			max_val       = max_dx,
+			has_y         = true,
+			cur_val_y     = cur_dy_pt,
+			default_val_y = 0.0,
+			min_val_y     = dg.min_y - dg.base_cy,
+			max_val_y     = dg.max_y - dg.base_cy,
+			world_pos     = {anchor_x, dg.handle_y},
+		}, true
 	}
 	return {}, false
+}
+
+resolve_dynamic_target :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+	allow_bar_end: bool = false,
+) -> Dynamic_Target {
+	sys_idx, part_idx, staff_idx, flat_staff, measure_idx, staff_y, hit_ok :=
+		locate_measure_at_world(s, layout, world_pos, layout.space * 4.5)
+	if !hit_ok {
+		return {}
+	}
+	sys := layout.systems[sys_idx]
+	part := &s.parts[part_idx]
+	staff := &part.staves[staff_idx]
+	sm := &staff.measures[measure_idx]
+	cap := theory.measure_capacity(sm.meta)
+	bar_x, bar_w := measure_x_and_w(layout, measure_idx)
+	left_inset, right_inset := measure_barline_insets(
+		s,
+		measure_idx,
+		sys.start_measure,
+		sys.end_measure,
+		layout.space,
+	)
+	disp_transposed := !s.concert_pitch
+	notes_x0, usable_w := staff_measure_notes_bounds(
+		staff,
+		measure_idx,
+		sys.start_measure,
+		bar_x,
+		bar_w,
+		layout.space,
+		part.transpose.diatonic,
+		part.transpose.chromatic,
+		disp_transposed,
+		atlas,
+		right_inset,
+		left_inset,
+	)
+
+	best_beat := theory.Rational{0, 1}
+	best_x := beat_to_x(notes_x0, usable_w, layout.space, best_beat, cap)
+	best_dist := abs(world_pos.x - best_x)
+
+	// Candidate 1: snap directly to existing voice entries in this measure
+	if len(sm.voices) > 0 && len(sm.voices[0].entries) > 0 {
+		entries := sm.voices[0].entries[:]
+		d_to_w, c_to_w, written_key := theory.effective_transposition(
+			part.transpose,
+			sm.meta.key_sig,
+			disp_transposed,
+		)
+		spans: [MAX_VOICE_ENTRIES]Entry_Span
+		span_n := compute_voice_entry_spans(
+			entries,
+			notes_x0,
+			usable_w,
+			layout.space,
+			cap,
+			staff.clef,
+			written_key,
+			d_to_w,
+			c_to_w,
+			atlas,
+			spans[:],
+		)
+		cur_off := theory.Rational{0, 1}
+		for e_idx in 0 ..< span_n {
+			cx := spans[e_idx].cx
+			d := abs(world_pos.x - cx)
+			if e_idx == 0 || d < best_dist {
+				best_dist = d
+				best_beat = cur_off
+				best_x = cx
+			}
+			cur_off = theory.rational_add(cur_off, entries[e_idx].duration)
+		}
+	}
+
+	// Candidate 2: snap to beat grid subdivisions (so empty or sparse measures remain Beat-addressable)
+	beat_den := max(i32(1), cap.den)
+	beat_cnt := clamp(int(cap.num), 1, 16)
+	for b_i in 0 ..< beat_cnt {
+		cand_beat := theory.rational_reduce({i32(b_i), beat_den})
+		cand_x := staff_beat_to_world_x(
+			s,
+			layout,
+			atlas,
+			part_idx,
+			staff_idx,
+			sys_idx,
+			measure_idx,
+			cand_beat,
+			false,
+		)
+		d := abs(world_pos.x - cand_x)
+		if d + layout.space * 0.25 < best_dist {
+			best_dist = d
+			best_beat = cand_beat
+			best_x = cand_x
+		}
+	}
+
+	if allow_bar_end {
+		end_x := max(notes_x0 + layout.space, (bar_x + bar_w - right_inset) - layout.space * 0.45)
+		if abs(world_pos.x - end_x) < best_dist {
+			best_beat = cap
+			best_x = end_x
+		}
+	}
+
+	dyn_y := staff_dynamic_y(
+		staff,
+		measure_idx,
+		measure_idx,
+		staff_y,
+		layout.staff_h,
+		layout.line_thick,
+		layout.space,
+		part.transpose.diatonic,
+		part.transpose.chromatic,
+		disp_transposed,
+	)
+
+	existing_idx := -1
+	for dm, d_idx in staff.dynamics {
+		if dm.start_measure == measure_idx && theory.rational_cmp(dm.start_beat, best_beat) == 0 {
+			existing_idx = d_idx
+			break
+		}
+	}
+
+	return Dynamic_Target {
+		valid        = true,
+		part_idx     = part_idx,
+		staff_idx    = staff_idx,
+		flat_staff   = flat_staff,
+		measure_idx  = measure_idx,
+		beat         = best_beat,
+		measure_cap  = cap,
+		world_x      = best_x,
+		dyn_y        = dyn_y,
+		existing_idx = existing_idx,
+	}
 }

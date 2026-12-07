@@ -143,7 +143,20 @@ main_loop :: proc(
 				hz := theory.pitch_to_hz(eres.preview_pitch)
 				dur := theory.rational_to_seconds(eres.preview_dur, audio.DEFAULT_BPM)
 				inst := resolve_part_instrument(s.parts[eres.preview_part_idx])
-				audio.trigger_note(aud, hz, dur, audio.DEFAULT_GAIN, inst)
+				preview_mul: f32 = 1.0
+				if eres.preview_staff >= 0 &&
+				   eres.preview_staff < len(s.parts[eres.preview_part_idx].staves) {
+					st := &s.parts[eres.preview_part_idx].staves[eres.preview_staff]
+					pos_w := score.staff_pos_to_whole(st, eres.preview_measure, eres.preview_beat)
+					preview_mul, _, _, _, _, _, _ = score.evaluate_staff_note_dynamics(
+						s,
+						eres.preview_part_idx,
+						eres.preview_staff,
+						pos_w,
+						pos_w + 0.25,
+					)
+				}
+				audio.trigger_note(aud, hz, dur, audio.DEFAULT_GAIN * preview_mul, inst)
 			}
 			if eres.export_pdf {
 				score.export_score_pdf(s, fonts)
@@ -229,6 +242,7 @@ main :: proc() {
 		duration   = .Quarter,
 		is_rest    = false,
 		accidental = .None,
+		dyn_kind   = .MF,
 	}
 	drag := visuals.Drag_State{}
 	running := true

@@ -23,6 +23,7 @@ Edit_Mode :: enum {
 	Select,
 	Note_Entry,
 	Layout,
+	Dynamics,
 }
 
 Note_Target_Kind :: enum {
@@ -35,6 +36,10 @@ Layout_Target_Kind :: enum {
 	None,
 	Barline,
 	Note_Handle,
+	Dynamic_Point,
+	Dynamic_Start,
+	Dynamic_End,
+	Dynamic_Body,
 }
 
 // ---------------------------------------------------------------------------
@@ -100,26 +105,54 @@ Layout_Target :: struct {
 	measure_idx: int,
 	voice_idx:   int,
 	entry_idx:   int,
+	dynamic_idx: int,
 	x:           f32,
 	y:           f32,
 	min_x:       f32,
 	max_x:       f32,
+	min_y:       f32,
+	max_y:       f32,
 }
 
 Layout_Drag :: struct {
 	active:        bool,
 	target:        Layout_Target,
 	cur_x:         f32,
+	cur_y:         f32,
 	orig_x_offset: f32,
+	orig_start_dx: f32,
+	orig_end_dx:   f32,
+	orig_dy:       f32,
 	moved:         bool,
 }
 
 Layout_Target_Metrics :: struct {
-	cur_val:     f32,
-	default_val: f32,
-	min_val:     f32,
-	max_val:     f32,
-	world_pos:   [2]f32,
+	cur_val:       f32,
+	default_val:   f32,
+	min_val:       f32,
+	max_val:       f32,
+	has_y:         bool,
+	cur_val_y:     f32,
+	default_val_y: f32,
+	min_val_y:     f32,
+	max_val_y:     f32,
+	world_pos:     [2]f32,
+}
+
+Dynamic_Sys_Geometry :: struct {
+	visible:       bool,
+	starts_on_sys: bool,
+	ends_on_sys:   bool,
+	base_x0:       f32,
+	base_x1:       f32,
+	base_cy:       f32,
+	x0:            f32,
+	x1:            f32,
+	cy:            f32,
+	half_w:        f32,
+	handle_y:      f32,
+	min_y:         f32,
+	max_y:         f32,
 }
 
 // ---------------------------------------------------------------------------
@@ -132,6 +165,27 @@ Editor_Tool :: struct {
 	is_dotted:  bool,
 	is_rest:    bool,
 	accidental: theory.Accidental_Override,
+	dyn_kind:   theory.Dynamic_Kind,
+}
+
+Dynamic_Target :: struct {
+	valid:        bool,
+	part_idx:     int,
+	staff_idx:    int,
+	flat_staff:   int,
+	measure_idx:  int,
+	beat:         theory.Rational,
+	measure_cap:  theory.Rational,
+	world_x:      f32,
+	dyn_y:        f32,
+	existing_idx: int,
+}
+
+Dynamic_Drag :: struct {
+	active: bool,
+	start:  Dynamic_Target,
+	cur:    Dynamic_Target,
+	moved:  bool,
 }
 
 Note_Target :: struct {
@@ -159,6 +213,7 @@ Staff_Measure :: struct {
 Staff :: struct {
 	clef:     theory.Clef,
 	measures: [dynamic]Staff_Measure,
+	dynamics: [dynamic]theory.Dynamic_Mark,
 }
 
 Part :: struct {

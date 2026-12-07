@@ -6,9 +6,9 @@ import "theory"
 
 BTN_Y           :: f32(4.0)
 BTN_SIZE        :: f32(28.0)
-BTN_STEP_X      :: f32(32.0)
-BTN_GROUP_GAP   :: f32(10.0)
-BTN_NEW_X       :: f32(8.0)
+BTN_STEP_X      :: f32(30.0)
+BTN_GROUP_GAP   :: f32(8.0)
+BTN_NEW_X       :: f32(6.0)
 BTN_PLAY_X      :: BTN_NEW_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_SELECT_X    :: BTN_PLAY_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_LAYOUT_X    :: BTN_SELECT_X + BTN_STEP_X
@@ -16,7 +16,8 @@ BTN_NOTES_X0    :: BTN_LAYOUT_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_REST_X      :: BTN_NOTES_X0 + 6.0 * BTN_STEP_X
 BTN_DOT_X       :: BTN_REST_X + BTN_STEP_X
 BTN_ACC_X0      :: BTN_DOT_X + BTN_SIZE + BTN_GROUP_GAP
-BTN_ADD_BAR_X   :: BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_DYNAMICS_X  :: BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_ADD_BAR_X   :: BTN_DYNAMICS_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_REM_BAR_X   :: BTN_ADD_BAR_X + BTN_STEP_X
 BTN_PUSH_DOWN_X :: BTN_REM_BAR_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_PULL_UP_X   :: BTN_PUSH_DOWN_X + BTN_STEP_X
@@ -30,6 +31,7 @@ Toolbar_Action :: enum {
 	New_Score,
 	Toggle_Playback,
 	Tool_Changed,
+	Open_Dynamics_Picker,
 	Add_Measure,
 	Remove_Measure,
 	Push_Measure_Down,
@@ -40,10 +42,19 @@ Toolbar_Action :: enum {
 	Export_Pdf,
 }
 
+Popup_Mode :: enum {
+	Layout_Value,
+	Barline_Picker,
+	Dynamic_Picker,
+}
+
 Popup_Action :: enum {
 	None,
 	Redraw,
 	Select_Style,
+	Select_Dynamic,
+	Clear_Dynamics,
+	Arm_Dynamic_Tool,
 	Apply,
 	Reset,
 	Cancel,
@@ -57,30 +68,45 @@ Popup_Style_Target :: enum {
 }
 
 Popup_Event_Result :: struct {
-	handled:        bool,
-	action:         Popup_Action,
-	value:          f32,
-	selected_style: theory.Barline_Style,
-	click_pos:      [2]f32,
+	handled:          bool,
+	action:           Popup_Action,
+	value:            f32,
+	value_y:          f32,
+	selected_style:   theory.Barline_Style,
+	selected_dynamic: theory.Dynamic_Kind,
+	click_pos:        [2]f32,
 }
 
 Layout_Popup :: struct {
 	active:           bool,
+	mode:             Popup_Mode,
 	title_buf:        [64]u8,
 	title_len:        int,
 	cur_val:          f32,
 	default_val:      f32,
 	min_val:          f32,
 	max_val:          f32,
+	has_y:            bool,
+	is_offset_xy:     bool,
+	cur_val_y:        f32,
+	default_val_y:    f32,
+	min_val_y:        f32,
+	max_val_y:        f32,
+	focus_y:          bool,
 	anchor_pos:       [2]f32,
 	anchor_in_screen: bool,
 	has_styles:       bool,
 	style_only:       bool,
+	has_sel_actions:  bool,
 	cur_style:        theory.Barline_Style,
+	cur_dynamic:      theory.Dynamic_Kind,
 	hovered_style:    int,
 	input:            layer.Text_Buf,
 	caret:            int,
 	sel_anchor:       int,
+	input_y:          layer.Text_Buf,
+	caret_y:          int,
+	sel_anchor_y:     int,
 	selecting_text:   bool,
 }
 
@@ -103,6 +129,9 @@ Editor_Event_Result :: struct {
 	preview_pitch:    theory.Pitch,
 	preview_dur:      theory.Rational,
 	preview_part_idx: int,
+	preview_staff:    int,
+	preview_measure:  int,
+	preview_beat:     theory.Rational,
 }
 
 Drag_State :: struct {
@@ -112,6 +141,7 @@ Drag_State :: struct {
 	press_pos:          [2]i32,
 	cur_pos:            [2]i32,
 	layout:             score.Layout_Drag,
+	dyn_drag:           score.Dynamic_Drag,
 	popup_target:       score.Layout_Target,
 	popup_style_target: Popup_Style_Target,
 	popup:              Layout_Popup,

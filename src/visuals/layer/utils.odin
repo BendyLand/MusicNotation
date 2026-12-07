@@ -2,6 +2,7 @@ package layer
 
 import "../theory"
 import "core:fmt"
+import "core:math"
 import "core:mem"
 import "core:os"
 import "core:strings"
@@ -499,14 +500,23 @@ fonts_create :: proc() -> (fonts: Fonts, ok: bool) {
 		return {}, false
 	}
 
+	italic, italic_ok := atlas_create(ITALIC_FONT_PATH, ascii[:], TEXT_ATLAS_EM_PX)
+	if !italic_ok {
+		atlas_destroy(&text)
+		atlas_destroy(&music)
+		return {}, false
+	}
+
 	fonts.music = music
 	fonts.text = text
+	fonts.italic = italic
 	return fonts, true
 }
 
 fonts_destroy :: proc(fonts: ^Fonts) {
 	atlas_destroy(&fonts.music)
 	atlas_destroy(&fonts.text)
+	atlas_destroy(&fonts.italic)
 }
 
 write_pdf_document :: proc(
@@ -557,6 +567,41 @@ write_pdf_document :: proc(
 			pdf_x := c.x
 			pdf_y := page_h - (local_y + c.h)
 			fmt.sbprintf(&streams[p_idx], "%.3f %.3f %.3f %.3f re f\n", pdf_x, pdf_y, c.w, c.h)
+
+		case Pdf_Line:
+			if c.thick <= 0.0 || c.color.a <= 0.0 {
+				continue
+			}
+			dx := c.x1 - c.x0
+			dy := c.y1 - c.y0
+			seg_len := math.sqrt_f32(dx * dx + dy * dy)
+			if seg_len <= 0.0001 {
+				continue
+			}
+			p_idx := clamp(int(c.y0 / page_step_y), 0, n_pages - 1)
+			y0_loc := page_h - (c.y0 - f32(p_idx) * page_step_y)
+			y1_loc := page_h - (c.y1 - f32(p_idx) * page_step_y)
+			p_dx := c.x1 - c.x0
+			p_dy := y1_loc - y0_loc
+			p_len := math.sqrt_f32(p_dx * p_dx + p_dy * p_dy)
+			if p_len <= 0.0001 {
+				continue
+			}
+			nx := (-p_dy / p_len) * (c.thick * 0.5)
+			ny := (p_dx / p_len) * (c.thick * 0.5)
+			set_page_rgb(&streams[p_idx], &cur_rgbs[p_idx], c.color.rgb)
+			fmt.sbprintf(
+				&streams[p_idx],
+				"%.3f %.3f m %.3f %.3f l %.3f %.3f l %.3f %.3f l h f\n",
+				c.x0 + nx,
+				y0_loc + ny,
+				c.x1 + nx,
+				y1_loc + ny,
+				c.x1 - nx,
+				y1_loc - ny,
+				c.x0 - nx,
+				y0_loc - ny,
+			)
 
 		case Pdf_Glyph:
 			if c.color.a <= 0.0 || c.em_size <= 0.0 || len(c.font_bytes) == 0 {

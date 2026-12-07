@@ -27,6 +27,16 @@ SMUFL_REST_QUARTER            :: rune(0xE4E5)
 SMUFL_REST_8TH                :: rune(0xE4E6)
 SMUFL_REST_16TH               :: rune(0xE4E7)
 SMUFL_REST_32ND               :: rune(0xE4E8)
+SMUFL_DYNAMIC_P               :: rune(0xE520)
+SMUFL_DYNAMIC_FORTE           :: rune(0xE522)
+SMUFL_DYNAMIC_PPP             :: rune(0xE52A)
+SMUFL_DYNAMIC_PP              :: rune(0xE52B)
+SMUFL_DYNAMIC_MP              :: rune(0xE52C)
+SMUFL_DYNAMIC_MF              :: rune(0xE52D)
+SMUFL_DYNAMIC_FF              :: rune(0xE52F)
+SMUFL_DYNAMIC_FFF             :: rune(0xE530)
+SMUFL_DYNAMIC_FP              :: rune(0xE534)
+SMUFL_DYNAMIC_SFZ             :: rune(0xE539)
 
 SMUFL_GLYPHS := [?]rune {
 	SMUFL_G_CLEF,
@@ -64,6 +74,16 @@ SMUFL_GLYPHS := [?]rune {
 	SMUFL_REST_8TH,
 	SMUFL_REST_16TH,
 	SMUFL_REST_32ND,
+	SMUFL_DYNAMIC_P,
+	SMUFL_DYNAMIC_FORTE,
+	SMUFL_DYNAMIC_PPP,
+	SMUFL_DYNAMIC_PP,
+	SMUFL_DYNAMIC_MP,
+	SMUFL_DYNAMIC_MF,
+	SMUFL_DYNAMIC_FF,
+	SMUFL_DYNAMIC_FFF,
+	SMUFL_DYNAMIC_FP,
+	SMUFL_DYNAMIC_SFZ,
 }
 
 Note_Kind :: enum {
@@ -183,4 +203,34 @@ Barline_Style :: enum u8 {
 	Repeat_End,
 	Repeat_Both,
 	Invisible,
+}
+
+Dynamic_Kind :: enum u8 {
+	None,
+	PPP,
+	PP,
+	P,
+	MP,
+	MF,
+	F,
+	FF,
+	FFF,
+	FP,
+	SFZ,
+	Hairpin_Cresc,
+	Hairpin_Dim,
+	Written_Cresc,
+	Written_Dim,
+	Written_Decresc,
+}
+
+Dynamic_Mark :: struct {
+	kind:          Dynamic_Kind,
+	start_measure: int,
+	start_beat:    Rational,
+	end_measure:   int,
+	end_beat:      Rational,
+	start_dx:      f32,
+	end_dx:        f32,
+	dy:            f32,
 }

@@ -749,3 +749,366 @@ playhead_world_geometry :: proc(
 	frac := clamp(beat_frac, 0.0, 1.0)
 	return found_idx, beat_frac_to_x(notes_x0, usable_w, layout.space, frac, 1.0), true
 }
+
+staff_dynamic_y :: proc(
+	staff: ^Staff,
+	m_lo, m_hi: int,
+	staff_y, staff_h, line_thick, space: f32,
+	tr_diatonic, tr_chromatic: i8,
+	display_transposed: bool,
+) -> f32 {
+	base_y := staff_y + staff_h + space * 2.05
+	max_y := staff_y + staff_h + space * 3.75
+	top_center_y := staff_y + line_thick * 0.5
+	tr := theory.Transposition{diatonic = tr_diatonic, chromatic = tr_chromatic}
+	lo := clamp(m_lo, 0, len(staff.measures))
+	hi := clamp(m_hi + 1, lo, len(staff.measures))
+
+	low_obstruction := staff_y + staff_h
+	for m_idx in lo ..< hi {
+		sm := &staff.measures[m_idx]
+		d_to_w, c_to_w, _ := theory.effective_transposition(tr, sm.meta.key_sig, display_transposed)
+		for &voice in sm.voices {
+			for &entry in voice.entries {
+				if len(entry.notes) == 0 {
+					continue
+				}
+				min_step := max(int)
+				max_step := min(int)
+				for note in entry.notes {
+					wp := theory.transpose_pitch(note.pitch, d_to_w, c_to_w)
+					st := theory.pitch_to_staff_step(wp, staff.clef)
+					min_step = min(min_step, st)
+					max_step = max(max_step, st)
+				}
+				low_note_y := top_center_y + f32(max_step) * (space * 0.5) + space * 0.55
+				low_obstruction = max(low_obstruction, low_note_y)
+				kind, _ := theory.classify_duration(entry.duration)
+				if kind != .Whole {
+					stem_up, _, _, stem_bot, _ := layer.stem_geometry(
+						min_step,
+						max_step,
+						0.0,
+						space,
+						top_center_y,
+						space,
+					)
+					if !stem_up {
+						low_obstruction = max(low_obstruction, stem_bot)
+					}
+				}
+			}
+		}
+	}
+	return clamp(max(base_y, low_obstruction + space * 1.15), base_y, max_y)
+}
+
+staff_beat_to_world_x :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	part_idx, staff_idx, sys_idx, m_idx: int,
+	beat: theory.Rational,
+	is_end_anchor: bool = false,
+) -> f32 {
+	if sys_idx < 0 ||
+	   sys_idx >= layout.system_count ||
+	   part_idx < 0 ||
+	   part_idx >= len(s.parts) ||
+	   staff_idx < 0 ||
+	   staff_idx >= len(s.parts[part_idx].staves) {
+		return 0.0
+	}
+	sys := layout.systems[sys_idx]
+	part := &s.parts[part_idx]
+	staff := &part.staves[staff_idx]
+	bar_x, bar_w := measure_x_and_w(layout, m_idx)
+	left_inset, right_inset := measure_barline_insets(
+		s,
+		m_idx,
+		sys.start_measure,
+		sys.end_measure,
+		layout.space,
+	)
+	disp_transposed := !s.concert_pitch
+	notes_x0, usable_w := staff_measure_notes_bounds(
+		staff,
+		m_idx,
+		sys.start_measure,
+		bar_x,
+		bar_w,
+		layout.space,
+		part.transpose.diatonic,
+		part.transpose.chromatic,
+		disp_transposed,
+		atlas,
+		right_inset,
+		left_inset,
+	)
+	if m_idx < 0 || m_idx >= len(staff.measures) {
+		return notes_x0 + layout.space * 1.5
+	}
+	sm := &staff.measures[m_idx]
+	cap := theory.measure_capacity(sm.meta)
+	if is_end_anchor && theory.rational_cmp(beat, cap) >= 0 {
+		return max(notes_x0 + layout.space, (bar_x + bar_w - right_inset) - layout.space * 0.45)
+	}
+
+	if len(sm.voices) > 0 && len(sm.voices[0].entries) > 0 {
+		entries := sm.voices[0].entries[:]
+		d_to_w, c_to_w, written_key := theory.effective_transposition(
+			part.transpose,
+			sm.meta.key_sig,
+			disp_transposed,
+		)
+		spans: [MAX_VOICE_ENTRIES]Entry_Span
+		span_n := compute_voice_entry_spans(
+			entries,
+			notes_x0,
+			usable_w,
+			layout.space,
+			cap,
+			staff.clef,
+			written_key,
+			d_to_w,
+			c_to_w,
+			atlas,
+			spans[:],
+		)
+		cur_off := theory.Rational{0, 1}
+		for e_idx in 0 ..< span_n {
+			if theory.rational_cmp(cur_off, beat) == 0 {
+				return spans[e_idx].cx
+			}
+			cur_off = theory.rational_add(cur_off, entries[e_idx].duration)
+		}
+		used := theory.voice_duration_sum(entries)
+		eff_cap := theory.rational_cmp(used, cap) > 0 ? used : cap
+		return beat_to_x(notes_x0, usable_w, layout.space, beat, eff_cap)
+	}
+
+	return beat_to_x(notes_x0, usable_w, layout.space, beat, cap)
+}
+
+point_dynamic_half_width :: proc(
+	atlas: ^layer.Glyph_Atlas,
+	kind: theory.Dynamic_Kind,
+	dyn_em, space: f32,
+) -> f32 {
+	if cp, ok := theory.dynamic_glyph(kind); ok {
+		return max(space * 0.5, layer.glyph_advance(atlas, cp, dyn_em) * 0.5)
+	}
+	return 0.0
+}
+
+compute_dynamic_system_geometry :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	music_atlas: ^layer.Glyph_Atlas,
+	part_idx, staff_idx, sys_idx: int,
+	staff_y: f32,
+	dm: theory.Dynamic_Mark,
+	all_marks: []theory.Dynamic_Mark,
+) -> Dynamic_Sys_Geometry {
+	if dm.kind == .None ||
+	   sys_idx < 0 ||
+	   sys_idx >= layout.system_count ||
+	   part_idx < 0 ||
+	   part_idx >= len(s.parts) ||
+	   staff_idx < 0 ||
+	   staff_idx >= len(s.parts[part_idx].staves) {
+		return {}
+	}
+	sys := layout.systems[sys_idx]
+	if dm.end_measure < sys.start_measure || dm.start_measure >= sys.end_measure {
+		return {}
+	}
+
+	space := layout.space
+	dyn_em := space * 3.55
+	part := &s.parts[part_idx]
+	staff := &part.staves[staff_idx]
+	disp_transposed := !s.concert_pitch
+
+	seg_m0 := max(dm.start_measure, sys.start_measure)
+	seg_m1 := min(dm.end_measure, sys.end_measure - 1)
+	base_cy := staff_dynamic_y(
+		staff,
+		seg_m0,
+		seg_m1,
+		staff_y,
+		layout.staff_h,
+		layout.line_thick,
+		space,
+		part.transpose.diatonic,
+		part.transpose.chromatic,
+		disp_transposed,
+	)
+	min_y := staff_y - space * 6.5
+	max_y := staff_y + layout.staff_h + space * 8.5
+	cy := clamp(base_cy + dm.dy * space, min_y, max_y)
+
+	if !theory.dynamic_is_spanner(dm.kind) {
+		base_cx := staff_beat_to_world_x(
+			s,
+			layout,
+			music_atlas,
+			part_idx,
+			staff_idx,
+			sys_idx,
+			dm.start_measure,
+			dm.start_beat,
+			false,
+		)
+		hw := point_dynamic_half_width(music_atlas, dm.kind, dyn_em, space)
+		cx := base_cx + dm.start_dx * space
+		return Dynamic_Sys_Geometry {
+			visible       = true,
+			starts_on_sys = true,
+			ends_on_sys   = true,
+			base_x0       = base_cx,
+			base_x1       = base_cx,
+			base_cy       = base_cy,
+			x0            = cx,
+			x1            = cx,
+			cy            = cy,
+			half_w        = hw,
+			handle_y      = cy + space * 1.18,
+			min_y         = min_y,
+			max_y         = max_y,
+		}
+	}
+
+	starts_on_sys := dm.start_measure >= sys.start_measure
+	ends_on_sys := dm.end_measure < sys.end_measure
+	sys_right_x := s.page.margin_left + sys.staff_w
+
+	base_x0: f32
+	if starts_on_sys {
+		base_x0 = staff_beat_to_world_x(
+			s,
+			layout,
+			music_atlas,
+			part_idx,
+			staff_idx,
+			sys_idx,
+			dm.start_measure,
+			dm.start_beat,
+			false,
+		)
+		for other in all_marks {
+			if !theory.dynamic_is_spanner(other.kind) &&
+			   other.start_measure == dm.start_measure &&
+			   theory.rational_cmp(other.start_beat, dm.start_beat) == 0 &&
+			   abs(other.dy - dm.dy) <= 1.25 {
+				other_cx := base_x0 + other.start_dx * space
+				base_x0 = max(
+					base_x0,
+					other_cx + point_dynamic_half_width(music_atlas, other.kind, dyn_em, space) + space * 0.55,
+				)
+				break
+			}
+		}
+	}
+	else {
+		base_x0 = sys.music_x0 + space * 0.45
+	}
+
+	base_x1: f32
+	if ends_on_sys {
+		base_x1 = staff_beat_to_world_x(
+			s,
+			layout,
+			music_atlas,
+			part_idx,
+			staff_idx,
+			sys_idx,
+			dm.end_measure,
+			dm.end_beat,
+			true,
+		)
+		end_cap :=
+			dm.end_measure < len(staff.measures) ? theory.measure_capacity(staff.measures[dm.end_measure].meta) : theory.Rational{4, 4}
+		at_bar_end := theory.rational_cmp(dm.end_beat, end_cap) >= 0
+		for other in all_marks {
+			if theory.dynamic_is_spanner(other.kind) || abs(other.dy - dm.dy) > 1.25 {
+				continue
+			}
+			same_end :=
+				other.start_measure == dm.end_measure &&
+				theory.rational_cmp(other.start_beat, dm.end_beat) == 0
+			next_bar_downbeat :=
+				at_bar_end &&
+				dm.end_measure + 1 < sys.end_measure &&
+				other.start_measure == dm.end_measure + 1 &&
+				other.start_beat.num == 0
+			if same_end {
+				other_base := staff_beat_to_world_x(
+					s,
+					layout,
+					music_atlas,
+					part_idx,
+					staff_idx,
+					sys_idx,
+					other.start_measure,
+					other.start_beat,
+					false,
+				)
+				other_cx := other_base + other.start_dx * space
+				base_x1 = min(
+					base_x1,
+					other_cx - point_dynamic_half_width(music_atlas, other.kind, dyn_em, space) - space * 0.55,
+				)
+				break
+			}
+			if next_bar_downbeat {
+				next_base := staff_beat_to_world_x(
+					s,
+					layout,
+					music_atlas,
+					part_idx,
+					staff_idx,
+					sys_idx,
+					other.start_measure,
+					other.start_beat,
+					false,
+				)
+				next_cx := next_base + other.start_dx * space
+				base_x1 = min(
+					base_x1,
+					next_cx - point_dynamic_half_width(music_atlas, other.kind, dyn_em, space) - space * 0.65,
+				)
+				break
+			}
+		}
+	}
+	else {
+		base_x1 = sys_right_x - space * 0.55
+	}
+
+	if base_x1 <= base_x0 + space * 0.8 {
+		base_x1 = base_x0 + space * 1.4
+	}
+
+	x0 := starts_on_sys ? (base_x0 + dm.start_dx * space) : base_x0
+	x1 := ends_on_sys ? (base_x1 + dm.end_dx * space) : base_x1
+	if x1 < x0 + space * 1.1 {
+		x1 = x0 + space * 1.1
+	}
+
+	return Dynamic_Sys_Geometry {
+		visible       = true,
+		starts_on_sys = starts_on_sys,
+		ends_on_sys   = ends_on_sys,
+		base_x0       = base_x0,
+		base_x1       = base_x1,
+		base_cy       = base_cy,
+		x0            = x0,
+		x1            = x1,
+		cy            = cy,
+		half_w        = (x1 - x0) * 0.5,
+		handle_y      = cy,
+		min_y         = min_y,
+		max_y         = max_y,
+	}
+}

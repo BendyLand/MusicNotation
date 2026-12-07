@@ -11,8 +11,9 @@ ATLAS_SIZE       :: 1024
 ATLAS_EM_PX      :: f32(128.0)
 TEXT_ATLAS_EM_PX :: f32(80.0)
 
-MUSIC_FONT_PATH :: "Bravura.otf"
-TEXT_FONT_PATH  :: "liberation/LiberationMono-Regular.ttf"
+MUSIC_FONT_PATH  :: "Bravura.otf"
+TEXT_FONT_PATH   :: "liberation/LiberationMono-Regular.ttf"
+ITALIC_FONT_PATH :: "liberation/LiberationSerif-Italic.ttf"
 
 TOOLBAR_H   :: f32(36.0)
 STATUS_H    :: f32(24.0)
@@ -69,6 +70,11 @@ Pdf_Rect :: struct {
 	color:      [4]f32,
 }
 
+Pdf_Line :: struct {
+	x0, y0, x1, y1, thick: f32,
+	color:                 [4]f32,
+}
+
 Pdf_Glyph :: struct {
 	font_bytes:         []u8,
 	cp:                 rune,
@@ -100,12 +106,14 @@ Glyph_Atlas :: struct {
 }
 
 Fonts :: struct {
-	music: Glyph_Atlas,
-	text:  Glyph_Atlas,
+	music:  Glyph_Atlas,
+	text:   Glyph_Atlas,
+	italic: Glyph_Atlas,
 }
 
 Pdf_Cmd :: union {
 	Pdf_Rect,
+	Pdf_Line,
 	Pdf_Glyph,
 }
 

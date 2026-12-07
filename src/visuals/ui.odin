@@ -56,6 +56,9 @@ toolbar_click :: proc(tool: ^score.Editor_Tool, mx, my: f32) -> Toolbar_Action {
 			return .Tool_Changed
 		}
 	}
+	if hit(mx, BTN_DYNAMICS_X) {
+		return .Open_Dynamics_Picker
+	}
 	if hit(mx, BTN_ADD_BAR_X) {
 		return .Add_Measure
 	}
@@ -106,7 +109,8 @@ draw_ui :: proc(
 	is_playing: bool,
 	playhead: score.Playhead,
 	win_w, win_h: f32,
-	picker_open: bool = false,
+	barline_picker_open: bool = false,
+	dynamics_picker_open: bool = false,
 ) {
 	atlas := &fonts.music
 	text_atlas := &fonts.text
@@ -129,7 +133,7 @@ draw_ui :: proc(
 	layer.draw_rect_outline(l, npx, npy, 12.0, 16.0, 1.5, fg_idle)
 	layer.draw_rect(l, npx + 3.5, npy + 7.25, 5.0, 1.5, fg_idle)
 	layer.draw_rect(l, npx + 5.25, npy + 5.5, 1.5, 5.0, fg_idle)
-	layer.draw_rect(l, BTN_NEW_X + BTN_SIZE + 4.5, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
+	layer.draw_rect(l, BTN_NEW_X + BTN_SIZE + 3.5, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
 
 	// Play / Stop button
 	layer.draw_rect(l, BTN_PLAY_X, BTN_Y, BTN_SIZE, BTN_SIZE, is_playing ? bg_active : bg_idle)
@@ -151,7 +155,7 @@ draw_ui :: proc(
 	}
 	layer.draw_rect(
 		l,
-		BTN_PLAY_X + BTN_SIZE + 4.5,
+		BTN_PLAY_X + BTN_SIZE + 3.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -193,7 +197,7 @@ draw_ui :: proc(
 	layer.draw_rect(l, BTN_LAYOUT_X + BTN_SIZE - 8.0, ay - 3.0, 1.5, 6.0, lay_col)
 	layer.draw_rect(
 		l,
-		BTN_LAYOUT_X + BTN_SIZE + 4.5,
+		BTN_LAYOUT_X + BTN_SIZE + 3.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -244,7 +248,7 @@ draw_ui :: proc(
 		54.0,
 		dot_active ? fg_active : fg_idle,
 	)
-	layer.draw_rect(l, BTN_DOT_X + BTN_SIZE + 4.5, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
+	layer.draw_rect(l, BTN_DOT_X + BTN_SIZE + 3.5, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
 
 	// 3 Accidental Override buttons
 	acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
@@ -281,7 +285,66 @@ draw_ui :: proc(
 	}
 	layer.draw_rect(
 		l,
-		BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + 4.5,
+		BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + 3.5,
+		BTN_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
+
+	// Dynamics Graphical Picker / Symbol Tool button
+	dyn_mode_active := tool.mode == .Dynamics || dynamics_picker_open
+	sel_dyn := score.selection_dynamic_preview(s, sel)
+	shown_dyn: theory.Dynamic_Kind = .F
+	if tool.mode == .Dynamics && tool.dyn_kind != .None {
+		shown_dyn = tool.dyn_kind
+	}
+	else if sel_dyn != .None {
+		shown_dyn = sel_dyn
+	}
+	else if tool.dyn_kind != .None {
+		shown_dyn = tool.dyn_kind
+	}
+	dyn_armed := !dyn_mode_active && sel_dyn != .None
+	dyn_bg := dyn_mode_active ? bg_active : (dyn_armed ? bg_armed : bg_idle)
+	dyn_col := (dyn_mode_active || dyn_armed) ? fg_active : fg_idle
+	layer.draw_rect(l, BTN_DYNAMICS_X, BTN_Y, BTN_SIZE, BTN_SIZE, dyn_bg)
+	if theory.dynamic_is_hairpin(shown_dyn) {
+		layer.draw_hairpin(
+			l,
+			shown_dyn == .Hairpin_Dim,
+			BTN_DYNAMICS_X + 5.0,
+			BTN_DYNAMICS_X + BTN_SIZE - 8.0,
+			BTN_Y + BTN_SIZE * 0.5,
+			0.0,
+			4.2,
+			1.4,
+			dyn_col,
+		)
+	}
+	else {
+		dyn_cp, has_dcp := theory.dynamic_glyph(shown_dyn)
+		if !has_dcp {
+			dyn_cp = theory.SMUFL_DYNAMIC_FORTE
+		}
+		layer.draw_glyph_centered(
+			l,
+			atlas,
+			dyn_cp,
+			BTN_DYNAMICS_X + BTN_SIZE * 0.5 - 1.5,
+			BTN_Y + BTN_SIZE * 0.5,
+			(shown_dyn == .PPP || shown_dyn == .FFF) ? 18.0 : 23.0,
+			dyn_col,
+		)
+	}
+	dtri_x := BTN_DYNAMICS_X + BTN_SIZE - 6.5
+	dtri_y := BTN_Y + BTN_SIZE - 5.5
+	layer.draw_rect(l, dtri_x - 1.5, dtri_y, 5.0, 1.2, dyn_col)
+	layer.draw_rect(l, dtri_x - 0.5, dtri_y + 1.2, 3.0, 1.2, dyn_col)
+	layer.draw_rect(l, dtri_x + 0.5, dtri_y + 2.4, 1.0, 1.2, dyn_col)
+	layer.draw_rect(
+		l,
+		BTN_DYNAMICS_X + BTN_SIZE + 3.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -304,7 +367,7 @@ draw_ui :: proc(
 	layer.draw_rect(l, BTN_REM_BAR_X + 10.5, BTN_Y + 13.25, 7.0, 1.5, rem_col)
 	layer.draw_rect(
 		l,
-		BTN_REM_BAR_X + BTN_SIZE + 4.5,
+		BTN_REM_BAR_X + BTN_SIZE + 3.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -356,8 +419,8 @@ draw_ui :: proc(
 	// Barline Style Graphical Picker button
 	cur_bar_style := score.selection_barline_preview(s, sel)
 	bar_styled := sel.active && cur_bar_style != .Single_Thin
-	bar_bg := picker_open ? bg_active : (bar_styled ? bg_armed : bg_idle)
-	bar_col := (picker_open || bar_styled) ? fg_active : fg_idle
+	bar_bg := barline_picker_open ? bg_active : (bar_styled ? bg_armed : bg_idle)
+	bar_col := (barline_picker_open || bar_styled) ? fg_active : fg_idle
 	layer.draw_rect(l, BTN_BARLINE_X, BTN_Y, BTN_SIZE, BTN_SIZE, bar_bg)
 	for line_i in 0 ..< 3 {
 		ly := BTN_Y + 8.0 + f32(line_i) * 4.5
@@ -386,7 +449,7 @@ draw_ui :: proc(
 	layer.draw_rect(l, tri_x + 0.5, tri_y + 2.4, 1.0, 1.2, bar_col)
 	layer.draw_rect(
 		l,
-		BTN_BARLINE_X + BTN_SIZE + 4.5,
+		BTN_BARLINE_X + BTN_SIZE + 3.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -434,7 +497,7 @@ draw_ui :: proc(
 	}
 	layer.draw_rect(
 		l,
-		BTN_TRANSPOSE_X + BTN_SIZE + 4.5,
+		BTN_TRANSPOSE_X + BTN_SIZE + 3.5,
 		BTN_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -462,7 +525,8 @@ draw_ui :: proc(
 	tool_names := [score.Edit_Mode]string {
 		.Select     = "Select",
 		.Note_Entry = "Note Entry",
-		.Layout     = "Layout",
+		.Layout     = "Reposition",
+		.Dynamics   = "Dynamics",
 	}
 	mode_str := is_playing ? "Playing" : tool_names[tool.mode]
 	pitch_str := s.concert_pitch ? "Concert" : "Transposed"
@@ -480,8 +544,18 @@ draw_ui :: proc(
 	else if tool.mode == .Layout {
 		status_str = fmt.bprintf(
 			status_buf[:],
-			"Layout [%s]  |  Drag boxes/barlines  |  Right/Dbl-Click Box: Value & Style  |  B: Barline  |  M: Exit",
+			"Reposition [%s]  |  Drag barlines, notes, or dynamics  |  Right/Dbl-Click Box: Coords & Style  |  Del: Reset  |  M: Exit",
 			pitch_str,
+		)
+	}
+	else if tool.mode == .Dynamics {
+		act_dyn := tool.dyn_kind != .None ? tool.dyn_kind : .MF
+		hint := theory.dynamic_is_spanner(act_dyn) ? "Click/Drag range below staff" : "Click note/beat to place"
+		status_str = fmt.bprintf(
+			status_buf[:],
+			"Dynamics [%s]  |  %s  |  D: Picker  |  Del: Remove  |  Esc: Exit",
+			theory.dynamic_label(act_dyn),
+			hint,
 		)
 	}
 	else if sel.active {
@@ -535,7 +609,7 @@ draw_ui :: proc(
 	else {
 		status_str = fmt.bprintf(
 			status_buf[:],
-			"%s [%s]  |  %d Bars, %d Pages  |  M: Layout  |  Space: Play  |  C: Pitch  |  Ctrl+N: Wizard",
+			"%s [%s]  |  %d Bars, %d Pages  |  M: Reposition  |  Space: Play  |  C: Pitch  |  Ctrl+N: Wizard",
 			mode_str,
 			pitch_str,
 			total_bars,
@@ -619,6 +693,29 @@ draw_scene :: proc(
 			)
 		}
 	}
+	else if !wiz_open && tool.mode == .Dynamics && !drag.panning && !inspecting && !drag.popup.active {
+		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
+			act_dyn := tool.dyn_kind != .None ? tool.dyn_kind : .MF
+			target := score.resolve_dynamic_target(
+				s,
+				&layout,
+				&fonts.music,
+				world_mouse,
+				drag.dyn_drag.active && theory.dynamic_is_spanner(act_dyn),
+			)
+			score.draw_dynamic_cursor(
+				overlay,
+				s,
+				&layout,
+				fonts,
+				act_dyn,
+				target,
+				drag.dyn_drag,
+				world_mouse,
+			)
+		}
+	}
 
 	ui_layer := win.scene_layer(scene, layer.LAYER_UI)
 	if !wiz_open && drag.marquee {
@@ -630,10 +727,15 @@ draw_scene :: proc(
 			f32(drag.cur_pos.y),
 		)
 	}
-	picker_open :=
+	barline_picker_open :=
 		!wiz_open &&
 		drag.popup.active &&
-		drag.popup.style_only &&
+		drag.popup.mode == .Barline_Picker &&
+		drag.popup.anchor_in_screen
+	dynamics_picker_open :=
+		!wiz_open &&
+		drag.popup.active &&
+		drag.popup.mode == .Dynamic_Picker &&
 		drag.popup.anchor_in_screen
 	draw_ui(
 		ui_layer,
@@ -646,7 +748,8 @@ draw_scene :: proc(
 		playhead,
 		win_w,
 		win_h,
-		picker_open,
+		barline_picker_open,
+		dynamics_picker_open,
 	)
 
 	pushed_popup := false
@@ -658,7 +761,7 @@ draw_scene :: proc(
 		draw_layout_popup(
 			win.scene_peek(scene),
 			&popup_copy,
-			&fonts.text,
+			fonts,
 			anchor_screen,
 			win_w,
 			win_h,

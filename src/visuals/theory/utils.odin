@@ -275,6 +275,287 @@ barline_spec :: proc(
 	return thin_w, 0.0, 0.0, 0.0, 0.0, false, false, false
 }
 
+@(rodata)
+DYNAMIC_LABELS := [Dynamic_Kind]string {
+	.None            = "None",
+	.PPP             = "ppp (Pianississimo)",
+	.PP              = "pp (Pianissimo)",
+	.P               = "p (Piano)",
+	.MP              = "mp (Mezzo-piano)",
+	.MF              = "mf (Mezzo-forte)",
+	.F               = "f (Forte)",
+	.FF              = "ff (Fortissimo)",
+	.FFF             = "fff (Fortississimo)",
+	.FP              = "fp (Fortepiano)",
+	.SFZ             = "sfz (Sforzando)",
+	.Hairpin_Cresc   = "< (Hairpin Crescendo)",
+	.Hairpin_Dim     = "> (Hairpin Diminuendo)",
+	.Written_Cresc   = "cresc. (Written Crescendo)",
+	.Written_Dim     = "dim. (Written Diminuendo)",
+	.Written_Decresc = "decresc. (Written Decrescendo)",
+}
+
+@(rodata)
+DYNAMIC_KEYS := [Dynamic_Kind]string {
+	.None            = "",
+	.PPP             = "ppp",
+	.PP              = "pp",
+	.P               = "p",
+	.MP              = "mp",
+	.MF              = "mf",
+	.F               = "f",
+	.FF              = "ff",
+	.FFF             = "fff",
+	.FP              = "fp",
+	.SFZ             = "sfz",
+	.Hairpin_Cresc   = "<",
+	.Hairpin_Dim     = ">",
+	.Written_Cresc   = "cresc",
+	.Written_Dim     = "dim",
+	.Written_Decresc = "decresc",
+}
+
+dynamic_label :: proc(kind: Dynamic_Kind) -> string {
+	return DYNAMIC_LABELS[kind]
+}
+
+dynamic_to_string :: proc(kind: Dynamic_Kind) -> string {
+	return DYNAMIC_KEYS[kind]
+}
+
+string_to_dynamic :: proc(text: string) -> (Dynamic_Kind, bool) {
+	trimmed := strings.trim_space(text)
+	if len(trimmed) == 0 {
+		return .None, false
+	}
+	for key, kind in DYNAMIC_KEYS {
+		if kind != .None && strings.equal_fold(trimmed, key) {
+			return kind, true
+		}
+	}
+	if strings.equal_fold(trimmed, "cresc.") {
+		return .Written_Cresc, true
+	}
+	if strings.equal_fold(trimmed, "dim.") {
+		return .Written_Dim, true
+	}
+	if strings.equal_fold(trimmed, "decresc.") {
+		return .Written_Decresc, true
+	}
+	if strings.equal_fold(trimmed, "hairpin_cresc") || strings.equal_fold(trimmed, "cresc_hairpin") {
+		return .Hairpin_Cresc, true
+	}
+	if strings.equal_fold(trimmed, "hairpin_dim") || strings.equal_fold(trimmed, "dim_hairpin") {
+		return .Hairpin_Dim, true
+	}
+	return .None, false
+}
+
+dynamic_is_spanner :: proc(kind: Dynamic_Kind) -> bool {
+	#partial switch kind {
+	case .Hairpin_Cresc, .Hairpin_Dim, .Written_Cresc, .Written_Dim, .Written_Decresc:
+		return true
+	}
+	return false
+}
+
+dynamic_is_hairpin :: proc(kind: Dynamic_Kind) -> bool {
+	return kind == .Hairpin_Cresc || kind == .Hairpin_Dim
+}
+
+dynamic_is_cresc :: proc(kind: Dynamic_Kind) -> bool {
+	return kind == .Hairpin_Cresc || kind == .Written_Cresc
+}
+
+dynamic_is_level :: proc(kind: Dynamic_Kind) -> bool {
+	#partial switch kind {
+	case .PPP, .PP, .P, .MP, .MF, .F, .FF, .FFF:
+		return true
+	}
+	return false
+}
+
+dynamic_written_text :: proc(kind: Dynamic_Kind) -> string {
+	#partial switch kind {
+	case .Written_Cresc:
+		return "cresc."
+	case .Written_Dim:
+		return "dim."
+	case .Written_Decresc:
+		return "decresc."
+	}
+	return ""
+}
+
+// Normalized gain multiplier relative to DEFAULT_GAIN (where mf = 1.0).
+dynamic_gain_mul :: proc(kind: Dynamic_Kind) -> f32 {
+	#partial switch kind {
+	case .PPP:
+		return 0.22
+	case .PP:
+		return 0.36
+	case .P:
+		return 0.54
+	case .MP:
+		return 0.76
+	case .MF:
+		return 1.00
+	case .F:
+		return 1.32
+	case .FF:
+		return 1.68
+	case .FFF:
+		return 2.05
+	case .FP:
+		return 1.38
+	case .SFZ:
+		return 1.72
+	}
+	return 1.00
+}
+
+@(private = "file")
+write_dynamic_anchor :: proc(b: ^strings.Builder, m_idx: int, beat: Rational) {
+	norm := rational_reduce(beat)
+	if norm.num <= 0 || norm.den <= 0 {
+		fmt.sbprintf(b, "%d", m_idx)
+	}
+	else {
+		fmt.sbprintf(b, "%d@%d/%d", m_idx, norm.num, norm.den)
+	}
+}
+
+@(private = "file")
+parse_dynamic_anchor :: proc(s: string) -> (m_idx: int, beat: Rational, ok: bool) {
+	at := strings.index_byte(s, '@')
+	if at < 0 {
+		m, m_ok := strconv.parse_int(s)
+		if !m_ok || m < 0 {
+			return 0, {}, false
+		}
+		return m, {0, 1}, true
+	}
+	m, m_ok := strconv.parse_int(s[:at])
+	r, r_ok := parse_rational(s[at + 1:])
+	if !m_ok || !r_ok || m < 0 || r.num < 0 || r.den <= 0 {
+		return 0, {}, false
+	}
+	return m, rational_reduce(r), true
+}
+
+dynamic_has_custom_offset :: proc(dm: Dynamic_Mark) -> bool {
+	if abs(dm.start_dx) >= 0.0005 || abs(dm.dy) >= 0.0005 {
+		return true
+	}
+	return dynamic_is_spanner(dm.kind) && abs(dm.end_dx) >= 0.0005
+}
+
+write_dynamic_mark :: proc(b: ^strings.Builder, dm: Dynamic_Mark) {
+	if dm.kind == .None {
+		return
+	}
+	is_span := dynamic_is_spanner(dm.kind)
+	write_dynamic_anchor(b, dm.start_measure, dm.start_beat)
+	if is_span {
+		strings.write_string(b, "..")
+		write_dynamic_anchor(b, dm.end_measure, dm.end_beat)
+	}
+	strings.write_byte(b, ':')
+	strings.write_string(b, dynamic_to_string(dm.kind))
+	if dynamic_has_custom_offset(dm) {
+		strings.write_byte(b, '(')
+		write_compact_f32(b, dm.start_dx)
+		strings.write_byte(b, ',')
+		if is_span {
+			write_compact_f32(b, dm.end_dx)
+			strings.write_byte(b, ',')
+		}
+		write_compact_f32(b, dm.dy)
+		strings.write_byte(b, ')')
+	}
+}
+
+parse_dynamic_mark :: proc(tok: string) -> (dm: Dynamic_Mark, ok: bool) {
+	colon := strings.last_index_byte(tok, ':')
+	if colon <= 0 || colon + 1 >= len(tok) {
+		return {}, false
+	}
+	rhs := tok[colon + 1:]
+	start_dx: f32 = 0.0
+	end_dx: f32 = 0.0
+	dy: f32 = 0.0
+	if len(rhs) > 3 && rhs[len(rhs) - 1] == ')' {
+		if lp := strings.index_byte(rhs, '('); lp > 0 {
+			inner := rhs[lp + 1 : len(rhs) - 1]
+			rhs = rhs[:lp]
+			c0 := strings.index_byte(inner, ',')
+			if c0 >= 0 {
+				rest := inner[c0 + 1:]
+				c1 := strings.index_byte(rest, ',')
+				if c1 >= 0 {
+					if v0, ok0 := strconv.parse_f32(inner[:c0]); ok0 {
+						start_dx = v0
+					}
+					if v1, ok1 := strconv.parse_f32(rest[:c1]); ok1 {
+						end_dx = v1
+					}
+					if v2, ok2 := strconv.parse_f32(rest[c1 + 1:]); ok2 {
+						dy = v2
+					}
+				}
+				else {
+					if v0, ok0 := strconv.parse_f32(inner[:c0]); ok0 {
+						start_dx = v0
+					}
+					if v1, ok1 := strconv.parse_f32(rest); ok1 {
+						dy = v1
+					}
+				}
+			}
+		}
+	}
+	kind, k_ok := string_to_dynamic(rhs)
+	if !k_ok || kind == .None {
+		return {}, false
+	}
+	loc := tok[:colon]
+	dots := strings.index(loc, "..")
+	if dots >= 0 {
+		sm, sb, ok0 := parse_dynamic_anchor(loc[:dots])
+		em, eb, ok1 := parse_dynamic_anchor(loc[dots + 2:])
+		if !ok0 || !ok1 {
+			return {}, false
+		}
+		if em < sm || (em == sm && rational_cmp(eb, sb) < 0) {
+			em = sm
+			eb = sb
+		}
+		return Dynamic_Mark {
+			kind          = kind,
+			start_measure = sm,
+			start_beat    = sb,
+			end_measure   = em,
+			end_beat      = eb,
+			start_dx      = start_dx,
+			end_dx        = end_dx,
+			dy            = dy,
+		}, true
+	}
+	sm, sb, ok0 := parse_dynamic_anchor(loc)
+	if !ok0 {
+		return {}, false
+	}
+	return Dynamic_Mark {
+		kind          = kind,
+		start_measure = sm,
+		start_beat    = sb,
+		end_measure   = sm,
+		end_beat      = sb,
+		start_dx      = start_dx,
+		dy            = dy,
+	}, true
+}
+
 @(private = "file")
 contains_ci :: proc(s, sub: string) -> bool {
 	if len(sub) == 0 {

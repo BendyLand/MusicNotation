@@ -22,24 +22,33 @@ sustains_with_breath_or_bow :: proc "contextless" (inst: audio.Instrument) -> bo
 }
 
 @(private = "file")
+Note_Emit_Ctx :: struct {
+	s:                    ^score.Score,
+	part_idx:             int,
+	staff_idx:            int,
+	start_bar_abs_whole:  f64,
+	sample_rate:          i32,
+	bpm:                  f32,
+	instrument:           audio.Instrument,
+	pan:                  f32,
+	part_id:              u8,
+}
+
+@(private = "file")
 emit_note_event :: proc(
 	events: ^[dynamic]audio.Note_Event,
 	expr_events: ^[dynamic]audio.Expr_Event,
+	ctx: Note_Emit_Ctx,
 	pitch: theory.Pitch,
 	start_pos, end_pos: theory.Rational,
-	sample_rate: i32,
-	bpm: f32,
-	instrument: audio.Instrument,
-	pan: f32,
-	part_id: u8,
 ) {
 	dur := theory.rational_sub(end_pos, start_pos)
 	if dur.num <= 0 || dur.den <= 0 || start_pos.den <= 0 {
 		return
 	}
 
-	sr := sample_rate > 0 ? sample_rate : audio.SAMPLE_RATE
-	frames_per_whole := f64(sr) * (240.0 / f64(max(bpm, 1.0)))
+	sr := ctx.sample_rate > 0 ? ctx.sample_rate : audio.SAMPLE_RATE
+	frames_per_whole := f64(sr) * (240.0 / f64(max(ctx.bpm, 1.0)))
 
 	start_whole := f64(start_pos.num) / f64(start_pos.den)
 	dur_whole := f64(dur.num) / f64(dur.den)
@@ -51,40 +60,100 @@ emit_note_event :: proc(
 	gap := min(u64(sr) / 45, raw_dur / 6)
 	dur_frames := max(u64(1), raw_dur - gap)
 
+	abs_start := ctx.start_bar_abs_whole + start_whole
+	abs_end := abs_start + dur_whole
+	onset_mul, has_ramp, ramp_delay_w, ramp_dur_w, ramp_target_expr, is_fp, is_sfz :=
+		score.evaluate_staff_note_dynamics(
+			ctx.s,
+			ctx.part_idx,
+			ctx.staff_idx,
+			abs_start,
+			abs_end,
+		)
+
 	append(
 		events,
 		audio.Note_Event {
 			start_frame = start_frame,
 			dur_frames  = dur_frames,
 			freq_hz     = theory.pitch_to_hz(pitch),
-			gain        = audio.DEFAULT_GAIN,
-			pan         = pan,
-			instrument  = instrument,
-			part_id     = part_id,
+			gain        = audio.DEFAULT_GAIN * onset_mul,
+			pan         = ctx.pan,
+			instrument  = ctx.instrument,
+			part_id     = ctx.part_id,
 		},
 	)
 
+	if expr_events == nil || ctx.part_id == 0 || dur_frames <= 32 {
+		return
+	}
+
+	if is_fp {
+		hold := min(u64(sr) / 14, dur_frames / 3)
+		drop := max(u64(16), min(u64(sr) / 7, dur_frames - hold))
+		fp_ratio := clamp(theory.dynamic_gain_mul(.P) / theory.dynamic_gain_mul(.FP), 0.20, 1.0)
+		append(
+			expr_events,
+			audio.Expr_Event{start_frame = start_frame, dur_frames = 0, part_id = ctx.part_id, target_expr = 1.0},
+			audio.Expr_Event {
+				start_frame = start_frame + max(u64(1), hold),
+				dur_frames  = drop,
+				part_id     = ctx.part_id,
+				target_expr = fp_ratio,
+			},
+		)
+		return
+	}
+
+	if has_ramp {
+		delay_frames := u64(max(0.0, ramp_delay_w * frames_per_whole) + 0.5)
+		ramp_frames := max(u64(16), u64(max(0.0, ramp_dur_w * frames_per_whole) + 0.5))
+		append(
+			expr_events,
+			audio.Expr_Event{start_frame = start_frame, dur_frames = 0, part_id = ctx.part_id, target_expr = 1.0},
+			audio.Expr_Event {
+				start_frame = start_frame + max(u64(1), delay_frames),
+				dur_frames  = ramp_frames,
+				part_id     = ctx.part_id,
+				target_expr = ramp_target_expr,
+			},
+		)
+		return
+	}
+
+	if is_sfz && sustains_with_breath_or_bow(ctx.instrument) {
+		hold := min(u64(sr) / 16, dur_frames / 4)
+		decay := max(u64(16), dur_frames - hold)
+		append(
+			expr_events,
+			audio.Expr_Event{start_frame = start_frame, dur_frames = 0, part_id = ctx.part_id, target_expr = 1.0},
+			audio.Expr_Event {
+				start_frame = start_frame + max(u64(1), hold),
+				dur_frames  = decay,
+				part_id     = ctx.part_id,
+				target_expr = 0.72,
+			},
+		)
+		return
+	}
+
 	// Emit a gentle breath/bow phrasing arch on sustained wind, brass, string, and vocal notes (>= half note).
-	if expr_events != nil &&
-	   part_id != 0 &&
-	   sustains_with_breath_or_bow(instrument) &&
-	   dur_whole >= 0.45 &&
-	   dur_frames > 32 {
+	if sustains_with_breath_or_bow(ctx.instrument) && dur_whole >= 0.45 {
 		rise_frames := max(u64(16), (dur_frames * 45) / 100)
 		fall_frames := max(u64(16), dur_frames - rise_frames)
 		append(
 			expr_events,
-			audio.Expr_Event{start_frame = start_frame, dur_frames = 0, part_id = part_id, target_expr = 0.88},
+			audio.Expr_Event{start_frame = start_frame, dur_frames = 0, part_id = ctx.part_id, target_expr = 0.88},
 			audio.Expr_Event {
 				start_frame = start_frame + 1,
 				dur_frames  = rise_frames,
-				part_id     = part_id,
+				part_id     = ctx.part_id,
 				target_expr = 1.09,
 			},
 			audio.Expr_Event {
 				start_frame = start_frame + rise_frames,
 				dur_frames  = fall_frames,
-				part_id     = part_id,
+				part_id     = ctx.part_id,
 				target_expr = 0.93,
 			},
 		)
@@ -96,13 +165,9 @@ open_pending_tie :: proc(
 	ties: ^[16]Pending_Tie,
 	events: ^[dynamic]audio.Note_Event,
 	expr_events: ^[dynamic]audio.Expr_Event,
+	ctx: Note_Emit_Ctx,
 	pitch: theory.Pitch,
 	start_pos, end_pos: theory.Rational,
-	sample_rate: i32,
-	bpm: f32,
-	instrument: audio.Instrument,
-	pan: f32,
-	part_id: u8,
 ) {
 	slot := -1
 	for &t, i in ties {
@@ -115,14 +180,10 @@ open_pending_tie :: proc(
 		emit_note_event(
 			events,
 			expr_events,
+			ctx,
 			ties[0].pitch,
 			ties[0].start_pos,
 			ties[0].end_pos,
-			sample_rate,
-			bpm,
-			instrument,
-			pan,
-			part_id,
 		)
 		slot = 0
 	}
@@ -190,10 +251,11 @@ bake_score_playback :: proc(
 		inst := resolve_part_instrument(part)
 		// Seat multi-part ensembles gently across the stereo stage [-0.38, +0.38]; solo stays centered (0.0).
 		part_pan := part_count > 1 ? (-0.38 + 0.76 * (f32(p_idx) / f32(part_count - 1))) : f32(0.0)
-		for &staff in part.staves {
+		for &staff, st_idx in part.staves {
 			if start_bar >= len(staff.measures) {
 				continue
 			}
+			start_bar_abs_whole := score.staff_pos_to_whole(&staff, start_bar, {0, 1})
 
 			max_voices := 0
 			for m_idx in start_bar ..< len(staff.measures) {
@@ -203,6 +265,17 @@ bake_score_playback :: proc(
 			for v_idx in 0 ..< max_voices {
 				line_id: u8 = next_line_id <= 255 ? u8(next_line_id) : 0
 				next_line_id += 1
+				emit_ctx := Note_Emit_Ctx {
+					s                   = s,
+					part_idx            = p_idx,
+					staff_idx           = st_idx,
+					start_bar_abs_whole = start_bar_abs_whole,
+					sample_rate         = sample_rate,
+					bpm                 = bpm,
+					instrument          = inst,
+					pan                 = part_pan,
+					part_id             = line_id,
+				}
 
 				ties: [16]Pending_Tie
 				bar_start := theory.Rational{0, 1}
@@ -216,22 +289,16 @@ bake_score_playback :: proc(
 						for &entry in sm.voices[v_idx].entries {
 							entry_start := theory.rational_add(bar_start, cur_off)
 							entry_end := theory.rational_add(entry_start, entry.duration)
-							// Keep chords ungrouped (0) so polyphonic notes never collide on one voice.
-							entry_part_id: u8 = len(entry.notes) == 1 ? line_id : 0
 
 							for &t in ties {
 								if t.active && theory.rational_cmp(t.end_pos, entry_start) != 0 {
 									emit_note_event(
 										&events,
 										&expr_events,
+										emit_ctx,
 										t.pitch,
 										t.start_pos,
 										t.end_pos,
-										sample_rate,
-										bpm,
-										inst,
-										part_pan,
-										line_id,
 									)
 									t.active = false
 								}
@@ -249,14 +316,10 @@ bake_score_playback :: proc(
 												emit_note_event(
 													&events,
 													&expr_events,
+													emit_ctx,
 													t.pitch,
 													t.start_pos,
 													t.end_pos,
-													sample_rate,
-													bpm,
-													inst,
-													part_pan,
-													entry_part_id,
 												)
 												t.active = false
 											}
@@ -270,28 +333,20 @@ bake_score_playback :: proc(
 												&ties,
 												&events,
 												&expr_events,
+												emit_ctx,
 												note.pitch,
 												entry_start,
 												entry_end,
-												sample_rate,
-												bpm,
-												inst,
-												part_pan,
-												entry_part_id,
 											)
 										}
 										else {
 											emit_note_event(
 												&events,
 												&expr_events,
+												emit_ctx,
 												note.pitch,
 												entry_start,
 												entry_end,
-												sample_rate,
-												bpm,
-												inst,
-												part_pan,
-												entry_part_id,
 											)
 										}
 									}
@@ -301,28 +356,20 @@ bake_score_playback :: proc(
 										&ties,
 										&events,
 										&expr_events,
+										emit_ctx,
 										note.pitch,
 										entry_start,
 										entry_end,
-										sample_rate,
-										bpm,
-										inst,
-										part_pan,
-										entry_part_id,
 									)
 								}
 								else {
 									emit_note_event(
 										&events,
 										&expr_events,
+										emit_ctx,
 										note.pitch,
 										entry_start,
 										entry_end,
-										sample_rate,
-										bpm,
-										inst,
-										part_pan,
-										entry_part_id,
 									)
 								}
 							}
@@ -332,14 +379,10 @@ bake_score_playback :: proc(
 									emit_note_event(
 										&events,
 										&expr_events,
+										emit_ctx,
 										t.pitch,
 										t.start_pos,
 										t.end_pos,
-										sample_rate,
-										bpm,
-										inst,
-										part_pan,
-										line_id,
 									)
 									t.active = false
 								}
@@ -357,14 +400,10 @@ bake_score_playback :: proc(
 						emit_note_event(
 							&events,
 							&expr_events,
+							emit_ctx,
 							t.pitch,
 							t.start_pos,
 							t.end_pos,
-							sample_rate,
-							bpm,
-							inst,
-							part_pan,
-							line_id,
 						)
 						t.active = false
 					}

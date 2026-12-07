@@ -8,6 +8,7 @@ import win "window"
 
 reset_editor_interaction :: proc(s: ^score.Score, drag: ^Drag_State) {
 	score.cancel_layout_drag(s, &drag.layout)
+	score.cancel_dynamic_drag(&drag.dyn_drag)
 	popup_close(&drag.popup)
 	drag.popup_target = {}
 	drag.popup_style_target = .None
@@ -42,7 +43,42 @@ open_target_popup :: proc(
 	}
 	title_buf: [64]u8
 	title_str: string
-	if target.kind == .Note_Handle {
+	is_dyn := score.is_dynamic_layout_kind(target.kind)
+	if is_dyn {
+		dlabel := "Dynamic"
+		if dm_ptr, dm_ok := score.lookup_dynamic(
+			s,
+			target.part_idx,
+			target.staff_idx,
+			target.dynamic_idx,
+		); dm_ok {
+			dlabel = theory.dynamic_label(dm_ptr.kind)
+		}
+		#partial switch target.kind {
+		case .Dynamic_Start:
+			title_str = fmt.bprintf(
+				title_buf[:],
+				"%s Start (Bar %d)",
+				dlabel,
+				target.measure_idx + 1,
+			)
+		case .Dynamic_End:
+			title_str = fmt.bprintf(
+				title_buf[:],
+				"%s End (Bar %d)",
+				dlabel,
+				target.measure_idx + 1,
+			)
+		case:
+			title_str = fmt.bprintf(
+				title_buf[:],
+				"%s Offset (Bar %d)",
+				dlabel,
+				target.measure_idx + 1,
+			)
+		}
+	}
+	else if target.kind == .Note_Handle {
 		title_str = fmt.bprintf(
 			title_buf[:],
 			"Note Position (Bar %d, #%d)",
@@ -81,6 +117,12 @@ open_target_popup :: proc(
 		metrics.world_pos,
 		is_barline,
 		cur_style,
+		metrics.has_y,
+		metrics.cur_val_y,
+		metrics.default_val_y,
+		metrics.min_val_y,
+		metrics.max_val_y,
+		is_dyn,
 	)
 	return true
 }
@@ -199,6 +241,57 @@ open_barline_picker_menu :: proc(
 }
 
 @(private = "file")
+open_dynamics_picker_menu :: proc(
+	drag: ^Drag_State,
+	s: ^score.Score,
+	sel: ^score.Selection,
+	tool: ^score.Editor_Tool,
+) -> bool {
+	if score.measure_count(s) <= 0 {
+		return false
+	}
+	score.cancel_layout_drag(s, &drag.layout)
+	score.cancel_dynamic_drag(&drag.dyn_drag)
+	drag.popup_target = {}
+	drag.popup_style_target = .None
+
+	has_sel := sel.active && tool.mode == .Select
+	cur_dyn: theory.Dynamic_Kind = tool.dyn_kind != .None ? tool.dyn_kind : .MF
+	title_buf: [64]u8
+	title_str: string
+	if has_sel {
+		sel_dyn := score.selection_dynamic_preview(s, sel^)
+		if sel_dyn != .None {
+			cur_dyn = sel_dyn
+		}
+		if sel.start_measure == sel.end_measure {
+			title_str = fmt.bprintf(title_buf[:], "Dynamics (Bar %d)", sel.start_measure + 1)
+		}
+		else {
+			title_str = fmt.bprintf(
+				title_buf[:],
+				"Dynamics (Bars %d-%d)",
+				sel.start_measure + 1,
+				sel.end_measure + 1,
+			)
+		}
+	}
+	else {
+		title_str = "Select Dynamic / Marking"
+	}
+
+	popup_open_dynamic_picker(
+		&drag.popup,
+		title_str,
+		cur_dyn,
+		{BTN_DYNAMICS_X + BTN_SIZE * 0.5, BTN_Y + BTN_SIZE + 4.0},
+		true,
+		has_sel,
+	)
+	return true
+}
+
+@(private = "file")
 apply_system_layout_op :: proc(
 	s: ^score.Score,
 	atlas: ^layer.Glyph_Atlas,
@@ -273,6 +366,26 @@ handle_editor_event :: proc(
 					}
 				}
 				res.redraw = true
+			case .Select_Dynamic:
+				tool.dyn_kind = pres.selected_dynamic
+				if sel.active && tool.mode == .Select {
+					if score.apply_selection_dynamic(s, sel^, pres.selected_dynamic) {
+						res.score_dirty = true
+					}
+				}
+				else {
+					set_editor_mode(s, tool, sel, drag, .Dynamics)
+				}
+				res.redraw = true
+			case .Clear_Dynamics:
+				if sel.active && score.clear_selection_dynamics(s, sel^) {
+					res.score_dirty = true
+				}
+				res.redraw = true
+			case .Arm_Dynamic_Tool:
+				tool.dyn_kind = pres.selected_dynamic != .None ? pres.selected_dynamic : .MF
+				set_editor_mode(s, tool, sel, drag, .Dynamics)
+				res.redraw = true
 			case .Cancel:
 				drag.popup_target = {}
 				drag.popup_style_target = .None
@@ -285,6 +398,7 @@ handle_editor_event :: proc(
 					&fonts.music,
 					drag.popup_target,
 					pres.value,
+					pres.value_y,
 				) {
 					res.score_dirty = true
 				}
@@ -358,14 +472,17 @@ handle_editor_event :: proc(
 		}
 		#partial switch e.key {
 		case .Escape:
-			if score.cancel_layout_drag(s, &drag.layout) {
+			if score.cancel_layout_drag(s, &drag.layout) ||
+			   score.cancel_dynamic_drag(&drag.dyn_drag) {
 				res.redraw = true
 			}
 			else if is_playing {
 				res.stop_playback = true
 				res.redraw = true
 			}
-			else if tool.mode == .Note_Entry || tool.mode == .Layout {
+			else if tool.mode == .Note_Entry ||
+			        tool.mode == .Layout ||
+			        tool.mode == .Dynamics {
 				set_editor_mode(s, tool, sel, drag, .Select)
 				res.redraw = true
 			}
@@ -401,6 +518,10 @@ handle_editor_event :: proc(
 				   win_w,
 				   win_h,
 			   ) {
+				res.redraw = true
+			}
+		case .D:
+			if !e.repeat && open_dynamics_picker_menu(drag, s, sel, tool) {
 				res.redraw = true
 			}
 		case .M:
@@ -484,6 +605,17 @@ handle_editor_event :: proc(
 					}
 				}
 			}
+			else if tool.mode == .Dynamics && !drag.dyn_drag.active {
+				mouse := win.mouse_pos()
+				if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+					layout := score.compute_score_layout(s, &fonts.music)
+					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
+					if score.remove_dynamic_at_world(s, &layout, &fonts.music, world) {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				}
+			}
 		case .Num_0:
 			cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
 			res.redraw = true
@@ -559,6 +691,10 @@ handle_editor_event :: proc(
 				case .Tool_Changed:
 					set_editor_mode(s, tool, sel, drag, tool.mode)
 					res.redraw = true
+				case .Open_Dynamics_Picker:
+					if open_dynamics_picker_menu(drag, s, sel, tool) {
+						res.redraw = true
+					}
 				case .Add_Measure:
 					reset_editor_interaction(s, drag)
 					if score.add_measure_at_selection(s, sel) {
@@ -666,8 +802,26 @@ handle_editor_event :: proc(
 							res.preview_pitch = target.pitch
 							res.preview_dur = target.effective_dur
 							res.preview_part_idx = target.part_idx
+							res.preview_staff = target.staff_idx
+							res.preview_measure = target.measure_idx
 						}
 						res.score_dirty = true
+						res.redraw = true
+					}
+				}
+				else if tool.mode == .Dynamics {
+					if tool.dyn_kind == .None {
+						tool.dyn_kind = .MF
+					}
+					dtarget := score.resolve_dynamic_target(
+						s,
+						&layout,
+						&fonts.music,
+						world,
+						false,
+					)
+					if dtarget.valid {
+						drag.dyn_drag = score.begin_dynamic_drag(dtarget)
 						res.redraw = true
 					}
 				}
@@ -710,6 +864,13 @@ handle_editor_event :: proc(
 				}
 				res.redraw = true
 			}
+			if drag.dyn_drag.active {
+				act_dyn := tool.dyn_kind != .None ? tool.dyn_kind : .MF
+				if score.finish_dynamic_drag(s, &drag.dyn_drag, act_dyn) {
+					res.score_dirty = true
+				}
+				res.redraw = true
+			}
 			if drag.marquee {
 				res.redraw = true
 			}
@@ -731,8 +892,30 @@ handle_editor_event :: proc(
 					win_h,
 					{f32(e.x), f32(e.y)},
 				)
-				if score.update_layout_drag(s, &layout, &fonts.music, &drag.layout, world.x) {
+				if score.update_layout_drag(s, &layout, &fonts.music, &drag.layout, world) {
 					res.redraw = true
+				}
+			}
+			else if drag.dyn_drag.active && tool.mode == .Dynamics {
+				act_dyn := tool.dyn_kind != .None ? tool.dyn_kind : .MF
+				if theory.dynamic_is_spanner(act_dyn) {
+					layout := score.compute_score_layout(s, &fonts.music)
+					world := layer.screen_to_world(
+						cam^,
+						win_w,
+						win_h,
+						{f32(e.x), f32(e.y)},
+					)
+					dtarget := score.resolve_dynamic_target(
+						s,
+						&layout,
+						&fonts.music,
+						world,
+						true,
+					)
+					if score.update_dynamic_drag(&drag.dyn_drag, dtarget) {
+						res.redraw = true
+					}
 				}
 			}
 			else if drag.left_down && tool.mode == .Select {
@@ -767,7 +950,10 @@ handle_editor_event :: proc(
 					res.redraw = true
 				}
 			}
-			if tool.mode == .Note_Entry || tool.mode == .Layout || win.ctrl_held() {
+			if tool.mode == .Note_Entry ||
+			   tool.mode == .Layout ||
+			   tool.mode == .Dynamics ||
+			   win.ctrl_held() {
 				res.redraw = true
 			}
 		}

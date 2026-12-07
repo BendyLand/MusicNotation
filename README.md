@@ -29,18 +29,19 @@ lash run
 
 | Input | Action |
 | :--- | :--- |
-| **Left Click / Drag** | Select measure (Select mode) / Place or remove note (Note Entry) / Drag barlines & note handles (Layout mode) |
-| **Right / Double Click (Handle Box)** | Open numeric coordinate & barline style popup in Layout mode |
+| **Left Click / Drag** | Select measure (Select mode) / Place or remove note (Note Entry) / Drag barlines, note handles, & dynamic markings (Reposition mode) |
+| **Right / Double Click (Handle Box)** | Open numeric X/Y coordinate & barline style popup in Reposition mode |
 | **Right Drag** | Pan canvas |
 | **Mouse Wheel** | Zoom in / out (`0` to reset camera) |
-| **`Tab`** | Toggle Select and Note Entry modes (`Shift + Tab` or `M` for Layout mode) |
-| **`M`** | Toggle Layout mode (drag vertical barlines to reflow on release, or individual note handles between neighbors) |
+| **`Tab`** | Toggle Select and Note Entry modes (`Shift + Tab` or `M` for Reposition mode) |
+| **`M`** | Toggle Reposition mode (drag barlines to reflow, note handles horizontally, or dynamic markings/hairpin endpoints in 2D) |
 | **`B` / Toolbar Barline Button** | Open graphical barline picker popup menu (Single Thin, Single Thick, Double Thin, Final, Double Thick, Dashed, Forward Repeat, End Repeat, Start/End Repeat, Invisible) |
+| **`D` / Toolbar Dynamics Button** | Open graphical dynamics picker (`ppp`–`fff`, `fp`, `sfz`, `<`, `>`, `cresc.`, `dim.`, `decresc.`); applies to selected measures or enters interactive click/drag placement |
 | **`1` – `6`** | Switch to Note Entry with Whole, Half, Quarter, 8th, 16th, or 32nd duration |
 | **`R`** | Toggle rest input |
 | **`.` / Toolbar Dot Button** | Toggle dotted note / rest duration |
 | **`-` / `N` / `=`** | Toggle Flat, Natural, or Sharp accidental override |
-| **`Backspace` / `Delete`** | Pop last entry (Note Entry), clear measure (Select), or reset hovered barline/note spacing (Layout) |
+| **`Backspace` / `Delete`** | Pop last entry (Note Entry), clear measure (Select), or reset hovered barline/note/dynamic offset (Reposition) |
 | **`Ctrl + S`** | Save score to `demo.toml` |
 | **`Ctrl + E` / `Ctrl + P`** | Export page to `score.pdf` |
 | **Hold `Ctrl`** | Inspect hovered render layer |

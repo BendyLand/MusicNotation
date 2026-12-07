@@ -322,6 +322,21 @@ save :: proc(s: ^Score, path: string) -> bool {
 		for &staff in part.staves {
 			strings.write_string(&b, "\n[[parts.staves]]\n")
 			fmt.sbprintfln(&b, "clef = \"%s\"", theory.clef_to_string(staff.clef))
+			if len(staff.dynamics) > 0 {
+				strings.write_string(&b, "dynamics = \"")
+				first_dyn := true
+				for dm in staff.dynamics {
+					if dm.kind == .None {
+						continue
+					}
+					if !first_dyn {
+						strings.write_byte(&b, ' ')
+					}
+					first_dyn = false
+					theory.write_dynamic_mark(&b, dm)
+				}
+				strings.write_string(&b, "\"\n")
+			}
 			if len(staff.measures) == 0 {
 				strings.write_string(&b, "voices = {}\n")
 				continue
@@ -425,6 +440,17 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 						meta_str = toml.get_or(voices_tbl, "meta", "")
 					}
 					parse_meta_voice(meta_str, &staff)
+					dyn_str := toml.get_or(st_tbl, "dynamics", "")
+					if len(dyn_str) > 0 {
+						dyn_tokens := strings.fields(dyn_str)
+						defer delete(dyn_tokens)
+						for dtok in dyn_tokens {
+							if dm, dm_ok := theory.parse_dynamic_mark(dtok); dm_ok {
+								append(&staff.dynamics, dm)
+							}
+						}
+						sort_staff_dynamics(staff.dynamics[:])
+					}
 					append(&part.staves, staff)
 				}
 			}

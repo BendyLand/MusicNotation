@@ -67,3 +67,29 @@ accidental_glyph :: proc(alter: i8) -> rune {
 	}
 	return alter >= -2 && alter <= 2 ? glyphs[alter + 2] : SMUFL_ACCIDENTAL_NATURAL
 }
+
+dynamic_glyph :: proc(kind: Dynamic_Kind) -> (rune, bool) {
+	#partial switch kind {
+	case .PPP:
+		return SMUFL_DYNAMIC_PPP, true
+	case .PP:
+		return SMUFL_DYNAMIC_PP, true
+	case .P:
+		return SMUFL_DYNAMIC_P, true
+	case .MP:
+		return SMUFL_DYNAMIC_MP, true
+	case .MF:
+		return SMUFL_DYNAMIC_MF, true
+	case .F:
+		return SMUFL_DYNAMIC_FORTE, true
+	case .FF:
+		return SMUFL_DYNAMIC_FF, true
+	case .FFF:
+		return SMUFL_DYNAMIC_FFF, true
+	case .FP:
+		return SMUFL_DYNAMIC_FP, true
+	case .SFZ:
+		return SMUFL_DYNAMIC_SFZ, true
+	}
+	return 0, false
+}
