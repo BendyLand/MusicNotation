@@ -600,6 +600,8 @@ draw_score :: proc(
 						left_inset,
 					)
 					cap := theory.measure_capacity(sm.meta)
+					beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
+					beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
 					for &voice in sm.voices {
 						if len(voice.entries) == 0 {
 							continue
@@ -617,9 +619,23 @@ draw_score :: proc(
 							atlas,
 							spans[:],
 						)
+						beam_seg_n := compute_voice_beams(
+							voice.entries[:span_n],
+							spans[:span_n],
+							sm.meta.time_sig,
+							staff.clef,
+							top_center_y,
+							space,
+							d_to_written,
+							c_to_written,
+							atlas,
+							beam_stems[:span_n],
+							beam_segs[:],
+						)
 						bar_acc := theory.bar_accidentals_init(cur_key)
 						for e_idx in 0 ..< span_n {
 							cx := spans[e_idx].cx
+							bs := beam_stems[e_idx]
 							layer.draw_entry(
 								l,
 								atlas,
@@ -634,6 +650,23 @@ draw_score :: proc(
 								ink,
 								d_to_written,
 								c_to_written,
+								bs.beamed,
+								bs.stem_x,
+								bs.stem_top,
+								bs.stem_bot,
+								bs.stem_thick,
+							)
+						}
+						for b_idx in 0 ..< beam_seg_n {
+							seg := beam_segs[b_idx]
+							layer.draw_beam_segment(
+								l,
+								seg.x0,
+								seg.y0,
+								seg.x1,
+								seg.y1,
+								seg.thick,
+								ink,
 							)
 						}
 					}
@@ -1393,6 +1426,9 @@ draw_layout_overlay :: proc(
 						disp_transposed,
 					)
 					cap := theory.measure_capacity(sm.meta)
+					beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
+					beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
+					top_center_y := staff_y + layout.line_thick * 0.5
 					for &voice, v_idx in sm.voices {
 						if len(voice.entries) == 0 {
 							continue
@@ -1410,6 +1446,19 @@ draw_layout_overlay :: proc(
 							atlas,
 							spans[:],
 						)
+						compute_voice_beams(
+							voice.entries[:span_n],
+							spans[:span_n],
+							sm.meta.time_sig,
+							staff.clef,
+							top_center_y,
+							space,
+							d_to_written,
+							c_to_written,
+							atlas,
+							beam_stems[:span_n],
+							beam_segs[:],
+						)
 						for e_idx in 0 ..< span_n {
 							entry := &voice.entries[e_idx]
 							if len(entry.notes) == 0 {
@@ -1424,6 +1473,7 @@ draw_layout_overlay :: proc(
 								space,
 								d_to_written,
 								c_to_written,
+								beam_stems[e_idx],
 							)
 							is_dragged :=
 								drag.active &&

@@ -603,6 +603,29 @@ write_pdf_document :: proc(
 				y0_loc - ny,
 			)
 
+		case Pdf_Beam:
+			if c.thick <= 0.0 || c.x1 <= c.x0 || c.color.a <= 0.0 {
+				continue
+			}
+			p_idx := clamp(int(c.y0 / page_step_y), 0, n_pages - 1)
+			y0_top := page_h - (c.y0 - f32(p_idx) * page_step_y)
+			y1_top := page_h - (c.y1 - f32(p_idx) * page_step_y)
+			y0_bot := y0_top - c.thick
+			y1_bot := y1_top - c.thick
+			set_page_rgb(&streams[p_idx], &cur_rgbs[p_idx], c.color.rgb)
+			fmt.sbprintf(
+				&streams[p_idx],
+				"%.3f %.3f m %.3f %.3f l %.3f %.3f l %.3f %.3f l h f\n",
+				c.x0,
+				y0_top,
+				c.x1,
+				y1_top,
+				c.x1,
+				y1_bot,
+				c.x0,
+				y0_bot,
+			)
+
 		case Pdf_Glyph:
 			if c.color.a <= 0.0 || c.em_size <= 0.0 || len(c.font_bytes) == 0 {
 				continue

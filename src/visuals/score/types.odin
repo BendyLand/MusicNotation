@@ -8,6 +8,7 @@ DEFAULT_BARS_PER_SYSTEM :: 4
 MAX_SYSTEMS             :: 64
 MAX_MEASURES            :: 256
 MAX_VOICE_ENTRIES       :: 128
+MAX_BEAM_SEGMENTS       :: 256
 
 // ---------------------------------------------------------------------------
 // Enums (zero struct dependencies)
@@ -97,6 +98,22 @@ Entry_Span :: struct {
 	cx:        f32,
 	left_ext:  f32,
 	right_ext: f32,
+}
+
+Entry_Beam_Stem :: struct {
+	beamed:     bool,
+	stem_up:    bool,
+	stem_x:     f32,
+	stem_top:   f32,
+	stem_bot:   f32,
+	stem_thick: f32,
+	overhead_y: f32,
+}
+
+Beam_Segment :: struct {
+	x0, y0: f32,
+	x1, y1: f32,
+	thick:  f32,
 }
 
 Layout_Target :: struct {

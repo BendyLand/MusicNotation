@@ -641,6 +641,9 @@ hit_test_layout_box :: proc(
 							disp_transposed,
 						)
 						cap := theory.measure_capacity(sm.meta)
+						beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
+						beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
+						top_center_y := staff_y + layout.line_thick * 0.5
 						for &voice, v_idx in sm.voices {
 							n := compute_voice_entry_spans(
 								voice.entries[:],
@@ -654,6 +657,19 @@ hit_test_layout_box :: proc(
 								c_to_written,
 								atlas,
 								spans[:],
+							)
+							compute_voice_beams(
+								voice.entries[:n],
+								spans[:n],
+								sm.meta.time_sig,
+								staff.clef,
+								top_center_y,
+								space,
+								d_to_written,
+								c_to_written,
+								atlas,
+								beam_stems[:n],
+								beam_segs[:],
 							)
 							for e_idx in 0 ..< n {
 								entry := &voice.entries[e_idx]
@@ -669,6 +685,7 @@ hit_test_layout_box :: proc(
 									space,
 									d_to_written,
 									c_to_written,
+									beam_stems[e_idx],
 								)
 								dx := abs(world_pos.x - cx)
 								dy := abs(world_pos.y - hy)
@@ -834,6 +851,8 @@ resolve_layout_target :: proc(
 							disp_transposed,
 						)
 						cap := theory.measure_capacity(sm.meta)
+						beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
+						beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
 						for &voice, v_idx in sm.voices {
 							n := compute_voice_entry_spans(
 								voice.entries[:],
@@ -847,6 +866,19 @@ resolve_layout_target :: proc(
 								c_to_written,
 								atlas,
 								spans[:],
+							)
+							compute_voice_beams(
+								voice.entries[:n],
+								spans[:n],
+								sm.meta.time_sig,
+								staff.clef,
+								top_center_y,
+								space,
+								d_to_written,
+								c_to_written,
+								atlas,
+								beam_stems[:n],
+								beam_segs[:],
 							)
 							for e_idx in 0 ..< n {
 								entry := &voice.entries[e_idx]
@@ -874,6 +906,7 @@ resolve_layout_target :: proc(
 									space,
 									d_to_written,
 									c_to_written,
+									beam_stems[e_idx],
 								)
 								min_dy := max(f32)
 								for note in entry.notes {
@@ -1186,6 +1219,21 @@ layout_target_metrics :: proc(
 		if target.entry_idx >= span_n {
 			return {}, false
 		}
+		beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
+		beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
+		compute_voice_beams(
+			voice.entries[:span_n],
+			spans[:span_n],
+			sm.meta.time_sig,
+			staff.clef,
+			staff_y + layout.line_thick * 0.5,
+			space,
+			d_to_written,
+			c_to_written,
+			atlas,
+			beam_stems[:span_n],
+			beam_segs[:],
+		)
 		lo_x, hi_x := entry_drag_bounds(spans[:span_n], target.entry_idx, notes_x0, usable_w, space)
 		used := theory.voice_duration_sum(voice.entries[:span_n])
 		effective_cap := theory.rational_cmp(used, cap) > 0 ? used : cap
@@ -1203,6 +1251,7 @@ layout_target_metrics :: proc(
 			space,
 			d_to_written,
 			c_to_written,
+			beam_stems[target.entry_idx],
 		)
 		return Layout_Target_Metrics {
 			cur_val     = cx - bar_x,

@@ -75,6 +75,11 @@ Pdf_Line :: struct {
 	color:                 [4]f32,
 }
 
+Pdf_Beam :: struct {
+	x0, y0, x1, y1, thick: f32,
+	color:                 [4]f32,
+}
+
 Pdf_Glyph :: struct {
 	font_bytes:         []u8,
 	cp:                 rune,
@@ -114,6 +119,7 @@ Fonts :: struct {
 Pdf_Cmd :: union {
 	Pdf_Rect,
 	Pdf_Line,
+	Pdf_Beam,
 	Pdf_Glyph,
 }
 

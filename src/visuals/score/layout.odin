@@ -247,6 +247,7 @@ entry_handle_geometry :: proc(
 	clef: theory.Clef,
 	staff_y, line_thick, space: f32,
 	d_to_written, c_to_written: int,
+	beam_stem: Entry_Beam_Stem = {},
 ) -> (
 	handle_y, note_top_y: f32,
 ) {
@@ -266,16 +267,23 @@ entry_handle_geometry :: proc(
 	note_top_y = high_y - space * 0.55
 	kind, _ := theory.classify_duration(entry.duration)
 	if kind != .Whole {
-		stem_up, _, stem_top, _, _ := layer.stem_geometry(
-			min_step,
-			max_step,
-			0.0,
-			space,
-			top_center_y,
-			space,
-		)
-		if stem_up {
-			note_top_y = min(note_top_y, stem_top)
+		if beam_stem.beamed {
+			if beam_stem.stem_up {
+				note_top_y = min(note_top_y, beam_stem.overhead_y)
+			}
+		}
+		else {
+			stem_up, _, stem_top, _, _ := layer.stem_geometry(
+				min_step,
+				max_step,
+				0.0,
+				space,
+				top_center_y,
+				space,
+			)
+			if stem_up {
+				note_top_y = min(note_top_y, stem_top)
+			}
 		}
 	}
 	handle_y = min(staff_y - space * 1.25, note_top_y - space * 0.90)
@@ -287,6 +295,7 @@ entry_handle_y :: proc(
 	clef: theory.Clef,
 	staff_y, line_thick, space: f32,
 	d_to_written, c_to_written: int,
+	beam_stem: Entry_Beam_Stem = {},
 ) -> f32 {
 	hy, _ := entry_handle_geometry(
 		entry,
@@ -296,6 +305,7 @@ entry_handle_y :: proc(
 		space,
 		d_to_written,
 		c_to_written,
+		beam_stem,
 	)
 	return hy
 }
@@ -367,6 +377,8 @@ compute_voice_entry_spans :: proc(
 	cap_f := max(f32(0.03125), theory.rational_to_f32(effective_cap))
 	cur_off := theory.Rational{0, 1}
 	any_custom := false
+	beam_groups: [MAX_VOICE_ENTRIES]int
+	theory.compute_entry_beam_groups(entries[:n], cap, beam_groups[:n])
 
 	for i in 0 ..< n {
 		entry := &entries[i]
@@ -399,7 +411,7 @@ compute_voice_entry_spans :: proc(
 				0.0,
 				space,
 			)
-			if stem_up {
+			if stem_up && beam_groups[i] < 0 {
 				if _, has_flag := theory.flag_glyph(kind, true); has_flag {
 					r_ext = max(r_ext, head_w * 0.5 + space * 0.75)
 				}
@@ -447,6 +459,266 @@ compute_voice_entry_spans :: proc(
 	}
 
 	return n
+}
+
+compute_voice_beams :: proc(
+	entries: []theory.Entry,
+	spans: []Entry_Span,
+	time_sig: theory.Rational,
+	clef: theory.Clef,
+	top_center_y, space: f32,
+	d_to_written, c_to_written: int,
+	atlas: ^layer.Glyph_Atlas,
+	out_stems: []Entry_Beam_Stem,
+	out_segments: []Beam_Segment,
+) -> int {
+	n := min(len(entries), len(spans), len(out_stems), MAX_VOICE_ENTRIES)
+	for i in 0 ..< n {
+		out_stems[i] = {}
+	}
+	if n < 2 {
+		return 0
+	}
+
+	group_ids: [MAX_VOICE_ENTRIES]int
+	group_cnt := theory.compute_entry_beam_groups(entries[:n], time_sig, group_ids[:n])
+	if group_cnt <= 0 {
+		return 0
+	}
+
+	onsets: [MAX_VOICE_ENTRIES]theory.Rational
+	cur_off := theory.Rational{0, 1}
+	for i in 0 ..< n {
+		onsets[i] = cur_off
+		cur_off = theory.rational_add(cur_off, entries[i].duration)
+	}
+
+	em_size := space * 4.0
+	stem_thick := max(0.7, space * 0.12)
+	beam_thick := space * 0.50
+	beam_gap := space * 0.25
+	beam_stride := beam_thick + beam_gap
+	mid_y := top_center_y + 2.0 * space
+
+	lvl: [MAX_VOICE_ENTRIES]int
+	stem_x: [MAX_VOICE_ENTRIES]f32
+	high_y: [MAX_VOICE_ENTRIES]f32
+	low_y: [MAX_VOICE_ENTRIES]f32
+
+	seg_cnt := 0
+	idx := 0
+	for idx < n {
+		gid := group_ids[idx]
+		if gid < 0 {
+			idx += 1
+			continue
+		}
+		g0 := idx
+		g1 := idx + 1
+		for g1 < n && group_ids[g1] == gid {
+			g1 += 1
+		}
+		idx = g1
+		m := g1 - g0
+		if m < 2 {
+			continue
+		}
+
+		max_lvl := 1
+		up_dist := min(int)
+		down_dist := min(int)
+		step_sum := 0
+
+		for k in 0 ..< m {
+			e := &entries[g0 + k]
+			kind, _ := theory.classify_duration(e.duration)
+			lk := max(1, theory.beam_level(kind))
+			lvl[k] = lk
+			max_lvl = max(max_lvl, lk)
+
+			min_st := max(int)
+			max_st := min(int)
+			for note in e.notes {
+				wp := theory.transpose_pitch(note.pitch, d_to_written, c_to_written)
+				st := theory.pitch_to_staff_step(wp, clef)
+				min_st = min(min_st, st)
+				max_st = max(max_st, st)
+				step_sum += (st - 4)
+			}
+			up_dist = max(up_dist, 4 - min_st)
+			down_dist = max(down_dist, max_st - 4)
+			high_y[k] = top_center_y + f32(min_st) * (space * 0.5)
+			low_y[k] = top_center_y + f32(max_st) * (space * 0.5)
+		}
+
+		stem_up := (down_dist != up_dist) ? (down_dist > up_dist) : (step_sum > 0)
+
+		for k in 0 ..< m {
+			i := g0 + k
+			kind, _ := theory.classify_duration(entries[i].duration)
+			head_w := layer.glyph_advance(atlas, theory.notehead_glyph(kind), em_size)
+			head_x := spans[i].cx - head_w * 0.5
+			stem_x[k] = stem_up ? (head_x + head_w - stem_thick) : head_x
+		}
+
+		span_dx := max(0.001, stem_x[m - 1] - stem_x[0])
+		anchor_0 := stem_up ? high_y[0] : low_y[0]
+		anchor_last := stem_up ? high_y[m - 1] : low_y[m - 1]
+		raw_dy := (anchor_last - anchor_0) * 0.5
+
+		if m >= 3 {
+			lo_end := min(anchor_0, anchor_last)
+			hi_end := max(anchor_0, anchor_last)
+			for k in 1 ..< m - 1 {
+				ak := stem_up ? high_y[k] : low_y[k]
+				if ak < lo_end - 0.01 || ak > hi_end + 0.01 {
+					raw_dy = 0.0
+					break
+				}
+			}
+		}
+
+		max_dy := min(m == 2 ? space * 1.15 : space * 1.45, span_dx * 0.20)
+		slope_dy := clamp(raw_dy, -max_dy, max_dy)
+		slope_per_pt := slope_dy / span_dx
+
+		stack_h := beam_thick + f32(max_lvl - 1) * beam_stride
+		min_outer_len := max(space * 3.35, stack_h + space * 1.85)
+
+		y0_outer: f32
+		if stem_up {
+			y0_outer = max(f32)
+			for k in 0 ..< m {
+				req_top := min(high_y[k] - min_outer_len, mid_y)
+				y0_outer = min(y0_outer, req_top - (stem_x[k] - stem_x[0]) * slope_per_pt)
+			}
+		}
+		else {
+			y0_outer = -max(f32)
+			for k in 0 ..< m {
+				req_bot := max(low_y[k] + min_outer_len, mid_y)
+				y0_outer = max(y0_outer, req_bot - (stem_x[k] - stem_x[0]) * slope_per_pt)
+			}
+		}
+
+		for k in 0 ..< m {
+			i := g0 + k
+			sx := stem_x[k]
+			yo_edge := y0_outer + (sx - stem_x[0]) * slope_per_pt
+			yo_mid := y0_outer + ((sx + stem_thick * 0.5) - stem_x[0]) * slope_per_pt
+			s_top, s_bot: f32
+			if stem_up {
+				s_top = yo_mid + beam_thick * 0.5
+				s_bot = low_y[k] - space * 0.14
+			}
+			else {
+				s_top = high_y[k] + space * 0.14
+				s_bot = yo_mid - beam_thick * 0.5
+			}
+			out_stems[i] = Entry_Beam_Stem {
+				beamed     = true,
+				stem_up    = stem_up,
+				stem_x     = sx,
+				stem_top   = s_top,
+				stem_bot   = s_bot,
+				stem_thick = stem_thick,
+				overhead_y = yo_edge,
+			}
+		}
+
+		level_top_y :: proc(
+			x, x0, y0_out, slope: f32,
+			is_up: bool,
+			level: int,
+			b_thick, b_stride: f32,
+		) -> f32 {
+			yo := y0_out + (x - x0) * slope
+			if is_up {
+				return yo + f32(level - 1) * b_stride
+			}
+			return (yo - b_thick) - f32(level - 1) * b_stride
+		}
+
+		// Primary beam (Level 1) spans outer left edge of first stem to outer right edge of last stem
+		p_x0 := stem_x[0]
+		p_x1 := stem_x[m - 1] + stem_thick
+		if p_x1 > p_x0 + 0.1 && seg_cnt < len(out_segments) {
+			out_segments[seg_cnt] = Beam_Segment {
+				x0    = p_x0,
+				y0    = level_top_y(p_x0, stem_x[0], y0_outer, slope_per_pt, stem_up, 1, beam_thick, beam_stride),
+				x1    = p_x1,
+				y1    = level_top_y(p_x1, stem_x[0], y0_outer, slope_per_pt, stem_up, 1, beam_thick, beam_stride),
+				thick = beam_thick,
+			}
+			seg_cnt += 1
+		}
+
+		// Secondary (16th) & tertiary (32nd) beams and isolated fractional stubs
+		for level in 2 ..= max_lvl {
+			k := 0
+			for k < m {
+				if lvl[k] < level {
+					k += 1
+					continue
+				}
+				r_end := k
+				for r_end + 1 < m &&
+				    lvl[r_end + 1] >= level &&
+				    !theory.beam_breaks_sublevel(level, onsets[g0 + r_end + 1]) {
+					r_end += 1
+				}
+				if r_end > k {
+					bx0 := stem_x[k]
+					bx1 := stem_x[r_end] + stem_thick
+					if bx1 > bx0 + 0.1 && seg_cnt < len(out_segments) {
+						out_segments[seg_cnt] = Beam_Segment {
+							x0    = bx0,
+							y0    = level_top_y(bx0, stem_x[0], y0_outer, slope_per_pt, stem_up, level, beam_thick, beam_stride),
+							x1    = bx1,
+							y1    = level_top_y(bx1, stem_x[0], y0_outer, slope_per_pt, stem_up, level, beam_thick, beam_stride),
+							thick = beam_thick,
+						}
+						seg_cnt += 1
+					}
+					k = r_end + 1
+				}
+				else {
+					points_right := theory.isolated_beamlet_points_right(
+						k,
+						m,
+						onsets[g0 + k],
+						level,
+					)
+					bx0, bx1: f32
+					if points_right {
+						gap := (k + 1 < m) ? max(space * 0.5, stem_x[k + 1] - stem_x[k]) : space * 2.4
+						stub_w := min(space * 1.15, gap * 0.46)
+						bx0 = stem_x[k]
+						bx1 = stem_x[k] + stem_thick + stub_w
+					}
+					else {
+						gap := (k > 0) ? max(space * 0.5, stem_x[k] - (stem_x[k - 1] + stem_thick)) : space * 2.4
+						stub_w := min(space * 1.15, gap * 0.46)
+						bx0 = stem_x[k] - stub_w
+						bx1 = stem_x[k] + stem_thick
+					}
+					if bx1 > bx0 + 0.1 && seg_cnt < len(out_segments) {
+						out_segments[seg_cnt] = Beam_Segment {
+							x0    = bx0,
+							y0    = level_top_y(bx0, stem_x[0], y0_outer, slope_per_pt, stem_up, level, beam_thick, beam_stride),
+							x1    = bx1,
+							y1    = level_top_y(bx1, stem_x[0], y0_outer, slope_per_pt, stem_up, level, beam_thick, beam_stride),
+							thick = beam_thick,
+						}
+						seg_cnt += 1
+					}
+					k += 1
+				}
+			}
+		}
+	}
+
+	return seg_cnt
 }
 
 system_header_width :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, start_m: int) -> f32 {

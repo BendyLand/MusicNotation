@@ -248,6 +248,32 @@ draw_line :: proc(l: ^Layer, x0, y0, x1, y1, thick: f32, color: [4]f32) {
 	)
 }
 
+draw_beam_segment :: proc(l: ^Layer, x0, y0, x1, y1, thick: f32, color: [4]f32) {
+	if thick <= 0.0 || x1 <= x0 || color.a <= 0.0 {
+		return
+	}
+	if l.pdf_cmds != nil {
+		append(
+			l.pdf_cmds,
+			Pdf_Beam{x0 = x0, y0 = y0, x1 = x1, y1 = y1, thick = thick, color = color},
+		)
+		return
+	}
+	p0 := [2]f32{x0, y0}
+	p1 := [2]f32{x1, y1}
+	p2 := [2]f32{x1, y1 + thick}
+	p3 := [2]f32{x0, y0 + thick}
+	append(
+		&l.verts,
+		Vertex{p0, {0, 0}, color, 0.0, 0},
+		Vertex{p1, {0, 0}, color, 0.0, 0},
+		Vertex{p2, {0, 0}, color, 0.0, 0},
+		Vertex{p0, {0, 0}, color, 0.0, 0},
+		Vertex{p2, {0, 0}, color, 0.0, 0},
+		Vertex{p3, {0, 0}, color, 0.0, 0},
+	)
+}
+
 draw_dashed_hline :: proc(
 	l: ^Layer,
 	x0, x1, y, thick, dash_w, gap_w: f32,
@@ -857,6 +883,11 @@ draw_entry :: proc(
 	color: [4]f32,
 	diatonic_delta: int = 0,
 	chromatic_delta: int = 0,
+	beamed: bool = false,
+	beam_stem_x: f32 = 0.0,
+	beam_stem_top: f32 = 0.0,
+	beam_stem_bot: f32 = 0.0,
+	beam_stem_thick: f32 = 0.0,
 ) {
 	kind, dots := theory.classify_duration(entry.duration)
 	if len(entry.notes) == 0 {
@@ -903,10 +934,24 @@ draw_entry :: proc(
 		}
 	}
 	if kind != theory.Note_Kind.Whole {
-		draw_rect(l, stem_x, stem_top, stem_thick, stem_bot - stem_top, color)
-		if flag_cp, has_flag := theory.flag_glyph(kind, stem_up); has_flag {
-			tip_y := stem_up ? stem_top : stem_bot
-			draw_glyph(l, atlas, flag_cp, stem_x, tip_y, em_size, color)
+		if beamed {
+			if beam_stem_bot > beam_stem_top {
+				draw_rect(
+					l,
+					beam_stem_x,
+					beam_stem_top,
+					beam_stem_thick,
+					beam_stem_bot - beam_stem_top,
+					color,
+				)
+			}
+		}
+		else {
+			draw_rect(l, stem_x, stem_top, stem_thick, stem_bot - stem_top, color)
+			if flag_cp, has_flag := theory.flag_glyph(kind, stem_up); has_flag {
+				tip_y := stem_up ? stem_top : stem_bot
+				draw_glyph(l, atlas, flag_cp, stem_x, tip_y, em_size, color)
+			}
 		}
 	}
 }
