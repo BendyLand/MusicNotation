@@ -1313,3 +1313,145 @@ resolve_dynamic_target :: proc(
 		existing_idx = existing_idx,
 	}
 }
+
+resolve_articulation_target :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+) -> Articulation_Target {
+	space := layout.space
+	spans: [MAX_VOICE_ENTRIES]Entry_Span
+	beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
+	beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
+
+	best := Articulation_Target{}
+	best_dist_sq := max(f32)
+
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		if world_pos.y < sys.y - space * 5.5 ||
+		   world_pos.y > sys.y + layout.system_h + space * 5.5 {
+			continue
+		}
+		staff_y := sys.y
+		for &part, p_idx in s.parts {
+			for &staff, s_idx in part.staves {
+				if world_pos.y >= staff_y - space * 5.5 &&
+				   world_pos.y <= staff_y + layout.staff_h + space * 5.5 {
+					top_center_y := staff_y + layout.line_thick * 0.5
+					for m_idx in sys.start_measure ..< min(sys.end_measure, len(staff.measures)) {
+						bx, bw := measure_x_and_w(layout, m_idx)
+						if world_pos.x < bx - space * 1.4 || world_pos.x > bx + bw + space * 1.4 {
+							continue
+						}
+						sm := &staff.measures[m_idx]
+						mf := compute_staff_measure_frame(
+							s,
+							layout,
+							atlas,
+							p_idx,
+							s_idx,
+							sys_idx,
+							m_idx,
+						)
+						for &voice, v_idx in sm.voices {
+							n := compute_voice_entry_spans(
+								voice.entries[:],
+								mf.notes_x0,
+								mf.usable_w,
+								space,
+								mf.cap,
+								staff.clef,
+								mf.written_key,
+								mf.d_to_written,
+								mf.c_to_written,
+								atlas,
+								spans[:],
+							)
+							compute_voice_beams(
+								voice.entries[:n],
+								spans[:n],
+								sm.meta.time_sig,
+								staff.clef,
+								top_center_y,
+								space,
+								mf.d_to_written,
+								mf.c_to_written,
+								atlas,
+								beam_stems[:n],
+								beam_segs[:],
+							)
+							for e_idx in 0 ..< n {
+								entry := &voice.entries[e_idx]
+								if len(entry.notes) == 0 {
+									continue
+								}
+								cx := spans[e_idx].cx
+								dx := abs(world_pos.x - cx)
+								if dx > space * 2.2 {
+									continue
+								}
+								min_step := max(int)
+								max_step := min(int)
+								min_dy := max(f32)
+								for note in entry.notes {
+									wp := theory.transpose_pitch(
+										note.pitch,
+										mf.d_to_written,
+										mf.c_to_written,
+									)
+									st := theory.pitch_to_staff_step(wp, staff.clef)
+									if st < min_step {min_step = st}
+									if st > max_step {max_step = st}
+									ncy := top_center_y + f32(st) * (space * 0.5)
+									min_dy = min(min_dy, abs(world_pos.y - ncy))
+								}
+								eff_stem_up := (max_step - 4) > (4 - min_step)
+								kind, _ := theory.classify_duration(entry.duration)
+								if kind != .Whole {
+									if beam_stems[e_idx].beamed {
+										eff_stem_up = beam_stems[e_idx].stem_up
+									}
+									else {
+										eff_stem_up, _, _, _, _ = layer.stem_geometry(
+											min_step,
+											max_step,
+											0.0,
+											space,
+											top_center_y,
+											space,
+										)
+									}
+								}
+								// Allow clicking either near the notehead or near the staff/articulation zone
+								staff_mid_y := top_center_y + space * 2.0
+								vert_d := min(min_dy, abs(world_pos.y - staff_mid_y) * 0.75)
+								dist_sq := dx * dx + vert_d * vert_d * 0.35
+								if dist_sq < best_dist_sq {
+									best_dist_sq = dist_sq
+									best = Articulation_Target {
+										valid        = true,
+										part_idx     = p_idx,
+										staff_idx    = s_idx,
+										measure_idx  = m_idx,
+										voice_idx    = v_idx,
+										entry_idx    = e_idx,
+										cx           = cx,
+										top_center_y = top_center_y,
+										min_step     = min_step,
+										max_step     = max_step,
+										stem_up      = eff_stem_up,
+										existing     = entry.articulation,
+									}
+								}
+							}
+						}
+					}
+				}
+				staff_y += layout.staff_step_y
+			}
+		}
+	}
+	return best
+}

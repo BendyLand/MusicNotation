@@ -11,67 +11,73 @@ toolbar_hit_test :: proc(mx, my: f32) -> Toolbar_Hit {
 	hit :: proc(mx, bx: f32) -> bool {
 		return mx >= bx && mx <= bx + BTN_SIZE
 	}
-	if my < BTN_Y || my > BTN_Y + BTN_SIZE {
+	if my >= BTN_ROW1_Y && my <= BTN_ROW1_Y + BTN_SIZE {
+		if hit(mx, BTN_NEW_X) {
+			return {action = .New_Score}
+		}
+		if hit(mx, BTN_PLAY_X) {
+			return {action = .Toggle_Playback}
+		}
+		if hit(mx, BTN_SELECT_X) {
+			return {action = .Select_Mode}
+		}
+		if hit(mx, BTN_LAYOUT_X) {
+			return {action = .Toggle_Layout_Mode}
+		}
+		if hit(mx, BTN_ERASER_X) {
+			return {action = .Toggle_Erase_Mode}
+		}
+		if hit(mx, BTN_ADD_BAR_X) {
+			return {action = .Add_Measure}
+		}
+		if hit(mx, BTN_REM_BAR_X) {
+			return {action = .Remove_Measure}
+		}
+		if hit(mx, BTN_PUSH_DOWN_X) {
+			return {action = .Push_Measure_Down}
+		}
+		if hit(mx, BTN_PULL_UP_X) {
+			return {action = .Pull_Measure_Up}
+		}
+		if hit(mx, BTN_LOCK_SYS_X) {
+			return {action = .Toggle_System_Lock}
+		}
+		if hit(mx, BTN_BARLINE_X) {
+			return {action = .Open_Barline_Picker}
+		}
+		if hit(mx, BTN_TRANSPOSE_X) {
+			return {action = .Toggle_Concert_Pitch}
+		}
+		if hit(mx, BTN_EXPORT_X) {
+			return {action = .Export_Pdf}
+		}
 		return {}
 	}
-	if hit(mx, BTN_NEW_X) {
-		return {action = .New_Score}
-	}
-	if hit(mx, BTN_PLAY_X) {
-		return {action = .Toggle_Playback}
-	}
-	if hit(mx, BTN_SELECT_X) {
-		return {action = .Select_Mode}
-	}
-	if hit(mx, BTN_LAYOUT_X) {
-		return {action = .Toggle_Layout_Mode}
-	}
-	if hit(mx, BTN_ERASER_X) {
-		return {action = .Toggle_Erase_Mode}
-	}
-	for kind in theory.Note_Kind {
-		if hit(mx, BTN_NOTES_X0 + f32(int(kind)) * BTN_STEP_X) {
-			return {action = .Select_Note_Duration, duration = kind}
+	if my >= BTN_ROW2_Y && my <= BTN_ROW2_Y + BTN_SIZE {
+		for kind in theory.Note_Kind {
+			if hit(mx, BTN_NOTES_X0 + f32(int(kind)) * BTN_STEP_X) {
+				return {action = .Select_Note_Duration, duration = kind}
+			}
 		}
-	}
-	if hit(mx, BTN_REST_X) {
-		return {action = .Toggle_Rest}
-	}
-	if hit(mx, BTN_DOT_X) {
-		return {action = .Toggle_Dot}
-	}
-	acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
-	for mode, i in acc_modes {
-		if hit(mx, BTN_ACC_X0 + f32(i) * BTN_STEP_X) {
-			return {action = .Click_Accidental, accidental = mode}
+		if hit(mx, BTN_REST_X) {
+			return {action = .Toggle_Rest}
 		}
-	}
-	if hit(mx, BTN_DYNAMICS_X) {
-		return {action = .Open_Dynamics_Picker}
-	}
-	if hit(mx, BTN_ADD_BAR_X) {
-		return {action = .Add_Measure}
-	}
-	if hit(mx, BTN_REM_BAR_X) {
-		return {action = .Remove_Measure}
-	}
-	if hit(mx, BTN_PUSH_DOWN_X) {
-		return {action = .Push_Measure_Down}
-	}
-	if hit(mx, BTN_PULL_UP_X) {
-		return {action = .Pull_Measure_Up}
-	}
-	if hit(mx, BTN_LOCK_SYS_X) {
-		return {action = .Toggle_System_Lock}
-	}
-	if hit(mx, BTN_BARLINE_X) {
-		return {action = .Open_Barline_Picker}
-	}
-	if hit(mx, BTN_TRANSPOSE_X) {
-		return {action = .Toggle_Concert_Pitch}
-	}
-	if hit(mx, BTN_EXPORT_X) {
-		return {action = .Export_Pdf}
+		if hit(mx, BTN_DOT_X) {
+			return {action = .Toggle_Dot}
+		}
+		acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
+		for mode, i in acc_modes {
+			if hit(mx, BTN_ACC_X0 + f32(i) * BTN_STEP_X) {
+				return {action = .Click_Accidental, accidental = mode}
+			}
+		}
+		if hit(mx, BTN_ARTIC_X) {
+			return {action = .Open_Articulation_Picker}
+		}
+		if hit(mx, BTN_DYNAMICS_X) {
+			return {action = .Open_Dynamics_Picker}
+		}
+		return {}
 	}
 	return {}
 }
@@ -101,6 +107,7 @@ populate_selected_note_preview :: proc(
 		res.preview_staff = sn.staff_idx
 		res.preview_measure = sn.measure_idx
 		res.preview_beat = beat
+		res.preview_artic = score.selected_note_articulation(s, sn)
 	}
 }
 
@@ -325,7 +332,7 @@ open_barline_picker_menu :: proc(
 		&drag.popup,
 		title_str,
 		score.selection_barline_preview(s, sel^),
-		{BTN_BARLINE_X + BTN_SIZE, BTN_Y + BTN_SIZE + 4.0},
+		{BTN_BARLINE_X + BTN_SIZE * 0.5, BTN_ROW1_Y + BTN_SIZE + 4.0},
 		true,
 	)
 	return true
@@ -375,7 +382,69 @@ open_dynamics_picker_menu :: proc(
 		&drag.popup,
 		title_str,
 		cur_dyn,
-		{BTN_DYNAMICS_X + BTN_SIZE * 0.5, BTN_Y + BTN_SIZE + 4.0},
+		{BTN_DYNAMICS_X + BTN_SIZE * 0.5, BTN_ROW2_Y + BTN_SIZE + 4.0},
+		true,
+		has_sel,
+	)
+	return true
+}
+
+@(private = "file")
+open_articulation_picker_menu :: proc(
+	drag: ^Drag_State,
+	s: ^score.Score,
+	sel: ^score.Selection,
+	tool: ^score.Editor_Tool,
+) -> bool {
+	if score.measure_count(s) <= 0 {
+		return false
+	}
+	score.cancel_layout_drag(s, &drag.layout)
+	score.cancel_dynamic_drag(&drag.dyn_drag)
+	drag.popup_target = {}
+	drag.popup_style_target = .None
+
+	has_sel := sel.active && tool.mode == .Select
+	cur_art: theory.Articulation_Kind = .None
+	title_buf: [64]u8
+	title_str: string
+
+	if tool.mode == .Note_Select && tool.sel_note.active {
+		cur_art = score.selected_note_articulation(s, tool.sel_note)
+		title_str = fmt.bprintf(
+			title_buf[:],
+			"Note Articulation (Bar %d)",
+			tool.sel_note.measure_idx + 1,
+		)
+	}
+	else if tool.mode == .Note_Entry {
+		cur_art = tool.articulation
+		title_str = "Note Entry Articulation"
+	}
+	else if has_sel {
+		cur_art = score.selection_articulation_preview(s, sel^)
+		if sel.start_measure == sel.end_measure {
+			title_str = fmt.bprintf(title_buf[:], "Articulations (Bar %d)", sel.start_measure + 1)
+		}
+		else {
+			title_str = fmt.bprintf(
+				title_buf[:],
+				"Articulations (Bars %d-%d)",
+				sel.start_measure + 1,
+				sel.end_measure + 1,
+			)
+		}
+	}
+	else {
+		cur_art = tool.artic_kind != .None ? tool.artic_kind : .Accent
+		title_str = "Select Articulation Symbol"
+	}
+
+	popup_open_articulation_picker(
+		&drag.popup,
+		title_str,
+		cur_art,
+		{BTN_ARTIC_X + BTN_SIZE * 0.5, BTN_ROW2_Y + BTN_SIZE + 4.0},
 		true,
 		has_sel,
 	)
@@ -476,6 +545,56 @@ handle_editor_event :: proc(
 			case .Arm_Dynamic_Tool:
 				tool.dyn_kind = pres.selected_dynamic != .None ? pres.selected_dynamic : .MF
 				set_editor_mode(s, tool, sel, drag, .Dynamics)
+				res.redraw = true
+			case .Select_Articulation:
+				chosen := pres.selected_articulation
+				if tool.mode == .Note_Select && tool.sel_note.active {
+					if score.apply_selected_note_articulation(s, tool.sel_note, chosen) {
+						populate_selected_note_preview(s, tool.sel_note, &res)
+						res.score_dirty = true
+					}
+				}
+				else if tool.mode == .Note_Entry {
+					tool.articulation = tool.articulation == chosen ? .None : chosen
+					if tool.articulation != .None {
+						tool.is_rest = false
+					}
+				}
+				else if sel.active && tool.mode == .Select {
+					tool.artic_kind = chosen
+					if score.apply_selection_articulation(s, sel^, chosen) {
+						res.score_dirty = true
+					}
+				}
+				else {
+					tool.artic_kind = chosen
+					set_editor_mode(s, tool, sel, drag, .Articulation)
+				}
+				res.redraw = true
+			case .Clear_Articulation:
+				if tool.mode == .Note_Select && tool.sel_note.active {
+					if score.apply_selected_note_articulation(s, tool.sel_note, .None) {
+						res.score_dirty = true
+					}
+				}
+				else if tool.mode == .Note_Entry {
+					tool.articulation = .None
+				}
+				else if sel.active && tool.mode == .Select {
+					if score.clear_selection_articulations(s, sel^) {
+						res.score_dirty = true
+					}
+				}
+				else if tool.mode == .Articulation {
+					set_editor_mode(s, tool, sel, drag, .Select)
+				}
+				else {
+					tool.articulation = .None
+				}
+				res.redraw = true
+			case .Arm_Articulation_Tool:
+				tool.artic_kind = pres.selected_articulation != .None ? pres.selected_articulation : .Accent
+				set_editor_mode(s, tool, sel, drag, .Articulation)
 				res.redraw = true
 			case .Cancel:
 				drag.popup_target = {}
@@ -578,7 +697,8 @@ handle_editor_event :: proc(
 			else if tool.mode == .Note_Entry ||
 			        tool.mode == .Erase ||
 			        tool.mode == .Layout ||
-			        tool.mode == .Dynamics {
+			        tool.mode == .Dynamics ||
+			        tool.mode == .Articulation {
 				set_editor_mode(s, tool, sel, drag, .Select)
 				res.redraw = true
 			}
@@ -614,6 +734,10 @@ handle_editor_event :: proc(
 				   win_w,
 				   win_h,
 			   ) {
+				res.redraw = true
+			}
+		case .A:
+			if !e.repeat && open_articulation_picker_menu(drag, s, sel, tool) {
 				res.redraw = true
 			}
 		case .D:
@@ -772,6 +896,17 @@ handle_editor_event :: proc(
 					}
 				}
 			}
+			else if tool.mode == .Articulation {
+				mouse := win.mouse_pos()
+				if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+					layout := score.compute_score_layout(s, &fonts.music)
+					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
+					if score.remove_articulation_at_world(s, &layout, &fonts.music, world) {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				}
+			}
 		case .Num_0:
 			cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
 			res.redraw = true
@@ -909,6 +1044,10 @@ handle_editor_event :: proc(
 						set_editor_mode(s, tool, sel, drag, tool.mode)
 					}
 					res.redraw = true
+				case .Open_Articulation_Picker:
+					if open_articulation_picker_menu(drag, s, sel, tool) {
+						res.redraw = true
+					}
 				case .Open_Dynamics_Picker:
 					if open_dynamics_picker_menu(drag, s, sel, tool) {
 						res.redraw = true
@@ -1014,6 +1153,7 @@ handle_editor_event :: proc(
 						tool.is_dotted,
 						tool.is_rest,
 						tool.accidental,
+						tool.articulation,
 					)
 					if selected.active {
 						set_editor_mode(s, tool, sel, drag, .Note_Select)
@@ -1033,6 +1173,7 @@ handle_editor_event :: proc(
 							res.preview_part_idx = target.part_idx
 							res.preview_staff = target.staff_idx
 							res.preview_measure = target.measure_idx
+							res.preview_artic = tool.articulation
 						}
 						res.score_dirty = true
 						res.redraw = true
@@ -1085,6 +1226,25 @@ handle_editor_event :: proc(
 					)
 					if dtarget.valid {
 						drag.dyn_drag = score.begin_dynamic_drag(dtarget)
+						res.redraw = true
+					}
+				}
+				else if tool.mode == .Articulation {
+					act_art := tool.artic_kind != .None ? tool.artic_kind : .Accent
+					atarget := score.resolve_articulation_target(s, &layout, &fonts.music, world)
+					if mut, applied := score.apply_articulation_target(s, atarget, act_art); mut {
+						sn := score.Selected_Note {
+							active      = true,
+							part_idx    = atarget.part_idx,
+							staff_idx   = atarget.staff_idx,
+							measure_idx = atarget.measure_idx,
+							voice_idx   = atarget.voice_idx,
+							entry_idx   = atarget.entry_idx,
+							note_idx    = 0,
+						}
+						populate_selected_note_preview(s, sn, &res)
+						res.preview_artic = applied
+						res.score_dirty = true
 						res.redraw = true
 					}
 				}
@@ -1232,6 +1392,7 @@ handle_editor_event :: proc(
 			   tool.mode == .Erase ||
 			   tool.mode == .Layout ||
 			   tool.mode == .Dynamics ||
+			   tool.mode == .Articulation ||
 			   win.ctrl_held() {
 				res.redraw = true
 			}

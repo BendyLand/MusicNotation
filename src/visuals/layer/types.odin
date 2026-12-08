@@ -15,8 +15,9 @@ MUSIC_FONT_PATH  :: "Bravura.otf"
 TEXT_FONT_PATH   :: "liberation/LiberationMono-Regular.ttf"
 ITALIC_FONT_PATH :: "liberation/LiberationSerif-Italic.ttf"
 
-TOOLBAR_H   :: f32(36.0)
-STATUS_H    :: f32(24.0)
+TOOLBAR_ROW_H :: f32(36.0)
+TOOLBAR_H     :: TOOLBAR_ROW_H * 2.0
+STATUS_H      :: f32(24.0)
 PAGE_GAP_PT :: f32(28.0)
 
 TEXT_BUF_MAX :: 128

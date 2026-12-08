@@ -156,6 +156,7 @@ main_loop :: proc(
 					eres.preview_beat,
 					eres.preview_pitch,
 					eres.preview_dur,
+					eres.preview_artic,
 				)
 			}
 			if eres.export_pdf {
@@ -243,6 +244,7 @@ main :: proc() {
 		duration   = .Quarter,
 		is_rest    = false,
 		accidental = .None,
+		artic_kind = .Accent,
 		dyn_kind   = .MF,
 	}
 	drag := visuals.Drag_State{}

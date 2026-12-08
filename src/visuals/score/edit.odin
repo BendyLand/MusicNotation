@@ -320,6 +320,7 @@ remove_note_at :: proc(
 	ordered_remove(&entry.notes, note_idx)
 	if len(entry.notes) == 0 {
 		entry.x_offset = 0.0
+		entry.articulation = .None
 		all_tail_empty := true
 		for tail_i in entry_idx ..< len(v.entries) {
 			if len(v.entries[tail_i].notes) > 0 {
@@ -615,6 +616,7 @@ apply_note_target :: proc(
 	is_dotted: bool,
 	is_rest: bool,
 	acc_override: theory.Accidental_Override,
+	artic: theory.Articulation_Kind = .None,
 ) -> (
 	mutated: bool,
 	selected: Selected_Note,
@@ -628,7 +630,8 @@ apply_note_target :: proc(
 			append(&sm.voices, theory.Voice{})
 		}
 		entry := theory.Entry {
-			duration = target.effective_dur,
+			duration     = target.effective_dur,
+			articulation = is_rest ? .None : artic,
 		}
 		if !is_rest {
 			append(&entry.notes, theory.Note{pitch = target.pitch})
@@ -658,11 +661,13 @@ apply_note_target :: proc(
 			}
 			clear(&entry.notes)
 			entry.x_offset = 0.0
+			entry.articulation = .None
 			return true, {}
 		}
 		if len(entry.notes) == 0 {
 			old_dur := entry.duration
 			entry.x_offset = 0.0
+			entry.articulation = artic
 			if theory.rational_cmp(req_dur, old_dur) < 0 {
 				entry.duration = req_dur
 				append(&entry.notes, theory.Note{pitch = target.pitch})
@@ -691,6 +696,10 @@ apply_note_target :: proc(
 					sel_idx = find_note_pitch_index(entry.notes[:], target.pitch)
 					mut = true
 				}
+				if artic != .None && entry.articulation != artic {
+					entry.articulation = artic
+					mut = true
+				}
 				return mut, Selected_Note {
 					active      = true,
 					part_idx    = target.part_idx,
@@ -701,6 +710,9 @@ apply_note_target :: proc(
 					note_idx    = sel_idx,
 				}
 			}
+		}
+		if artic != .None && entry.articulation == .None {
+			entry.articulation = artic
 		}
 		append(&entry.notes, theory.Note{pitch = target.pitch})
 		theory.sort_chord_notes(entry.notes[:])
@@ -1369,4 +1381,152 @@ remove_dynamic_at_world :: proc(
 		return true
 	}
 	return false
+}
+
+apply_selected_note_articulation :: proc(
+	s: ^Score,
+	sn: Selected_Note,
+	kind: theory.Articulation_Kind,
+) -> bool {
+	if !sn.active {
+		return false
+	}
+	entry_ptr, ok := lookup_entry(
+		s,
+		sn.part_idx,
+		sn.staff_idx,
+		sn.measure_idx,
+		sn.voice_idx,
+		sn.entry_idx,
+	)
+	if !ok || len(entry_ptr.notes) == 0 {
+		return false
+	}
+	next_kind := kind
+	if kind != .None && entry_ptr.articulation == kind {
+		next_kind = .None
+	}
+	if entry_ptr.articulation == next_kind {
+		return false
+	}
+	entry_ptr.articulation = next_kind
+	return true
+}
+
+apply_articulation_target :: proc(
+	s: ^Score,
+	target: Articulation_Target,
+	kind: theory.Articulation_Kind,
+) -> (
+	mutated: bool,
+	applied_kind: theory.Articulation_Kind,
+) {
+	if !target.valid {
+		return false, .None
+	}
+	entry_ptr, ok := lookup_entry(
+		s,
+		target.part_idx,
+		target.staff_idx,
+		target.measure_idx,
+		target.voice_idx,
+		target.entry_idx,
+	)
+	if !ok || len(entry_ptr.notes) == 0 {
+		return false, .None
+	}
+	next_kind := kind
+	if kind != .None && entry_ptr.articulation == kind {
+		next_kind = .None
+	}
+	if entry_ptr.articulation == next_kind {
+		return false, entry_ptr.articulation
+	}
+	entry_ptr.articulation = next_kind
+	return true, next_kind
+}
+
+remove_articulation_at_world :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+) -> bool {
+	target := resolve_articulation_target(s, layout, atlas, world_pos)
+	if !target.valid {
+		return false
+	}
+	mut, _ := apply_articulation_target(s, target, .None)
+	return mut
+}
+
+clear_selection_articulations :: proc(s: ^Score, sel: Selection) -> bool {
+	if !sel.active {
+		return false
+	}
+	total := measure_count(s)
+	if total <= 0 {
+		return false
+	}
+	m_lo := clamp(sel.start_measure, 0, total - 1)
+	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	changed := false
+	flat_s := 0
+	for &part in s.parts {
+		for &staff in part.staves {
+			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
+				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
+					for &voice in staff.measures[m].voices {
+						for &entry in voice.entries {
+							if entry.articulation != .None {
+								entry.articulation = .None
+								changed = true
+							}
+						}
+					}
+				}
+			}
+			flat_s += 1
+		}
+	}
+	return changed
+}
+
+apply_selection_articulation :: proc(
+	s: ^Score,
+	sel: Selection,
+	kind: theory.Articulation_Kind,
+) -> bool {
+	if !sel.active {
+		return false
+	}
+	if kind == .None {
+		return clear_selection_articulations(s, sel)
+	}
+	total := measure_count(s)
+	if total <= 0 {
+		return false
+	}
+	m_lo := clamp(sel.start_measure, 0, total - 1)
+	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	changed := false
+	flat_s := 0
+	for &part in s.parts {
+		for &staff in part.staves {
+			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
+				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
+					for &voice in staff.measures[m].voices {
+						for &entry in voice.entries {
+							if len(entry.notes) > 0 && entry.articulation != kind {
+								entry.articulation = kind
+								changed = true
+							}
+						}
+					}
+				}
+			}
+			flat_s += 1
+		}
+	}
+	return changed
 }

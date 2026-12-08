@@ -529,6 +529,7 @@ draw_note_symbol :: proc(
 	color: [4]f32,
 	dots: int = 0,
 	on_line: bool = false,
+	artic: theory.Articulation_Kind = .None,
 ) {
 	em_size := space * 4.0
 	head_cp := theory.notehead_glyph(kind)
@@ -562,6 +563,21 @@ draw_note_symbol :: proc(
 			tip_y := stem_up ? stem_top : stem_bot
 			draw_glyph(l, atlas, flag_cp, stem_x, tip_y, em_size, color)
 		}
+	}
+	if cp, has_cp := theory.articulation_glyph(artic, !stem_up); has_cp {
+		g, has_g := atlas.glyphs[cp]
+		has_box := has_g && g.x1 > g.x0 && g.y1 > g.y0
+		ox := has_box ? (cx - (g.x0 + g.x1) * 0.5 * em_size) : (cx - glyph_advance(atlas, cp, em_size) * 0.5)
+		oy: f32
+		if !stem_up {
+			target_bot := cy - space * 0.90
+			oy = has_box ? (target_bot - g.y1 * em_size) : (target_bot - space * 0.35)
+		}
+		else {
+			target_top := cy + space * 0.90
+			oy = has_box ? (target_top - g.y0 * em_size) : (target_top + space * 0.35)
+		}
+		draw_glyph(l, atlas, cp, ox, oy, em_size, color)
 	}
 }
 
@@ -873,6 +889,84 @@ draw_dynamic_icon :: proc(
 	}
 }
 
+draw_articulation :: proc(
+	l: ^Layer,
+	atlas: ^Glyph_Atlas,
+	kind: theory.Articulation_Kind,
+	min_step, max_step: int,
+	stem_up: bool,
+	cx, top_center_y, space, em_size: f32,
+	color: [4]f32,
+) {
+	if cp, ox, oy, _, _, ok := articulation_placement(
+		atlas,
+		kind,
+		min_step,
+		max_step,
+		stem_up,
+		cx,
+		top_center_y,
+		space,
+		em_size,
+	); ok {
+		draw_glyph(l, atlas, cp, ox, oy, em_size, color)
+	}
+}
+
+draw_articulation_icon :: proc(
+	l: ^Layer,
+	music_atlas: ^Glyph_Atlas,
+	kind: theory.Articulation_Kind,
+	r: Rect,
+	color: [4]f32,
+	compact: bool = false,
+) {
+	cx := r.x + r.w * 0.5
+	if compact {
+		// Toolbar button icon: prominent centered articulation mark over a subtle notehead
+		cp, has_cp := theory.articulation_glyph(kind, true)
+		if !has_cp {
+			cp = theory.SMUFL_ARTIC_ACCENT_ABOVE
+		}
+		art_em: f32 = theory.articulation_always_outside_staff(kind) ? 18.5 : 22.0
+		draw_glyph_centered(l, music_atlas, cp, cx - 1.2, r.y + r.h * 0.34, art_em, color)
+		head_em: f32 = 12.5
+		note_col := [4]f32{color.r, color.g, color.b, color.a * 0.80}
+		draw_glyph_centered(
+			l,
+			music_atlas,
+			theory.SMUFL_NOTEHEAD_BLACK,
+			cx - 1.2,
+			r.y + r.h * 0.72,
+			head_em,
+			note_col,
+		)
+		return
+	}
+
+	// Picker grid tile icon: miniature stem-down notehead at bottom with SMuFL articulation above
+	cp, has_cp := theory.articulation_glyph(kind, true)
+	if !has_cp {
+		return
+	}
+	art_em: f32 = 24.0
+	is_two_part :=
+		kind == .Tenuto_Staccato ||
+		kind == .Accent_Staccato ||
+		kind == .Marcato_Staccato ||
+		kind == .Tenuto_Accent ||
+		kind == .Marcato_Tenuto
+	art_cy := is_two_part ? (r.y + r.h * 0.31) : (r.y + r.h * 0.34)
+	draw_glyph_centered(l, music_atlas, cp, cx, art_cy, art_em, color)
+
+	note_col := [4]f32{color.r, color.g, color.b, color.a * 0.62}
+	note_cy := r.y + r.h * 0.70
+	head_em: f32 = 14.5
+	head_w := max(4.2, glyph_advance(music_atlas, theory.SMUFL_NOTEHEAD_BLACK, head_em))
+	draw_glyph_centered(l, music_atlas, theory.SMUFL_NOTEHEAD_BLACK, cx, note_cy, head_em, note_col)
+	draw_rect(l, cx - head_w * 0.5, note_cy, 1.1, r.y + r.h - 3.5 - note_cy, note_col)
+}
+
 draw_entry :: proc(
 	l: ^Layer,
 	atlas: ^Glyph_Atlas,
@@ -888,6 +982,7 @@ draw_entry :: proc(
 	beam_stem_top: f32 = 0.0,
 	beam_stem_bot: f32 = 0.0,
 	beam_stem_thick: f32 = 0.0,
+	beam_stem_up: bool = false,
 ) {
 	kind, dots := theory.classify_duration(entry.duration)
 	if len(entry.notes) == 0 {
@@ -953,5 +1048,21 @@ draw_entry :: proc(
 				draw_glyph(l, atlas, flag_cp, stem_x, tip_y, em_size, color)
 			}
 		}
+	}
+	if entry.articulation != .None {
+		eff_stem_up := beamed ? beam_stem_up : stem_up
+		draw_articulation(
+			l,
+			atlas,
+			entry.articulation,
+			min_step,
+			max_step,
+			eff_stem_up,
+			cx,
+			top_center_y,
+			space,
+			em_size,
+			color,
+		)
 	}
 }

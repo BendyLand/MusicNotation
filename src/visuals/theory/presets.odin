@@ -691,3 +691,101 @@ dynamic_has_custom_offset :: proc(dm: Dynamic_Mark) -> bool {
 	}
 	return dynamic_is_spanner(dm.kind) && abs(dm.end_dx) >= 0.0005
 }
+
+@(rodata)
+ARTICULATION_LABELS := [Articulation_Kind]string {
+	.None             = "None",
+	.Staccato         = "Staccato (.)",
+	.Staccatissimo    = "Staccatissimo (Wedge)",
+	.Tenuto           = "Tenuto (-)",
+	.Accent           = "Accent (>)",
+	.Marcato          = "Marcato (^)",
+	.Tenuto_Staccato  = "Tenuto-Staccato / Portato (-.)",
+	.Accent_Staccato  = "Staccato-Accent (>.)",
+	.Marcato_Staccato = "Marcato-Staccato (^.)",
+	.Tenuto_Accent    = "Tenuto-Accent (>-)",
+	.Marcato_Tenuto   = "Marcato-Tenuto (^-)",
+}
+
+@(rodata)
+ARTICULATION_KEYS := [Articulation_Kind]string {
+	.None             = "",
+	.Staccato         = "staccato",
+	.Staccatissimo    = "staccatissimo",
+	.Tenuto           = "tenuto",
+	.Accent           = "accent",
+	.Marcato          = "marcato",
+	.Tenuto_Staccato  = "tenuto_staccato",
+	.Accent_Staccato  = "accent_staccato",
+	.Marcato_Staccato = "marcato_staccato",
+	.Tenuto_Accent    = "tenuto_accent",
+	.Marcato_Tenuto   = "marcato_tenuto",
+}
+
+articulation_label :: proc(kind: Articulation_Kind) -> string {
+	return ARTICULATION_LABELS[kind]
+}
+
+articulation_to_string :: proc(kind: Articulation_Kind) -> string {
+	return ARTICULATION_KEYS[kind]
+}
+
+string_to_articulation :: proc(text: string) -> (Articulation_Kind, bool) {
+	trimmed := strings.trim_space(text)
+	if len(trimmed) == 0 {
+		return .None, false
+	}
+	for key, kind in ARTICULATION_KEYS {
+		if kind != .None && strings.equal_fold(trimmed, key) {
+			return kind, true
+		}
+	}
+	if strings.equal_fold(trimmed, "stac") || trimmed == "." {
+		return .Staccato, true
+	}
+	if strings.equal_fold(trimmed, "staccatiss") || strings.equal_fold(trimmed, "wedge") {
+		return .Staccatissimo, true
+	}
+	if strings.equal_fold(trimmed, "ten") || trimmed == "-" {
+		return .Tenuto, true
+	}
+	if strings.equal_fold(trimmed, "acc") || trimmed == ">" {
+		return .Accent, true
+	}
+	if strings.equal_fold(trimmed, "marc") || trimmed == "^" {
+		return .Marcato, true
+	}
+	if strings.equal_fold(trimmed, "portato") ||
+	   strings.equal_fold(trimmed, "staccato_tenuto") ||
+	   strings.equal_fold(trimmed, "ten_stac") {
+		return .Tenuto_Staccato, true
+	}
+	if strings.equal_fold(trimmed, "staccato_accent") || strings.equal_fold(trimmed, "acc_stac") {
+		return .Accent_Staccato, true
+	}
+	if strings.equal_fold(trimmed, "staccato_marcato") || strings.equal_fold(trimmed, "marc_stac") {
+		return .Marcato_Staccato, true
+	}
+	if strings.equal_fold(trimmed, "accent_tenuto") || strings.equal_fold(trimmed, "ten_acc") {
+		return .Tenuto_Accent, true
+	}
+	if strings.equal_fold(trimmed, "tenuto_marcato") || strings.equal_fold(trimmed, "marc_ten") {
+		return .Marcato_Tenuto, true
+	}
+	return .None, false
+}
+
+// Accents, marcatos, and two-part combined articulations always sit outside the 5-line staff.
+articulation_always_outside_staff :: proc(kind: Articulation_Kind) -> bool {
+	#partial switch kind {
+	case .Accent,
+	     .Marcato,
+	     .Tenuto_Staccato,
+	     .Accent_Staccato,
+	     .Marcato_Staccato,
+	     .Tenuto_Accent,
+	     .Marcato_Tenuto:
+		return true
+	}
+	return false
+}

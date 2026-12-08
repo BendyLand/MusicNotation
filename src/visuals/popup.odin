@@ -16,11 +16,13 @@ POPUP_CARD_H_XY         :: f32(172.0)
 @(private = "file")
 POPUP_CARD_H_PICKER     :: f32(134.0)
 @(private = "file")
-POPUP_CARD_H_DYN_PICKER :: f32(174.0)
+POPUP_CARD_H_DYN_PICKER   :: f32(174.0)
 @(private = "file")
-POPUP_CARD_H_DYN_SEL    :: f32(206.0)
+POPUP_CARD_H_DYN_SEL      :: f32(206.0)
 @(private = "file")
-POPUP_CARD_H_STYLES     :: f32(208.0)
+POPUP_CARD_H_ARTIC_PICKER :: f32(168.0)
+@(private = "file")
+POPUP_CARD_H_STYLES       :: f32(208.0)
 @(private = "file")
 POPUP_INPUT_EM          :: f32(13.0)
 @(private = "file")
@@ -45,6 +47,22 @@ DYNAMIC_PICKER_KINDS := [15]theory.Dynamic_Kind {
 	.Written_Decresc,
 }
 
+@(private = "file", rodata)
+ARTICULATION_PICKER_KINDS := [10]theory.Articulation_Kind {
+	// Row 1: Basic symbols
+	.Staccato,
+	.Staccatissimo,
+	.Tenuto,
+	.Accent,
+	.Marcato,
+	// Row 2: Basic combinations
+	.Tenuto_Staccato,
+	.Accent_Staccato,
+	.Marcato_Staccato,
+	.Tenuto_Accent,
+	.Marcato_Tenuto,
+}
+
 @(private = "file")
 Popup_Rects :: struct {
 	card:       layer.Rect,
@@ -56,6 +74,7 @@ Popup_Rects :: struct {
 	btn_inc_y:  layer.Rect,
 	style_btns: [len(theory.Barline_Style)]layer.Rect,
 	dyn_btns:   [len(DYNAMIC_PICKER_KINDS)]layer.Rect,
+	artic_btns: [len(ARTICULATION_PICKER_KINDS)]layer.Rect,
 	btn_apply:  layer.Rect,
 	btn_reset:  layer.Rect,
 	btn_cancel: layer.Rect,
@@ -84,9 +103,13 @@ compute_popup_rects :: proc(
 	popup: ^Layout_Popup,
 ) -> Popup_Rects {
 	is_dyn := popup.mode == .Dynamic_Picker
+	is_artic := popup.mode == .Articulation_Picker
 	card_h: f32
 	if is_dyn {
 		card_h = popup.has_sel_actions ? POPUP_CARD_H_DYN_SEL : POPUP_CARD_H_DYN_PICKER
+	}
+	else if is_artic {
+		card_h = POPUP_CARD_H_ARTIC_PICKER
 	}
 	else if popup.style_only {
 		card_h = POPUP_CARD_H_PICKER
@@ -102,17 +125,18 @@ compute_popup_rects :: proc(
 	}
 
 	from_toolbar := popup.anchor_in_screen
-	cx := from_toolbar ? (anchor_screen.x - POPUP_CARD_W * 0.5) : (anchor_screen.x - POPUP_CARD_W * 0.5)
+	cx := anchor_screen.x - POPUP_CARD_W * 0.5
 	if from_toolbar && anchor_screen.x > win_w * 0.65 {
 		cx = anchor_screen.x - POPUP_CARD_W
 	}
 	cy := from_toolbar ? anchor_screen.y : (anchor_screen.y + 12.0)
-	max_y := max(layer.TOOLBAR_H + 4.0, win_h - layer.STATUS_H - card_h - 6.0)
+	min_cy := from_toolbar ? (BTN_ROW1_Y + BTN_SIZE + 4.0) : (layer.TOOLBAR_H + 4.0)
+	max_y := max(min_cy, win_h - layer.STATUS_H - card_h - 6.0)
 	if !from_toolbar && cy > max_y {
 		cy = anchor_screen.y - card_h - 12.0
 	}
 	cx = clamp(cx, 8.0, max(8.0, win_w - POPUP_CARD_W - 8.0))
-	cy = clamp(cy, layer.TOOLBAR_H + 4.0, max_y)
+	cy = clamp(cy, min_cy, max_y)
 
 	action_y := popup.has_styles ? (cy + 172.0) : (popup.has_y ? (cy + 134.0) : (cy + 84.0))
 	rects := Popup_Rects {
@@ -147,6 +171,31 @@ compute_popup_rects :: proc(
 		if popup.has_sel_actions {
 			rects.btn_apply = {cx + 10.0, cy + 168.0, 125.0, 26.0}
 			rects.btn_reset = {cx + 141.0, cy + 168.0, 125.0, 26.0}
+		}
+	}
+	else if is_artic {
+		cols :: 5
+		btn_w: f32 = 48.0
+		btn_h: f32 = 36.0
+		gap_x: f32 = 4.0
+		gap_y: f32 = 5.0
+		grid_y0 := cy + 48.0
+		for i in 0 ..< len(ARTICULATION_PICKER_KINDS) {
+			col := i % cols
+			row := i / cols
+			rects.artic_btns[i] = layer.Rect {
+				x = cx + 10.0 + f32(col) * (btn_w + gap_x),
+				y = grid_y0 + f32(row) * (btn_h + gap_y),
+				w = btn_w,
+				h = btn_h,
+			}
+		}
+		if popup.has_sel_actions {
+			rects.btn_apply = {cx + 10.0, cy + 132.0, 125.0, 26.0}
+			rects.btn_reset = {cx + 141.0, cy + 132.0, 125.0, 26.0}
+		}
+		else {
+			rects.btn_reset = {cx + 10.0, cy + 132.0, POPUP_CARD_W - 20.0, 26.0}
 		}
 	}
 	else if popup.has_styles {
@@ -293,6 +342,29 @@ popup_open_dynamic_picker :: proc(
 	popup.title_len = tlen
 }
 
+popup_open_articulation_picker :: proc(
+	popup: ^Layout_Popup,
+	title: string,
+	cur_articulation: theory.Articulation_Kind,
+	anchor_pos: [2]f32,
+	anchor_in_screen: bool,
+	has_sel_actions: bool,
+) {
+	popup^ = Layout_Popup {
+		active           = true,
+		mode             = .Articulation_Picker,
+		anchor_pos       = anchor_pos,
+		anchor_in_screen = anchor_in_screen,
+		style_only       = true,
+		has_sel_actions  = has_sel_actions,
+		cur_articulation = cur_articulation,
+		hovered_style    = -1,
+	}
+	tlen := min(len(title), len(popup.title_buf))
+	copy(popup.title_buf[:tlen], title[:tlen])
+	popup.title_len = tlen
+}
+
 popup_close :: proc(popup: ^Layout_Popup) {
 	popup^ = {}
 }
@@ -431,6 +503,45 @@ popup_handle_event :: proc(
 		return {handled = true, action = changed ? .Redraw : .None}
 
 	case win.Event_Key_Down:
+		if popup.mode == .Articulation_Picker {
+			art_cnt :: len(ARTICULATION_PICKER_KINDS)
+			cur_idx := 3 // default Accent
+			for k, idx in ARTICULATION_PICKER_KINDS {
+				if k == popup.cur_articulation {
+					cur_idx = idx
+					break
+				}
+			}
+			if popup.hovered_style >= 0 && popup.hovered_style < art_cnt {
+				cur_idx = popup.hovered_style
+			}
+			#partial switch e.key {
+			case .Escape, .A:
+				popup_close(popup)
+				return {handled = true, action = .Cancel}
+			case .Enter:
+				chosen := ARTICULATION_PICKER_KINDS[cur_idx]
+				popup_close(popup)
+				return {
+					handled               = true,
+					action                = .Select_Articulation,
+					selected_articulation = chosen,
+				}
+			case .Backspace, .Delete:
+				popup_close(popup)
+				return {handled = true, action = .Clear_Articulation}
+			case .Left:
+				popup.hovered_style = (cur_idx - 1) %% art_cnt
+				return {handled = true, action = .Redraw}
+			case .Right:
+				popup.hovered_style = (cur_idx + 1) %% art_cnt
+				return {handled = true, action = .Redraw}
+			case .Up, .Down:
+				popup.hovered_style = (cur_idx + 5) %% art_cnt
+				return {handled = true, action = .Redraw}
+			}
+			return {handled = true}
+		}
 		if popup.mode == .Dynamic_Picker {
 			dyn_cnt :: len(DYNAMIC_PICKER_KINDS)
 			cur_idx := 4 // default MF
@@ -647,6 +758,39 @@ popup_handle_event :: proc(
 			if e.button != .Left {
 				return {handled = true}
 			}
+			if popup.mode == .Articulation_Picker {
+				for i in 0 ..< len(ARTICULATION_PICKER_KINDS) {
+					if layer.rect_contains(rects.artic_btns[i], mx, my) {
+						chosen := ARTICULATION_PICKER_KINDS[i]
+						popup_close(popup)
+						return {
+							handled               = true,
+							action                = .Select_Articulation,
+							selected_articulation = chosen,
+						}
+					}
+				}
+				if popup.has_sel_actions {
+					if layer.rect_contains(rects.btn_apply, mx, my) {
+						chosen := popup.cur_articulation != .None ? popup.cur_articulation : .Accent
+						popup_close(popup)
+						return {
+							handled               = true,
+							action                = .Arm_Articulation_Tool,
+							selected_articulation = chosen,
+						}
+					}
+					if layer.rect_contains(rects.btn_reset, mx, my) {
+						popup_close(popup)
+						return {handled = true, action = .Clear_Articulation}
+					}
+				}
+				else if layer.rect_contains(rects.btn_reset, mx, my) {
+					popup_close(popup)
+					return {handled = true, action = .Clear_Articulation}
+				}
+				return {handled = true}
+			}
 			if popup.mode == .Dynamic_Picker {
 				for i in 0 ..< len(DYNAMIC_PICKER_KINDS) {
 					if layer.rect_contains(rects.dyn_btns[i], mx, my) {
@@ -813,6 +957,24 @@ popup_handle_event :: proc(
 				return {handled = true, action = .Redraw}
 			}
 			return {handled = true}
+		}
+		if popup.mode == .Articulation_Picker {
+			mx := f32(e.x)
+			my := f32(e.y)
+			next_hover := -1
+			if layer.rect_contains(rects.card, mx, my) {
+				for i in 0 ..< len(ARTICULATION_PICKER_KINDS) {
+					if layer.rect_contains(rects.artic_btns[i], mx, my) {
+						next_hover = i
+						break
+					}
+				}
+			}
+			if next_hover != popup.hovered_style {
+				popup.hovered_style = next_hover
+				return {handled = true, action = .Redraw}
+			}
+			return {}
 		}
 		if popup.mode == .Dynamic_Picker {
 			mx := f32(e.x)
@@ -985,6 +1147,53 @@ draw_layout_popup :: proc(
 		12.0,
 		{0.95, 0.97, 1.0, 1.0},
 	)
+
+	if popup.mode == .Articulation_Picker {
+		shown_art := popup.cur_articulation != .None ? popup.cur_articulation : .Accent
+		if popup.hovered_style >= 0 && popup.hovered_style < len(ARTICULATION_PICKER_KINDS) {
+			shown_art = ARTICULATION_PICKER_KINDS[popup.hovered_style]
+		}
+		sub_label :=
+			(popup.hovered_style < 0 && popup.cur_articulation == .None) ? "None (Click a symbol to select)" : theory.articulation_label(shown_art)
+		layer.draw_text(
+			l,
+			text_atlas,
+			sub_label,
+			c.x + 10.0,
+			c.y + 39.0,
+			11.0,
+			popup.hovered_style >= 0 ? [4]f32{0.98, 0.80, 0.34, 1.0} : [4]f32{0.68, 0.74, 0.82, 1.0},
+		)
+		for i in 0 ..< len(ARTICULATION_PICKER_KINDS) {
+			ak := ARTICULATION_PICKER_KINDS[i]
+			ar := rects.artic_btns[i]
+			selected := popup.cur_articulation == ak
+			hovered := popup.hovered_style == i
+			bg :=
+				selected ? [4]f32{0.22, 0.46, 0.82, 1.0} : (hovered ? [4]f32{0.26, 0.30, 0.36, 1.0} : [4]f32{0.19, 0.21, 0.25, 1.0})
+			border :=
+				hovered ? [4]f32{0.96, 0.74, 0.24, 1.0} : (selected ? [4]f32{0.44, 0.70, 1.0, 1.0} : [4]f32{0.29, 0.32, 0.37, 1.0})
+			fg :=
+				(selected || hovered) ? [4]f32{0.99, 0.99, 1.0, 1.0} : [4]f32{0.88, 0.91, 0.96, 1.0}
+			layer.draw_rect(l, ar, bg)
+			layer.draw_rect_outline(l, ar, hovered ? 1.4 : 1.0, border)
+			layer.draw_articulation_icon(l, &fonts.music, ak, ar, fg, false)
+		}
+		if popup.has_sel_actions {
+			draw_popup_btn(l, text_atlas, "Stamp on Notes", rects.btn_apply, false)
+			draw_popup_btn(l, text_atlas, "Clear Range", rects.btn_reset, false)
+		}
+		else {
+			draw_popup_btn(
+				l,
+				text_atlas,
+				"None / Clear Articulation",
+				rects.btn_reset,
+				popup.cur_articulation == .None,
+			)
+		}
+		return
+	}
 
 	if popup.mode == .Dynamic_Picker {
 		shown_dyn := popup.cur_dynamic != .None ? popup.cur_dynamic : .MF

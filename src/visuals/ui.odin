@@ -32,11 +32,13 @@ draw_ui :: proc(
 	win_w, win_h: f32,
 	barline_picker_open: bool = false,
 	dynamics_picker_open: bool = false,
+	artic_picker_open: bool = false,
 ) {
 	atlas := &fonts.music
 	text_atlas := &fonts.text
 
 	layer.draw_rect(l, 0, 0, win_w, layer.TOOLBAR_H, {0.14, 0.15, 0.17, 0.96})
+	layer.draw_rect(l, 0, layer.TOOLBAR_ROW_H, win_w, 1.0, {0.20, 0.22, 0.25, 0.85})
 	layer.draw_rect(l, 0, layer.TOOLBAR_H, win_w, 1.0, {0.08, 0.08, 0.10, 1.0})
 
 	bg_idle := [4]f32{0.20, 0.22, 0.25, 1.0}
@@ -46,20 +48,39 @@ draw_ui :: proc(
 	fg_dim := [4]f32{0.44, 0.46, 0.50, 1.0}
 	fg_active := [4]f32{0.98, 0.99, 1.0, 1.0}
 	divider_col := [4]f32{0.28, 0.30, 0.34, 1.0}
+	icon_space: f32 = 3.4
+
+	// -----------------------------------------------------------------------
+	// Row 1: Document, Playback, Edit Tools, Measures, Layout, View & Export
+	// -----------------------------------------------------------------------
 
 	// New Score / Setup Wizard button
-	layer.draw_rect(l, BTN_NEW_X, BTN_Y, BTN_SIZE, BTN_SIZE, bg_idle)
+	layer.draw_rect(l, BTN_NEW_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bg_idle)
 	npx := BTN_NEW_X + 8.0
-	npy := BTN_Y + 6.0
+	npy := BTN_ROW1_Y + 6.0
 	layer.draw_rect_outline(l, npx, npy, 12.0, 16.0, 1.5, fg_idle)
 	layer.draw_rect(l, npx + 3.5, npy + 7.25, 5.0, 1.5, fg_idle)
 	layer.draw_rect(l, npx + 5.25, npy + 5.5, 1.5, 5.0, fg_idle)
-	layer.draw_rect(l, BTN_NEW_X + BTN_SIZE + BTN_DIVIDER_DX, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
+	layer.draw_rect(
+		l,
+		BTN_NEW_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_ROW1_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
 
 	// Play / Stop button
-	layer.draw_rect(l, BTN_PLAY_X, BTN_Y, BTN_SIZE, BTN_SIZE, is_playing ? bg_active : bg_idle)
+	layer.draw_rect(
+		l,
+		BTN_PLAY_X,
+		BTN_ROW1_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		is_playing ? bg_active : bg_idle,
+	)
 	if is_playing {
-		layer.draw_rect(l, BTN_PLAY_X + 9.0, BTN_Y + 9.0, 10.0, 10.0, fg_active)
+		layer.draw_rect(l, BTN_PLAY_X + 9.0, BTN_ROW1_Y + 9.0, 10.0, 10.0, fg_active)
 	}
 	else {
 		for col in 0 ..< 6 {
@@ -67,7 +88,7 @@ draw_ui :: proc(
 			layer.draw_rect(
 				l,
 				BTN_PLAY_X + 10.0 + f32(col) * 1.6,
-				BTN_Y + 14.0 - half_h,
+				BTN_ROW1_Y + 14.0 - half_h,
 				1.7,
 				half_h * 2.0,
 				fg_idle,
@@ -77,7 +98,7 @@ draw_ui :: proc(
 	layer.draw_rect(
 		l,
 		BTN_PLAY_X + BTN_SIZE + BTN_DIVIDER_DX,
-		BTN_Y + 4.0,
+		BTN_ROW1_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
 		divider_col,
@@ -85,12 +106,19 @@ draw_ui :: proc(
 
 	// Select Mode button
 	sel_active := tool.mode == .Select
-	layer.draw_rect(l, BTN_SELECT_X, BTN_Y, BTN_SIZE, BTN_SIZE, sel_active ? bg_active : bg_idle)
+	layer.draw_rect(
+		l,
+		BTN_SELECT_X,
+		BTN_ROW1_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		sel_active ? bg_active : bg_idle,
+	)
 	ret_col := sel_active ? fg_active : fg_idle
 	rx0 := BTN_SELECT_X + 7.0
-	ry0 := BTN_Y + 7.0
+	ry0 := BTN_ROW1_Y + 7.0
 	rx1 := BTN_SELECT_X + BTN_SIZE - 7.0
-	ry1 := BTN_Y + BTN_SIZE - 7.0
+	ry1 := BTN_ROW1_Y + BTN_SIZE - 7.0
 	arm: f32 = 4.0
 	th: f32 = 1.5
 	layer.draw_rect(l, rx0, ry0, arm, th, ret_col)
@@ -104,12 +132,19 @@ draw_ui :: proc(
 
 	// Reposition Mode button (barline + handle + lateral arrows)
 	lay_active := tool.mode == .Layout
-	layer.draw_rect(l, BTN_LAYOUT_X, BTN_Y, BTN_SIZE, BTN_SIZE, lay_active ? bg_active : bg_idle)
+	layer.draw_rect(
+		l,
+		BTN_LAYOUT_X,
+		BTN_ROW1_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		lay_active ? bg_active : bg_idle,
+	)
 	lay_col := lay_active ? fg_active : fg_idle
 	lcx := BTN_LAYOUT_X + BTN_SIZE * 0.5
-	layer.draw_rect(l, lcx - 0.75, BTN_Y + 8.5, 1.5, 14.0, lay_col)
-	layer.draw_rect_outline(l, lcx - 2.5, BTN_Y + 4.5, 5.0, 5.0, 1.3, lay_col)
-	ay := BTN_Y + 15.5
+	layer.draw_rect(l, lcx - 0.75, BTN_ROW1_Y + 8.5, 1.5, 14.0, lay_col)
+	layer.draw_rect_outline(l, lcx - 2.5, BTN_ROW1_Y + 4.5, 5.0, 5.0, 1.3, lay_col)
+	ay := BTN_ROW1_Y + 15.5
 	layer.draw_rect(l, BTN_LAYOUT_X + 5.0, ay - 0.75, 5.5, 1.5, lay_col)
 	layer.draw_rect(l, BTN_LAYOUT_X + 5.0, ay - 2.0, 1.5, 4.0, lay_col)
 	layer.draw_rect(l, BTN_LAYOUT_X + 6.5, ay - 3.0, 1.5, 6.0, lay_col)
@@ -120,10 +155,17 @@ draw_ui :: proc(
 	// Eraser Mode button (angled block eraser + wipe baseline)
 	erase_active := tool.mode == .Erase
 	bg_eraser := [4]f32{0.78, 0.26, 0.24, 1.0}
-	layer.draw_rect(l, BTN_ERASER_X, BTN_Y, BTN_SIZE, BTN_SIZE, erase_active ? bg_eraser : bg_idle)
+	layer.draw_rect(
+		l,
+		BTN_ERASER_X,
+		BTN_ROW1_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		erase_active ? bg_eraser : bg_idle,
+	)
 	er_col := erase_active ? fg_active : fg_idle
 	ex := BTN_ERASER_X
-	ey := BTN_Y
+	ey := BTN_ROW1_Y
 	layer.draw_line(l, ex + 14.5, ey + 6.5, ex + 21.5, ey + 13.5, 1.5, er_col)
 	layer.draw_line(l, ex + 21.5, ey + 13.5, ex + 13.0, ey + 21.5, 1.5, er_col)
 	layer.draw_line(l, ex + 13.0, ey + 21.5, ex + 6.0, ey + 14.5, 1.5, er_col)
@@ -134,11 +176,181 @@ draw_ui :: proc(
 	layer.draw_rect(
 		l,
 		BTN_ERASER_X + BTN_SIZE + BTN_DIVIDER_DX,
-		BTN_Y + 4.0,
+		BTN_ROW1_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
 		divider_col,
 	)
+
+	// Add / Remove Measure buttons
+	total_bars := score.measure_count(s)
+	add_col := total_bars < 64 ? fg_idle : fg_dim
+	layer.draw_rect(l, BTN_ADD_BAR_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bg_idle)
+	layer.draw_rect(l, BTN_ADD_BAR_X + 6.0, BTN_ROW1_Y + 7.0, 1.5, 14.0, add_col)
+	layer.draw_rect(l, BTN_ADD_BAR_X + 20.5, BTN_ROW1_Y + 7.0, 1.5, 14.0, add_col)
+	layer.draw_rect(l, BTN_ADD_BAR_X + 10.5, BTN_ROW1_Y + 13.25, 7.0, 1.5, add_col)
+	layer.draw_rect(l, BTN_ADD_BAR_X + 13.25, BTN_ROW1_Y + 10.5, 1.5, 7.0, add_col)
+
+	rem_col := total_bars > 1 ? fg_idle : fg_dim
+	layer.draw_rect(l, BTN_REM_BAR_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bg_idle)
+	layer.draw_rect(l, BTN_REM_BAR_X + 6.0, BTN_ROW1_Y + 7.0, 1.5, 14.0, rem_col)
+	layer.draw_rect(l, BTN_REM_BAR_X + 20.5, BTN_ROW1_Y + 7.0, 1.5, 14.0, rem_col)
+	layer.draw_rect(l, BTN_REM_BAR_X + 10.5, BTN_ROW1_Y + 13.25, 7.0, 1.5, rem_col)
+	layer.draw_rect(
+		l,
+		BTN_REM_BAR_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_ROW1_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
+
+	// Layout Management buttons: Push Down, Pull Up, Lock/Unlock System
+	can_push := false
+	can_pull := false
+	sys_locked := false
+	if sel.active {
+		if sys_idx, ok := score.find_system_index_for_measure(layout, sel.start_measure); ok {
+			sys := layout.systems[sys_idx]
+			can_push = sel.start_measure > sys.start_measure
+			can_pull = sel.start_measure > 0 && sel.start_measure == sys.start_measure
+			sys_locked = score.is_system_range_locked(
+				s.breaks[:],
+				sys.start_measure,
+				sys.end_measure,
+				layout.total_measures,
+			)
+		}
+	}
+
+	layer.draw_rect(l, BTN_PUSH_DOWN_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bg_idle)
+	pd_col := can_push ? fg_idle : fg_dim
+	pd_cx := BTN_PUSH_DOWN_X + 14.0
+	layer.draw_rect(l, pd_cx - 1.0, BTN_ROW1_Y + 7.0, 2.0, 10.0, pd_col)
+	layer.draw_rect(l, pd_cx - 4.0, BTN_ROW1_Y + 14.0, 8.0, 1.5, pd_col)
+	layer.draw_rect(l, pd_cx - 2.5, BTN_ROW1_Y + 15.5, 5.0, 1.5, pd_col)
+	layer.draw_rect(l, pd_cx - 1.0, BTN_ROW1_Y + 17.0, 2.0, 1.5, pd_col)
+	layer.draw_rect(l, BTN_PUSH_DOWN_X + 7.0, BTN_ROW1_Y + 20.5, 14.0, 1.5, pd_col)
+
+	layer.draw_rect(l, BTN_PULL_UP_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bg_idle)
+	pu_col := can_pull ? fg_idle : fg_dim
+	pu_cx := BTN_PULL_UP_X + 14.0
+	layer.draw_rect(l, BTN_PULL_UP_X + 7.0, BTN_ROW1_Y + 6.0, 14.0, 1.5, pu_col)
+	layer.draw_rect(l, pu_cx - 1.0, BTN_ROW1_Y + 11.0, 2.0, 10.0, pu_col)
+	layer.draw_rect(l, pu_cx - 4.0, BTN_ROW1_Y + 12.5, 8.0, 1.5, pu_col)
+	layer.draw_rect(l, pu_cx - 2.5, BTN_ROW1_Y + 11.0, 5.0, 1.5, pu_col)
+	layer.draw_rect(l, pu_cx - 1.0, BTN_ROW1_Y + 9.5, 2.0, 1.5, pu_col)
+
+	lock_bg := (sel.active && sys_locked) ? bg_active : bg_idle
+	lock_col := !sel.active ? fg_dim : (sys_locked ? fg_active : fg_idle)
+	layer.draw_rect(l, BTN_LOCK_SYS_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, lock_bg)
+	layer.draw_rect_outline(l, BTN_LOCK_SYS_X + 10.0, BTN_ROW1_Y + 7.0, 8.0, 6.5, 1.5, lock_col)
+	layer.draw_rect(l, BTN_LOCK_SYS_X + 8.0, BTN_ROW1_Y + 12.5, 12.0, 8.5, lock_col)
+
+	// Barline Style Graphical Picker button
+	cur_bar_style := score.selection_barline_preview(s, sel)
+	bar_styled := sel.active && cur_bar_style != .Single_Thin
+	bar_bg := barline_picker_open ? bg_active : (bar_styled ? bg_armed : bg_idle)
+	bar_col := (barline_picker_open || bar_styled) ? fg_active : fg_idle
+	layer.draw_rect(l, BTN_BARLINE_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bar_bg)
+	for line_i in 0 ..< 3 {
+		ly := BTN_ROW1_Y + 8.0 + f32(line_i) * 4.5
+		layer.draw_rect(
+			l,
+			BTN_BARLINE_X + 4.5,
+			ly,
+			BTN_SIZE - 11.0,
+			1.0,
+			{bar_col.r, bar_col.g, bar_col.b, bar_col.a * 0.28},
+		)
+	}
+	layer.draw_barline_icon(
+		l,
+		cur_bar_style,
+		BTN_BARLINE_X + BTN_SIZE * 0.5 - 1.5,
+		BTN_ROW1_Y + 6.0,
+		BTN_SIZE - 14.0,
+		bar_col,
+	)
+	tri_x := BTN_BARLINE_X + BTN_SIZE - 6.5
+	tri_y := BTN_ROW1_Y + BTN_SIZE - 5.5
+	layer.draw_rect(l, tri_x - 1.5, tri_y, 5.0, 1.2, bar_col)
+	layer.draw_rect(l, tri_x - 0.5, tri_y + 1.2, 3.0, 1.2, bar_col)
+	layer.draw_rect(l, tri_x + 0.5, tri_y + 2.4, 1.0, 1.2, bar_col)
+	layer.draw_rect(
+		l,
+		BTN_BARLINE_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_ROW1_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
+
+	// Concert Pitch / Transposed View toggle button
+	transposed_view := !s.concert_pitch
+	layer.draw_rect(
+		l,
+		BTN_TRANSPOSE_X,
+		BTN_ROW1_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		transposed_view ? bg_active : bg_idle,
+	)
+	if transposed_view {
+		b_em: f32 = 13.5
+		flat_em := icon_space * 3.8
+		bw := layer.measure_text(text_atlas, "B", b_em)
+		fw := layer.glyph_advance(atlas, theory.SMUFL_ACCIDENTAL_FLAT, flat_em)
+		total_w := bw + 0.5 + fw
+		tx := BTN_TRANSPOSE_X + (BTN_SIZE - total_w) * 0.5
+		ty := layer.text_baseline_in_rect(text_atlas, BTN_ROW1_Y, BTN_SIZE, b_em)
+		layer.draw_text(l, text_atlas, "B", tx, ty, b_em, fg_active)
+		layer.draw_glyph(
+			l,
+			atlas,
+			theory.SMUFL_ACCIDENTAL_FLAT,
+			tx + bw + 0.5,
+			ty - 2.5,
+			flat_em,
+			fg_active,
+		)
+	}
+	else {
+		layer.draw_text_centered(
+			l,
+			text_atlas,
+			"C",
+			{BTN_TRANSPOSE_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE},
+			13.5,
+			fg_idle,
+		)
+	}
+	layer.draw_rect(
+		l,
+		BTN_TRANSPOSE_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_ROW1_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
+
+	// Export PDF button
+	layer.draw_rect(l, BTN_EXPORT_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bg_idle)
+	px := BTN_EXPORT_X + 8.0
+	py := BTN_ROW1_Y + 6.0
+	layer.draw_rect(l, px, py, 12.0, 1.5, fg_idle)
+	layer.draw_rect(l, px, py + 14.5, 12.0, 1.5, fg_idle)
+	layer.draw_rect(l, px, py, 1.5, 16.0, fg_idle)
+	layer.draw_rect(l, px + 10.5, py, 1.5, 16.0, fg_idle)
+	cx := BTN_EXPORT_X + 14.0
+	layer.draw_rect(l, cx - 1.0, py + 3.5, 2.0, 6.0, fg_idle)
+	layer.draw_rect(l, cx - 3.0, py + 8.0, 6.0, 1.5, fg_idle)
+	layer.draw_rect(l, cx - 2.0, py + 9.5, 4.0, 1.5, fg_idle)
+	layer.draw_rect(l, cx - 1.0, py + 11.0, 2.0, 1.5, fg_idle)
+
+	// -----------------------------------------------------------------------
+	// Row 2: Note Durations, Rest, Dot, Accidentals, Articulations & Dynamics
+	// -----------------------------------------------------------------------
 
 	_, sel_wp, sel_act_alter, sel_dur, _, has_sel_note := score.selected_note_info(s, tool.sel_note)
 	note_sel_active := tool.mode == .Note_Select && has_sel_note
@@ -149,24 +361,30 @@ draw_ui :: proc(
 	}
 
 	// 6 Note Duration buttons
-	icon_space: f32 = 3.4
 	for i in 0 ..< 6 {
 		kind := theory.Note_Kind(i)
 		bx := BTN_NOTES_X0 + f32(i) * BTN_STEP_X
 		active := tool.mode == .Note_Entry && tool.duration == kind
 		armed := note_sel_active && sel_dur_kind == kind
-		layer.draw_rect(l, bx, BTN_Y, BTN_SIZE, BTN_SIZE, active ? bg_active : (armed ? bg_armed : bg_idle))
+		layer.draw_rect(
+			l,
+			bx,
+			BTN_ROW2_Y,
+			BTN_SIZE,
+			BTN_SIZE,
+			active ? bg_active : (armed ? bg_armed : bg_idle),
+		)
 		fg := (active || armed) ? fg_active : fg_idle
-		cx := bx + BTN_SIZE * 0.5
-		cy := kind == .Whole ? (BTN_Y + BTN_SIZE * 0.5) : (BTN_Y + 19.5)
-		layer.draw_note_symbol(l, atlas, kind, true, cx, cy, icon_space, fg)
+		ncx := bx + BTN_SIZE * 0.5
+		ncy := kind == .Whole ? (BTN_ROW2_Y + BTN_SIZE * 0.5) : (BTN_ROW2_Y + 19.5)
+		layer.draw_note_symbol(l, atlas, kind, true, ncx, ncy, icon_space, fg)
 	}
 
 	// Rest Toggle button
 	rest_active := tool.mode == .Note_Entry && tool.is_rest
 	rest_armed := tool.mode != .Note_Entry && tool.mode != .Note_Select && tool.is_rest
 	rest_bg := rest_active ? bg_active : (rest_armed ? bg_armed : bg_idle)
-	layer.draw_rect(l, BTN_REST_X, BTN_Y, BTN_SIZE, BTN_SIZE, rest_bg)
+	layer.draw_rect(l, BTN_REST_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE, rest_bg)
 	rest_em := icon_space * 4.2
 	rw := layer.glyph_advance(atlas, theory.SMUFL_REST_QUARTER, rest_em)
 	layer.draw_glyph(
@@ -174,7 +392,7 @@ draw_ui :: proc(
 		atlas,
 		theory.SMUFL_REST_QUARTER,
 		BTN_REST_X + (BTN_SIZE - rw) * 0.5,
-		BTN_Y + BTN_SIZE * 0.5,
+		BTN_ROW2_Y + BTN_SIZE * 0.5,
 		rest_em,
 		rest_active ? fg_active : fg_idle,
 	)
@@ -185,17 +403,24 @@ draw_ui :: proc(
 		(note_sel_active && sel_dur_dots > 0) ||
 		(tool.mode != .Note_Entry && tool.mode != .Note_Select && tool.is_dotted)
 	dot_bg := dot_active ? bg_active : (dot_armed ? bg_armed : bg_idle)
-	layer.draw_rect(l, BTN_DOT_X, BTN_Y, BTN_SIZE, BTN_SIZE, dot_bg)
+	layer.draw_rect(l, BTN_DOT_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE, dot_bg)
 	layer.draw_glyph_centered(
 		l,
 		atlas,
 		theory.SMUFL_AUGMENTATION_DOT,
 		BTN_DOT_X + BTN_SIZE * 0.5,
-		BTN_Y + BTN_SIZE * 0.5,
+		BTN_ROW2_Y + BTN_SIZE * 0.5,
 		54.0,
 		(dot_active || (note_sel_active && sel_dur_dots > 0)) ? fg_active : fg_idle,
 	)
-	layer.draw_rect(l, BTN_DOT_X + BTN_SIZE + BTN_DIVIDER_DX, BTN_Y + 4.0, 1.0, BTN_SIZE - 8.0, divider_col)
+	layer.draw_rect(
+		l,
+		BTN_DOT_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_ROW2_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
 
 	// 3 Accidental Override buttons
 	acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
@@ -227,7 +452,7 @@ draw_ui :: proc(
 		layer.draw_rect(
 			l,
 			bx,
-			BTN_Y,
+			BTN_ROW2_Y,
 			BTN_SIZE,
 			BTN_SIZE,
 			active ? bg_active : (armed ? bg_armed : bg_idle),
@@ -239,7 +464,7 @@ draw_ui :: proc(
 			atlas,
 			cp,
 			bx + (BTN_SIZE - aw) * 0.5,
-			BTN_Y + BTN_SIZE * 0.5 + acc_y_offs[i],
+			BTN_ROW2_Y + BTN_SIZE * 0.5 + acc_y_offs[i],
 			acc_em,
 			active ? fg_active : fg_idle,
 		)
@@ -247,11 +472,56 @@ draw_ui :: proc(
 	layer.draw_rect(
 		l,
 		BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + BTN_DIVIDER_DX,
-		BTN_Y + 4.0,
+		BTN_ROW2_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
 		divider_col,
 	)
+
+	// Articulation Graphical Picker / Symbol Tool button
+	sel_note_artic := note_sel_active ? score.selected_note_articulation(s, tool.sel_note) : .None
+	sel_range_artic := score.selection_articulation_preview(s, sel)
+	artic_mode_active :=
+		tool.mode == .Articulation ||
+		artic_picker_open ||
+		(tool.mode == .Note_Entry && tool.articulation != .None && !tool.is_rest)
+	shown_artic: theory.Articulation_Kind = .Accent
+	if tool.mode == .Articulation && tool.artic_kind != .None {
+		shown_artic = tool.artic_kind
+	}
+	else if note_sel_active && sel_note_artic != .None {
+		shown_artic = sel_note_artic
+	}
+	else if tool.mode == .Note_Entry && tool.articulation != .None {
+		shown_artic = tool.articulation
+	}
+	else if sel_range_artic != .None {
+		shown_artic = sel_range_artic
+	}
+	else if tool.artic_kind != .None {
+		shown_artic = tool.artic_kind
+	}
+	artic_armed :=
+		!artic_mode_active &&
+		((note_sel_active && sel_note_artic != .None) ||
+			sel_range_artic != .None ||
+			tool.articulation != .None)
+	artic_bg := artic_mode_active ? bg_active : (artic_armed ? bg_armed : bg_idle)
+	artic_col := (artic_mode_active || artic_armed) ? fg_active : fg_idle
+	layer.draw_rect(l, BTN_ARTIC_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE, artic_bg)
+	layer.draw_articulation_icon(
+		l,
+		atlas,
+		shown_artic,
+		{BTN_ARTIC_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE},
+		artic_col,
+		true,
+	)
+	atri_x := BTN_ARTIC_X + BTN_SIZE - 6.5
+	atri_y := BTN_ROW2_Y + BTN_SIZE - 5.5
+	layer.draw_rect(l, atri_x - 1.5, atri_y, 5.0, 1.2, artic_col)
+	layer.draw_rect(l, atri_x - 0.5, atri_y + 1.2, 3.0, 1.2, artic_col)
+	layer.draw_rect(l, atri_x + 0.5, atri_y + 2.4, 1.0, 1.2, artic_col)
 
 	// Dynamics Graphical Picker / Symbol Tool button
 	dyn_mode_active := tool.mode == .Dynamics || dynamics_picker_open
@@ -269,14 +539,14 @@ draw_ui :: proc(
 	dyn_armed := !dyn_mode_active && sel_dyn != .None
 	dyn_bg := dyn_mode_active ? bg_active : (dyn_armed ? bg_armed : bg_idle)
 	dyn_col := (dyn_mode_active || dyn_armed) ? fg_active : fg_idle
-	layer.draw_rect(l, BTN_DYNAMICS_X, BTN_Y, BTN_SIZE, BTN_SIZE, dyn_bg)
+	layer.draw_rect(l, BTN_DYNAMICS_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE, dyn_bg)
 	if theory.dynamic_is_hairpin(shown_dyn) {
 		layer.draw_hairpin(
 			l,
 			shown_dyn == .Hairpin_Dim,
 			BTN_DYNAMICS_X + 5.0,
 			BTN_DYNAMICS_X + BTN_SIZE - 8.0,
-			BTN_Y + BTN_SIZE * 0.5,
+			BTN_ROW2_Y + BTN_SIZE * 0.5,
 			0.0,
 			4.2,
 			1.4,
@@ -293,203 +563,29 @@ draw_ui :: proc(
 			atlas,
 			dyn_cp,
 			BTN_DYNAMICS_X + BTN_SIZE * 0.5 - 1.5,
-			BTN_Y + BTN_SIZE * 0.5,
+			BTN_ROW2_Y + BTN_SIZE * 0.5,
 			(shown_dyn == .PPP || shown_dyn == .FFF) ? 18.0 : 23.0,
 			dyn_col,
 		)
 	}
 	dtri_x := BTN_DYNAMICS_X + BTN_SIZE - 6.5
-	dtri_y := BTN_Y + BTN_SIZE - 5.5
+	dtri_y := BTN_ROW2_Y + BTN_SIZE - 5.5
 	layer.draw_rect(l, dtri_x - 1.5, dtri_y, 5.0, 1.2, dyn_col)
 	layer.draw_rect(l, dtri_x - 0.5, dtri_y + 1.2, 3.0, 1.2, dyn_col)
 	layer.draw_rect(l, dtri_x + 0.5, dtri_y + 2.4, 1.0, 1.2, dyn_col)
-	layer.draw_rect(
-		l,
-		BTN_DYNAMICS_X + BTN_SIZE + BTN_DIVIDER_DX,
-		BTN_Y + 4.0,
-		1.0,
-		BTN_SIZE - 8.0,
-		divider_col,
-	)
-
-	// Add / Remove Measure buttons
-	total_bars := score.measure_count(s)
-	add_col := total_bars < 64 ? fg_idle : fg_dim
-	layer.draw_rect(l, BTN_ADD_BAR_X, BTN_Y, BTN_SIZE, BTN_SIZE, bg_idle)
-	layer.draw_rect(l, BTN_ADD_BAR_X + 6.0, BTN_Y + 7.0, 1.5, 14.0, add_col)
-	layer.draw_rect(l, BTN_ADD_BAR_X + 20.5, BTN_Y + 7.0, 1.5, 14.0, add_col)
-	layer.draw_rect(l, BTN_ADD_BAR_X + 10.5, BTN_Y + 13.25, 7.0, 1.5, add_col)
-	layer.draw_rect(l, BTN_ADD_BAR_X + 13.25, BTN_Y + 10.5, 1.5, 7.0, add_col)
-
-	rem_col := total_bars > 1 ? fg_idle : fg_dim
-	layer.draw_rect(l, BTN_REM_BAR_X, BTN_Y, BTN_SIZE, BTN_SIZE, bg_idle)
-	layer.draw_rect(l, BTN_REM_BAR_X + 6.0, BTN_Y + 7.0, 1.5, 14.0, rem_col)
-	layer.draw_rect(l, BTN_REM_BAR_X + 20.5, BTN_Y + 7.0, 1.5, 14.0, rem_col)
-	layer.draw_rect(l, BTN_REM_BAR_X + 10.5, BTN_Y + 13.25, 7.0, 1.5, rem_col)
-	layer.draw_rect(
-		l,
-		BTN_REM_BAR_X + BTN_SIZE + BTN_DIVIDER_DX,
-		BTN_Y + 4.0,
-		1.0,
-		BTN_SIZE - 8.0,
-		divider_col,
-	)
-
-	// Layout Management buttons: Push Down, Pull Up, Lock/Unlock System
-	can_push := false
-	can_pull := false
-	sys_locked := false
-	if sel.active {
-		if sys_idx, ok := score.find_system_index_for_measure(layout, sel.start_measure); ok {
-			sys := layout.systems[sys_idx]
-			can_push = sel.start_measure > sys.start_measure
-			can_pull = sel.start_measure > 0 && sel.start_measure == sys.start_measure
-			sys_locked = score.is_system_range_locked(
-				s.breaks[:],
-				sys.start_measure,
-				sys.end_measure,
-				layout.total_measures,
-			)
-		}
-	}
-
-	layer.draw_rect(l, BTN_PUSH_DOWN_X, BTN_Y, BTN_SIZE, BTN_SIZE, bg_idle)
-	pd_col := can_push ? fg_idle : fg_dim
-	pd_cx := BTN_PUSH_DOWN_X + 14.0
-	layer.draw_rect(l, pd_cx - 1.0, BTN_Y + 7.0, 2.0, 10.0, pd_col)
-	layer.draw_rect(l, pd_cx - 4.0, BTN_Y + 14.0, 8.0, 1.5, pd_col)
-	layer.draw_rect(l, pd_cx - 2.5, BTN_Y + 15.5, 5.0, 1.5, pd_col)
-	layer.draw_rect(l, pd_cx - 1.0, BTN_Y + 17.0, 2.0, 1.5, pd_col)
-	layer.draw_rect(l, BTN_PUSH_DOWN_X + 7.0, BTN_Y + 20.5, 14.0, 1.5, pd_col)
-
-	layer.draw_rect(l, BTN_PULL_UP_X, BTN_Y, BTN_SIZE, BTN_SIZE, bg_idle)
-	pu_col := can_pull ? fg_idle : fg_dim
-	pu_cx := BTN_PULL_UP_X + 14.0
-	layer.draw_rect(l, BTN_PULL_UP_X + 7.0, BTN_Y + 6.0, 14.0, 1.5, pu_col)
-	layer.draw_rect(l, pu_cx - 1.0, BTN_Y + 11.0, 2.0, 10.0, pu_col)
-	layer.draw_rect(l, pu_cx - 4.0, BTN_Y + 12.5, 8.0, 1.5, pu_col)
-	layer.draw_rect(l, pu_cx - 2.5, BTN_Y + 11.0, 5.0, 1.5, pu_col)
-	layer.draw_rect(l, pu_cx - 1.0, BTN_Y + 9.5, 2.0, 1.5, pu_col)
-
-	lock_bg := (sel.active && sys_locked) ? bg_active : bg_idle
-	lock_col := !sel.active ? fg_dim : (sys_locked ? fg_active : fg_idle)
-	layer.draw_rect(l, BTN_LOCK_SYS_X, BTN_Y, BTN_SIZE, BTN_SIZE, lock_bg)
-	layer.draw_rect_outline(l, BTN_LOCK_SYS_X + 10.0, BTN_Y + 7.0, 8.0, 6.5, 1.5, lock_col)
-	layer.draw_rect(l, BTN_LOCK_SYS_X + 8.0, BTN_Y + 12.5, 12.0, 8.5, lock_col)
-
-	// Barline Style Graphical Picker button
-	cur_bar_style := score.selection_barline_preview(s, sel)
-	bar_styled := sel.active && cur_bar_style != .Single_Thin
-	bar_bg := barline_picker_open ? bg_active : (bar_styled ? bg_armed : bg_idle)
-	bar_col := (barline_picker_open || bar_styled) ? fg_active : fg_idle
-	layer.draw_rect(l, BTN_BARLINE_X, BTN_Y, BTN_SIZE, BTN_SIZE, bar_bg)
-	for line_i in 0 ..< 3 {
-		ly := BTN_Y + 8.0 + f32(line_i) * 4.5
-		layer.draw_rect(
-			l,
-			BTN_BARLINE_X + 4.5,
-			ly,
-			BTN_SIZE - 11.0,
-			1.0,
-			{bar_col.r, bar_col.g, bar_col.b, bar_col.a * 0.28},
-		)
-	}
-	layer.draw_barline_icon(
-		l,
-		cur_bar_style,
-		BTN_BARLINE_X + BTN_SIZE * 0.5 - 1.5,
-		BTN_Y + 6.0,
-		BTN_SIZE - 14.0,
-		bar_col,
-	)
-	// Small dropdown arrow in bottom-right corner
-	tri_x := BTN_BARLINE_X + BTN_SIZE - 6.5
-	tri_y := BTN_Y + BTN_SIZE - 5.5
-	layer.draw_rect(l, tri_x - 1.5, tri_y, 5.0, 1.2, bar_col)
-	layer.draw_rect(l, tri_x - 0.5, tri_y + 1.2, 3.0, 1.2, bar_col)
-	layer.draw_rect(l, tri_x + 0.5, tri_y + 2.4, 1.0, 1.2, bar_col)
-	layer.draw_rect(
-		l,
-		BTN_BARLINE_X + BTN_SIZE + BTN_DIVIDER_DX,
-		BTN_Y + 4.0,
-		1.0,
-		BTN_SIZE - 8.0,
-		divider_col,
-	)
-
-	// Concert Pitch / Transposed View toggle button
-	transposed_view := !s.concert_pitch
-	layer.draw_rect(
-		l,
-		BTN_TRANSPOSE_X,
-		BTN_Y,
-		BTN_SIZE,
-		BTN_SIZE,
-		transposed_view ? bg_active : bg_idle,
-	)
-	if transposed_view {
-		b_em: f32 = 13.5
-		flat_em := icon_space * 3.8
-		bw := layer.measure_text(text_atlas, "B", b_em)
-		fw := layer.glyph_advance(atlas, theory.SMUFL_ACCIDENTAL_FLAT, flat_em)
-		total_w := bw + 0.5 + fw
-		tx := BTN_TRANSPOSE_X + (BTN_SIZE - total_w) * 0.5
-		ty := layer.text_baseline_in_rect(text_atlas, BTN_Y, BTN_SIZE, b_em)
-		layer.draw_text(l, text_atlas, "B", tx, ty, b_em, fg_active)
-		layer.draw_glyph(
-			l,
-			atlas,
-			theory.SMUFL_ACCIDENTAL_FLAT,
-			tx + bw + 0.5,
-			ty - 2.5,
-			flat_em,
-			fg_active,
-		)
-	}
-	else {
-		layer.draw_text_centered(
-			l,
-			text_atlas,
-			"C",
-			{BTN_TRANSPOSE_X, BTN_Y, BTN_SIZE, BTN_SIZE},
-			13.5,
-			fg_idle,
-		)
-	}
-	layer.draw_rect(
-		l,
-		BTN_TRANSPOSE_X + BTN_SIZE + BTN_DIVIDER_DX,
-		BTN_Y + 4.0,
-		1.0,
-		BTN_SIZE - 8.0,
-		divider_col,
-	)
-
-	// Export PDF button
-	layer.draw_rect(l, BTN_EXPORT_X, BTN_Y, BTN_SIZE, BTN_SIZE, bg_idle)
-	px := BTN_EXPORT_X + 8.0
-	py := BTN_Y + 6.0
-	layer.draw_rect(l, px, py, 12.0, 1.5, fg_idle)
-	layer.draw_rect(l, px, py + 14.5, 12.0, 1.5, fg_idle)
-	layer.draw_rect(l, px, py, 1.5, 16.0, fg_idle)
-	layer.draw_rect(l, px + 10.5, py, 1.5, 16.0, fg_idle)
-	cx := BTN_EXPORT_X + 14.0
-	layer.draw_rect(l, cx - 1.0, py + 3.5, 2.0, 6.0, fg_idle)
-	layer.draw_rect(l, cx - 3.0, py + 8.0, 6.0, 1.5, fg_idle)
-	layer.draw_rect(l, cx - 2.0, py + 9.5, 4.0, 1.5, fg_idle)
-	layer.draw_rect(l, cx - 1.0, py + 11.0, 2.0, 1.5, fg_idle)
 
 	// Bottom status bar
 	status_y := win_h - layer.STATUS_H
 	layer.draw_rect(l, 0, status_y, win_w, layer.STATUS_H, {0.14, 0.15, 0.17, 0.96})
 	status_buf: [224]u8
 	tool_names := [score.Edit_Mode]string {
-		.Select      = "Select",
-		.Note_Entry  = "Note Entry",
-		.Note_Select = "Note Selected",
-		.Erase       = "Eraser",
-		.Layout      = "Reposition",
-		.Dynamics    = "Dynamics",
+		.Select       = "Select",
+		.Note_Entry   = "Note Entry",
+		.Note_Select  = "Note Selected",
+		.Erase        = "Eraser",
+		.Layout       = "Reposition",
+		.Dynamics     = "Dynamics",
+		.Articulation = "Articulations",
 	}
 	mode_str := is_playing ? "Playing" : tool_names[tool.mode]
 	pitch_str := s.concert_pitch ? "Concert" : "Transposed"
@@ -507,12 +603,23 @@ draw_ui :: proc(
 	else if note_sel_active {
 		p_buf: [16]u8
 		pname := theory.format_pitch_name(p_buf[:], sel_wp)
-		status_str = fmt.bprintf(
-			status_buf[:],
-			"Note [%s, Bar %d]  |  Up/Down: Pitch (Shift: Oct)  |  -/N/=: Accidental  |  Del: Erase  |  Esc: Resume Entry",
-			pname,
-			tool.sel_note.measure_idx + 1,
-		)
+		if sel_note_artic != .None {
+			status_str = fmt.bprintf(
+				status_buf[:],
+				"Note [%s, %s, Bar %d]  |  Up/Down: Pitch  |  -/N/=: Acc  |  A: Articulation  |  Del: Erase  |  Esc: Entry",
+				pname,
+				theory.articulation_label(sel_note_artic),
+				tool.sel_note.measure_idx + 1,
+			)
+		}
+		else {
+			status_str = fmt.bprintf(
+				status_buf[:],
+				"Note [%s, Bar %d]  |  Up/Down: Pitch (Shift: Oct)  |  -/N/=: Acc  |  A: Articulation  |  Del: Erase  |  Esc: Entry",
+				pname,
+				tool.sel_note.measure_idx + 1,
+			)
+		}
 	}
 	else if tool.mode == .Erase {
 		status_str = fmt.bprintf(
@@ -536,6 +643,14 @@ draw_ui :: proc(
 			"Dynamics [%s]  |  %s  |  D: Picker  |  Del: Remove  |  Esc: Exit",
 			theory.dynamic_label(act_dyn),
 			hint,
+		)
+	}
+	else if tool.mode == .Articulation {
+		act_art := tool.artic_kind != .None ? tool.artic_kind : .Accent
+		status_str = fmt.bprintf(
+			status_buf[:],
+			"Articulations [%s]  |  Click placed notes to apply/toggle  |  A: Picker  |  Del: Remove  |  Esc: Exit",
+			theory.articulation_label(act_art),
 		)
 	}
 	else if sel.active {
@@ -706,6 +821,25 @@ draw_scene :: proc(
 			)
 		}
 	}
+	else if !wiz_open &&
+	        tool.mode == .Articulation &&
+	        !drag.panning &&
+	        !inspecting &&
+	        !drag.popup.active {
+		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
+			act_art := tool.artic_kind != .None ? tool.artic_kind : .Accent
+			target := score.resolve_articulation_target(s, &layout, &fonts.music, world_mouse)
+			score.draw_articulation_cursor(
+				overlay,
+				&layout,
+				&fonts.music,
+				act_art,
+				target,
+				world_mouse,
+			)
+		}
+	}
 
 	ui_layer := win.scene_layer(scene, layer.LAYER_UI)
 	if !wiz_open && drag.marquee {
@@ -727,6 +861,11 @@ draw_scene :: proc(
 		drag.popup.active &&
 		drag.popup.mode == .Dynamic_Picker &&
 		drag.popup.anchor_in_screen
+	artic_picker_open :=
+		!wiz_open &&
+		drag.popup.active &&
+		drag.popup.mode == .Articulation_Picker &&
+		drag.popup.anchor_in_screen
 	draw_ui(
 		ui_layer,
 		s,
@@ -740,6 +879,7 @@ draw_scene :: proc(
 		win_h,
 		barline_picker_open,
 		dynamics_picker_open,
+		artic_picker_open,
 	)
 
 	pushed_popup := false

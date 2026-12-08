@@ -257,6 +257,53 @@ selected_note_info :: proc(
 	return note_ptr.pitch, wp, act, entry_ptr.duration, beat, true
 }
 
+selected_note_articulation :: proc(s: ^Score, sn: Selected_Note) -> theory.Articulation_Kind {
+	if !sn.active {
+		return .None
+	}
+	if entry_ptr, ok := lookup_entry(
+		s,
+		sn.part_idx,
+		sn.staff_idx,
+		sn.measure_idx,
+		sn.voice_idx,
+		sn.entry_idx,
+	); ok && len(entry_ptr.notes) > 0 {
+		return entry_ptr.articulation
+	}
+	return .None
+}
+
+selection_articulation_preview :: proc(s: ^Score, sel: Selection) -> theory.Articulation_Kind {
+	if !sel.active {
+		return .None
+	}
+	total := measure_count(s)
+	if total <= 0 {
+		return .None
+	}
+	m_lo := clamp(sel.start_measure, 0, total - 1)
+	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	flat_s := 0
+	for &part in s.parts {
+		for &staff in part.staves {
+			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
+				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
+					for &voice in staff.measures[m].voices {
+						for &entry in voice.entries {
+							if len(entry.notes) > 0 && entry.articulation != .None {
+								return entry.articulation
+							}
+						}
+					}
+				}
+			}
+			flat_s += 1
+		}
+	}
+	return .None
+}
+
 is_dynamic_layout_kind :: proc(kind: Layout_Target_Kind) -> bool {
 	#partial switch kind {
 	case .Dynamic_Point, .Dynamic_Start, .Dynamic_End, .Dynamic_Body:

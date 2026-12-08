@@ -655,6 +655,7 @@ draw_score :: proc(
 								bs.stem_top,
 								bs.stem_bot,
 								bs.stem_thick,
+								bs.stem_up,
 							)
 						}
 						for b_idx in 0 ..< beam_seg_n {
@@ -803,6 +804,7 @@ draw_note_cursor :: proc(
 				idle_ghost,
 				idle_dots,
 				false,
+				tool.articulation,
 			)
 		}
 		return
@@ -873,6 +875,21 @@ draw_note_cursor :: proc(
 		preview_dots,
 		target.staff_step % 2 == 0,
 	)
+	if tool.articulation != .None {
+		layer.draw_articulation(
+			l,
+			atlas,
+			tool.articulation,
+			target.staff_step,
+			target.staff_step,
+			stem_up,
+			target.cx,
+			target.top_center_y,
+			space,
+			em_size,
+			ghost_color,
+		)
+	}
 }
 
 draw_selected_note_overlay :: proc(
@@ -1154,6 +1171,62 @@ draw_dynamic_cursor :: proc(
 	idle_col := [4]f32{0.18, 0.48, 0.92, 0.45}
 	box := layer.Rect{world_pos.x - space * 2.2, world_pos.y - space * 1.4, space * 4.4, space * 2.8}
 	layer.draw_dynamic_icon(l, &fonts.music, &fonts.italic, kind, box, idle_col)
+}
+
+draw_articulation_cursor :: proc(
+	l: ^layer.Layer,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	kind: theory.Articulation_Kind,
+	target: Articulation_Target,
+	world_pos: [2]f32,
+) {
+	if kind == .None {
+		return
+	}
+	space := layout.space
+	em_size := space * 4.0
+	if target.valid {
+		lane_w := space * 2.2
+		will_remove := target.existing == kind
+		lane_col :=
+			will_remove ? [4]f32{0.92, 0.34, 0.24, 0.12} : [4]f32{0.18, 0.52, 0.96, 0.10}
+		layer.draw_rect(
+			l,
+			target.cx - lane_w * 0.5,
+			target.top_center_y - space * 0.8,
+			lane_w,
+			layout.staff_h + space * 1.6,
+			lane_col,
+		)
+		ghost_col :=
+			will_remove ? [4]f32{0.92, 0.28, 0.22, 0.88} : [4]f32{0.16, 0.50, 0.94, 0.86}
+		layer.draw_articulation(
+			l,
+			atlas,
+			kind,
+			target.min_step,
+			target.max_step,
+			target.stem_up,
+			target.cx,
+			target.top_center_y,
+			space,
+			em_size,
+			ghost_col,
+		)
+		return
+	}
+	if cp, ok := theory.articulation_glyph(kind, true); ok {
+		layer.draw_glyph_centered(
+			l,
+			atlas,
+			cp,
+			world_pos.x,
+			world_pos.y,
+			em_size,
+			{0.18, 0.48, 0.92, 0.48},
+		)
+	}
 }
 
 draw_layout_overlay :: proc(

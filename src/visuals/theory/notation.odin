@@ -258,6 +258,10 @@ write_entry :: proc(b: ^strings.Builder, entry: ^Entry, include_dur: bool) {
 	if include_dur {
 		fmt.sbprintf(b, ":%d/%d", entry.duration.num, entry.duration.den)
 	}
+	if len(entry.notes) > 0 && entry.articulation != .None {
+		strings.write_byte(b, '!')
+		strings.write_string(b, articulation_to_string(entry.articulation))
+	}
 	if abs(entry.x_offset) >= 0.0005 {
 		strings.write_byte(b, '@')
 		write_compact_f32(b, entry.x_offset)
@@ -280,6 +284,13 @@ parse_bar :: proc(bar_text: string, voice: ^Voice) {
 			}
 			raw_tok = raw_tok[:at]
 		}
+		artic: Articulation_Kind = .None
+		if bang := strings.last_index_byte(raw_tok, '!'); bang >= 0 {
+			if parsed_artic, ok := string_to_articulation(raw_tok[bang + 1:]); ok {
+				artic = parsed_artic
+			}
+			raw_tok = raw_tok[:bang]
+		}
 		body := raw_tok
 		dur := last_dur
 		if colon := strings.index_byte(raw_tok, ':'); colon >= 0 {
@@ -300,6 +311,9 @@ parse_bar :: proc(bar_text: string, voice: ^Voice) {
 					append(&entry.notes, note)
 				}
 			}
+		}
+		if len(entry.notes) > 0 {
+			entry.articulation = artic
 		}
 		append(&voice.entries, entry)
 	}

@@ -25,9 +25,29 @@ SMUFL_REST_WHOLE              :: rune(0xE4E3)
 SMUFL_REST_HALF               :: rune(0xE4E4)
 SMUFL_REST_QUARTER            :: rune(0xE4E5)
 SMUFL_REST_8TH                :: rune(0xE4E6)
-SMUFL_REST_16TH               :: rune(0xE4E7)
-SMUFL_REST_32ND               :: rune(0xE4E8)
-SMUFL_DYNAMIC_P               :: rune(0xE520)
+SMUFL_REST_16TH                      :: rune(0xE4E7)
+SMUFL_REST_32ND                      :: rune(0xE4E8)
+SMUFL_ARTIC_ACCENT_ABOVE             :: rune(0xE4A0)
+SMUFL_ARTIC_ACCENT_BELOW             :: rune(0xE4A1)
+SMUFL_ARTIC_STACCATO_ABOVE           :: rune(0xE4A2)
+SMUFL_ARTIC_STACCATO_BELOW           :: rune(0xE4A3)
+SMUFL_ARTIC_TENUTO_ABOVE             :: rune(0xE4A4)
+SMUFL_ARTIC_TENUTO_BELOW             :: rune(0xE4A5)
+SMUFL_ARTIC_STACCATISSIMO_ABOVE      :: rune(0xE4A6)
+SMUFL_ARTIC_STACCATISSIMO_BELOW      :: rune(0xE4A7)
+SMUFL_ARTIC_MARCATO_ABOVE            :: rune(0xE4AC)
+SMUFL_ARTIC_MARCATO_BELOW            :: rune(0xE4AD)
+SMUFL_ARTIC_MARCATO_STACCATO_ABOVE   :: rune(0xE4AE)
+SMUFL_ARTIC_MARCATO_STACCATO_BELOW   :: rune(0xE4AF)
+SMUFL_ARTIC_ACCENT_STACCATO_ABOVE    :: rune(0xE4B0)
+SMUFL_ARTIC_ACCENT_STACCATO_BELOW    :: rune(0xE4B1)
+SMUFL_ARTIC_TENUTO_STACCATO_ABOVE    :: rune(0xE4B2)
+SMUFL_ARTIC_TENUTO_STACCATO_BELOW    :: rune(0xE4B3)
+SMUFL_ARTIC_TENUTO_ACCENT_ABOVE      :: rune(0xE4B4)
+SMUFL_ARTIC_TENUTO_ACCENT_BELOW      :: rune(0xE4B5)
+SMUFL_ARTIC_MARCATO_TENUTO_ABOVE     :: rune(0xE4BC)
+SMUFL_ARTIC_MARCATO_TENUTO_BELOW     :: rune(0xE4BD)
+SMUFL_DYNAMIC_P                      :: rune(0xE520)
 SMUFL_DYNAMIC_FORTE           :: rune(0xE522)
 SMUFL_DYNAMIC_PPP             :: rune(0xE52A)
 SMUFL_DYNAMIC_PP              :: rune(0xE52B)
@@ -74,6 +94,26 @@ SMUFL_GLYPHS := [?]rune {
 	SMUFL_REST_8TH,
 	SMUFL_REST_16TH,
 	SMUFL_REST_32ND,
+	SMUFL_ARTIC_ACCENT_ABOVE,
+	SMUFL_ARTIC_ACCENT_BELOW,
+	SMUFL_ARTIC_STACCATO_ABOVE,
+	SMUFL_ARTIC_STACCATO_BELOW,
+	SMUFL_ARTIC_TENUTO_ABOVE,
+	SMUFL_ARTIC_TENUTO_BELOW,
+	SMUFL_ARTIC_STACCATISSIMO_ABOVE,
+	SMUFL_ARTIC_STACCATISSIMO_BELOW,
+	SMUFL_ARTIC_MARCATO_ABOVE,
+	SMUFL_ARTIC_MARCATO_BELOW,
+	SMUFL_ARTIC_MARCATO_STACCATO_ABOVE,
+	SMUFL_ARTIC_MARCATO_STACCATO_BELOW,
+	SMUFL_ARTIC_ACCENT_STACCATO_ABOVE,
+	SMUFL_ARTIC_ACCENT_STACCATO_BELOW,
+	SMUFL_ARTIC_TENUTO_STACCATO_ABOVE,
+	SMUFL_ARTIC_TENUTO_STACCATO_BELOW,
+	SMUFL_ARTIC_TENUTO_ACCENT_ABOVE,
+	SMUFL_ARTIC_TENUTO_ACCENT_BELOW,
+	SMUFL_ARTIC_MARCATO_TENUTO_ABOVE,
+	SMUFL_ARTIC_MARCATO_TENUTO_BELOW,
 	SMUFL_DYNAMIC_P,
 	SMUFL_DYNAMIC_FORTE,
 	SMUFL_DYNAMIC_PPP,
@@ -140,6 +180,20 @@ Measure_Meta :: struct {
 	key_sig:  i8, // fifths: -7 (Cb) to +7 (C#)
 }
 
+Articulation_Kind :: enum u8 {
+	None,
+	Staccato,
+	Staccatissimo,
+	Tenuto,
+	Accent,
+	Marcato,
+	Tenuto_Staccato,
+	Accent_Staccato,
+	Marcato_Staccato,
+	Tenuto_Accent,
+	Marcato_Tenuto,
+}
+
 Note :: struct {
 	pitch:     Pitch,
 	tie_start: bool,
@@ -148,9 +202,10 @@ Note :: struct {
 
 // A single rhythmic slot in a voice. Empty `notes` array = Rest.
 Entry :: struct {
-	duration: Rational,
-	notes:    [dynamic]Note,
-	x_offset: f32,
+	duration:     Rational,
+	notes:        [dynamic]Note,
+	x_offset:     f32,
+	articulation: Articulation_Kind,
 }
 
 Voice :: struct {

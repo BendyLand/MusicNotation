@@ -93,3 +93,23 @@ dynamic_glyph :: proc(kind: Dynamic_Kind) -> (rune, bool) {
 	}
 	return 0, false
 }
+
+@(rodata)
+ARTICULATION_GLYPHS := [Articulation_Kind][2]rune {
+	.None             = {},
+	.Staccato         = {SMUFL_ARTIC_STACCATO_BELOW, SMUFL_ARTIC_STACCATO_ABOVE},
+	.Staccatissimo    = {SMUFL_ARTIC_STACCATISSIMO_BELOW, SMUFL_ARTIC_STACCATISSIMO_ABOVE},
+	.Tenuto           = {SMUFL_ARTIC_TENUTO_BELOW, SMUFL_ARTIC_TENUTO_ABOVE},
+	.Accent           = {SMUFL_ARTIC_ACCENT_BELOW, SMUFL_ARTIC_ACCENT_ABOVE},
+	.Marcato          = {SMUFL_ARTIC_MARCATO_BELOW, SMUFL_ARTIC_MARCATO_ABOVE},
+	.Tenuto_Staccato  = {SMUFL_ARTIC_TENUTO_STACCATO_BELOW, SMUFL_ARTIC_TENUTO_STACCATO_ABOVE},
+	.Accent_Staccato  = {SMUFL_ARTIC_ACCENT_STACCATO_BELOW, SMUFL_ARTIC_ACCENT_STACCATO_ABOVE},
+	.Marcato_Staccato = {SMUFL_ARTIC_MARCATO_STACCATO_BELOW, SMUFL_ARTIC_MARCATO_STACCATO_ABOVE},
+	.Tenuto_Accent    = {SMUFL_ARTIC_TENUTO_ACCENT_BELOW, SMUFL_ARTIC_TENUTO_ACCENT_ABOVE},
+	.Marcato_Tenuto   = {SMUFL_ARTIC_MARCATO_TENUTO_BELOW, SMUFL_ARTIC_MARCATO_TENUTO_ABOVE},
+}
+
+articulation_glyph :: proc(kind: Articulation_Kind, above: bool) -> (rune, bool) {
+	cp := ARTICULATION_GLYPHS[kind][int(above)]
+	return cp, cp != 0
+}

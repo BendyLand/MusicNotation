@@ -266,8 +266,10 @@ entry_handle_geometry :: proc(
 	high_y := top_center_y + f32(min_step) * (space * 0.5)
 	note_top_y = high_y - space * 0.55
 	kind, _ := theory.classify_duration(entry.duration)
+	eff_stem_up := (max_step - 4) > (4 - min_step)
 	if kind != .Whole {
 		if beam_stem.beamed {
+			eff_stem_up = beam_stem.stem_up
 			if beam_stem.stem_up {
 				note_top_y = min(note_top_y, beam_stem.overhead_y)
 			}
@@ -281,9 +283,25 @@ entry_handle_geometry :: proc(
 				top_center_y,
 				space,
 			)
+			eff_stem_up = stem_up
 			if stem_up {
 				note_top_y = min(note_top_y, stem_top)
 			}
+		}
+	}
+	if entry.articulation != .None && !eff_stem_up {
+		if _, _, _, art_top, _, ok := layer.articulation_placement(
+			nil,
+			entry.articulation,
+			min_step,
+			max_step,
+			eff_stem_up,
+			0.0,
+			top_center_y,
+			space,
+			space * 4.0,
+		); ok {
+			note_top_y = min(note_top_y, art_top)
 		}
 	}
 	handle_y = min(staff_y - space * 1.25, note_top_y - space * 0.90)
@@ -1056,8 +1074,9 @@ staff_dynamic_y :: proc(
 				low_note_y := top_center_y + f32(max_step) * (space * 0.5) + space * 0.55
 				low_obstruction = max(low_obstruction, low_note_y)
 				kind, _ := theory.classify_duration(entry.duration)
+				stem_up := (max_step - 4) > (4 - min_step)
 				if kind != .Whole {
-					stem_up, _, _, stem_bot, _ := layer.stem_geometry(
+					s_up, _, _, stem_bot, _ := layer.stem_geometry(
 						min_step,
 						max_step,
 						0.0,
@@ -1065,8 +1084,24 @@ staff_dynamic_y :: proc(
 						top_center_y,
 						space,
 					)
+					stem_up = s_up
 					if !stem_up {
 						low_obstruction = max(low_obstruction, stem_bot)
+					}
+				}
+				if entry.articulation != .None && stem_up {
+					if _, _, _, _, art_bot, ok := layer.articulation_placement(
+						nil,
+						entry.articulation,
+						min_step,
+						max_step,
+						stem_up,
+						0.0,
+						top_center_y,
+						space,
+						space * 4.0,
+					); ok {
+						low_obstruction = max(low_obstruction, art_bot)
 					}
 				}
 			}

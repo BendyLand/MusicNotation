@@ -27,6 +27,7 @@ Edit_Mode :: enum {
 	Erase,
 	Layout,
 	Dynamics,
+	Articulation,
 }
 
 Note_Target_Kind :: enum {
@@ -204,13 +205,30 @@ Erase_Target :: struct {
 // ---------------------------------------------------------------------------
 
 Editor_Tool :: struct {
-	mode:       Edit_Mode,
-	duration:   theory.Note_Kind,
-	is_dotted:  bool,
-	is_rest:    bool,
-	accidental: theory.Accidental_Override,
-	dyn_kind:   theory.Dynamic_Kind,
-	sel_note:   Selected_Note,
+	mode:         Edit_Mode,
+	duration:     theory.Note_Kind,
+	is_dotted:    bool,
+	is_rest:      bool,
+	accidental:   theory.Accidental_Override,
+	articulation: theory.Articulation_Kind,
+	artic_kind:   theory.Articulation_Kind,
+	dyn_kind:     theory.Dynamic_Kind,
+	sel_note:     Selected_Note,
+}
+
+Articulation_Target :: struct {
+	valid:        bool,
+	part_idx:     int,
+	staff_idx:    int,
+	measure_idx:  int,
+	voice_idx:    int,
+	entry_idx:    int,
+	cx:           f32,
+	top_center_y: f32,
+	min_step:     int,
+	max_step:     int,
+	stem_up:      bool,
+	existing:     theory.Articulation_Kind,
 }
 
 Dynamic_Target :: struct {

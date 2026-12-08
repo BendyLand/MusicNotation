@@ -173,6 +173,7 @@ trigger_note :: proc(
 	gain: f32 = DEFAULT_GAIN,
 	instrument: Instrument = .Sine,
 	pan: f32 = 0.0,
+	articulation: Articulation_Set = {},
 ) {
 	if e.dev == 0 || e.mixer == nil || freq_hz <= 0.0 || dur_sec <= 0.0 {
 		return
@@ -181,6 +182,6 @@ trigger_note :: proc(
 	dur_frames := max(u64(1), u64(dur_sec * sr))
 
 	sdl.LockAudioDevice(e.dev)
-	mixer_spawn_voice(e.mixer, freq_hz, dur_frames, gain, instrument, pan)
+	mixer_spawn_voice(e.mixer, freq_hz, dur_frames, gain, instrument, pan, 0, articulation)
 	sdl.UnlockAudioDevice(e.dev)
 }

@@ -10,6 +10,43 @@ Pending_Tie :: struct {
 	pitch:     theory.Pitch,
 	start_pos: theory.Rational,
 	end_pos:   theory.Rational,
+	artic:     theory.Articulation_Kind,
+}
+
+@(private = "file")
+articulation_playback_profile :: proc "contextless" (
+	kind: theory.Articulation_Kind,
+) -> (
+	set: audio.Articulation_Set,
+	dur_ratio: f32,
+	gain_mul: f32,
+	full_tenuto: bool,
+) {
+	switch kind {
+	case .None:
+		return {}, 1.0, 1.0, false
+	case .Staccato:
+		return {.Staccato}, 1.0, 1.0, false
+	case .Staccatissimo:
+		return {}, 0.28, 1.06, false
+	case .Tenuto:
+		return {}, 1.0, 1.06, true
+	case .Accent:
+		return {.Accent}, 1.0, 1.0, false
+	case .Marcato:
+		return {.Accent}, 0.80, 1.12, false
+	case .Tenuto_Staccato:
+		return {}, 0.72, 1.04, false
+	case .Accent_Staccato:
+		return {.Accent, .Staccato}, 1.0, 1.0, false
+	case .Marcato_Staccato:
+		return {.Accent, .Staccato}, 0.85, 1.12, false
+	case .Tenuto_Accent:
+		return {.Accent}, 1.0, 1.0, true
+	case .Marcato_Tenuto:
+		return {.Accent}, 1.0, 1.12, true
+	}
+	return {}, 1.0, 1.0, false
 }
 
 @(private = "file")
@@ -41,6 +78,7 @@ emit_note_event :: proc(
 	ctx: Note_Emit_Ctx,
 	pitch: theory.Pitch,
 	start_pos, end_pos: theory.Rational,
+	artic_kind: theory.Articulation_Kind = .None,
 ) {
 	dur := theory.rational_sub(end_pos, start_pos)
 	if dur.num <= 0 || dur.den <= 0 || start_pos.den <= 0 {
@@ -56,9 +94,12 @@ emit_note_event :: proc(
 	start_frame := u64(max(0.0, start_whole * frames_per_whole) + 0.5)
 	raw_dur := max(u64(1), u64(max(0.0, dur_whole * frames_per_whole) + 0.5))
 
-	// Leave a brief articulation gap so repeated notes on the same pitch stay distinct.
-	gap := min(u64(sr) / 45, raw_dur / 6)
+	art_set, dur_ratio, art_gain_mul, full_tenuto := articulation_playback_profile(artic_kind)
+	gap := full_tenuto ? min(u64(sr) / 180, raw_dur / 24) : min(u64(sr) / 45, raw_dur / 6)
 	dur_frames := max(u64(1), raw_dur - gap)
+	if dur_ratio < 0.999 {
+		dur_frames = max(u64(1), u64(f64(raw_dur) * f64(dur_ratio) + 0.5))
+	}
 
 	abs_start := ctx.start_bar_abs_whole + start_whole
 	abs_end := abs_start + dur_whole
@@ -74,13 +115,14 @@ emit_note_event :: proc(
 	append(
 		events,
 		audio.Note_Event {
-			start_frame = start_frame,
-			dur_frames  = dur_frames,
-			freq_hz     = theory.pitch_to_hz(pitch),
-			gain        = audio.DEFAULT_GAIN * onset_mul,
-			pan         = ctx.pan,
-			instrument  = ctx.instrument,
-			part_id     = ctx.part_id,
+			start_frame  = start_frame,
+			dur_frames   = dur_frames,
+			freq_hz      = theory.pitch_to_hz(pitch),
+			gain         = audio.DEFAULT_GAIN * onset_mul * art_gain_mul,
+			pan          = ctx.pan,
+			instrument   = ctx.instrument,
+			part_id      = ctx.part_id,
+			articulation = art_set,
 		},
 	)
 
@@ -168,6 +210,7 @@ open_pending_tie :: proc(
 	ctx: Note_Emit_Ctx,
 	pitch: theory.Pitch,
 	start_pos, end_pos: theory.Rational,
+	artic: theory.Articulation_Kind,
 ) {
 	slot := -1
 	for &t, i in ties {
@@ -184,6 +227,7 @@ open_pending_tie :: proc(
 			ties[0].pitch,
 			ties[0].start_pos,
 			ties[0].end_pos,
+			ties[0].artic,
 		)
 		slot = 0
 	}
@@ -192,6 +236,7 @@ open_pending_tie :: proc(
 		pitch     = pitch,
 		start_pos = start_pos,
 		end_pos   = end_pos,
+		artic     = artic,
 	}
 }
 
@@ -299,6 +344,7 @@ bake_score_playback :: proc(
 										t.pitch,
 										t.start_pos,
 										t.end_pos,
+										t.artic,
 									)
 									t.active = false
 								}
@@ -320,6 +366,7 @@ bake_score_playback :: proc(
 													t.pitch,
 													t.start_pos,
 													t.end_pos,
+													t.artic,
 												)
 												t.active = false
 											}
@@ -337,6 +384,7 @@ bake_score_playback :: proc(
 												note.pitch,
 												entry_start,
 												entry_end,
+												entry.articulation,
 											)
 										}
 										else {
@@ -347,6 +395,7 @@ bake_score_playback :: proc(
 												note.pitch,
 												entry_start,
 												entry_end,
+												entry.articulation,
 											)
 										}
 									}
@@ -360,6 +409,7 @@ bake_score_playback :: proc(
 										note.pitch,
 										entry_start,
 										entry_end,
+										entry.articulation,
 									)
 								}
 								else {
@@ -370,6 +420,7 @@ bake_score_playback :: proc(
 										note.pitch,
 										entry_start,
 										entry_end,
+										entry.articulation,
 									)
 								}
 							}
@@ -383,6 +434,7 @@ bake_score_playback :: proc(
 										t.pitch,
 										t.start_pos,
 										t.end_pos,
+										t.artic,
 									)
 									t.active = false
 								}
@@ -404,6 +456,7 @@ bake_score_playback :: proc(
 							t.pitch,
 							t.start_pos,
 							t.end_pos,
+							t.artic,
 						)
 						t.active = false
 					}
@@ -529,12 +582,17 @@ preview_score_note :: proc(
 	beat: theory.Rational,
 	pitch: theory.Pitch,
 	dur_rat: theory.Rational,
+	artic_kind: theory.Articulation_Kind = .None,
 ) {
 	if part_idx < 0 || part_idx >= len(s.parts) {
 		return
 	}
 	hz := theory.pitch_to_hz(pitch)
 	dur := theory.rational_to_seconds(dur_rat, audio.DEFAULT_BPM)
+	art_set, dur_ratio, art_gain_mul, _ := articulation_playback_profile(artic_kind)
+	if dur_ratio < 0.999 {
+		dur *= dur_ratio
+	}
 	inst := resolve_part_instrument(s.parts[part_idx])
 	preview_mul: f32 = 1.0
 	if staff_idx >= 0 && staff_idx < len(s.parts[part_idx].staves) {
@@ -548,5 +606,13 @@ preview_score_note :: proc(
 			pos_w + 0.25,
 		)
 	}
-	audio.trigger_note(aud, hz, dur, audio.DEFAULT_GAIN * preview_mul, inst)
+	audio.trigger_note(
+		aud,
+		hz,
+		dur,
+		audio.DEFAULT_GAIN * preview_mul * art_gain_mul,
+		inst,
+		0.0,
+		art_set,
+	)
 }
