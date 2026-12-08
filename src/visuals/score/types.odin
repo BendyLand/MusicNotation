@@ -251,6 +251,19 @@ Note_Target :: struct {
 	effective_dur:  theory.Rational,
 }
 
+Staff_Measure_Frame :: struct {
+	bar_x:        f32,
+	bar_w:        f32,
+	left_inset:   f32,
+	right_inset:  f32,
+	notes_x0:     f32,
+	usable_w:     f32,
+	d_to_written: int,
+	c_to_written: int,
+	written_key:  i8,
+	cap:          theory.Rational,
+}
+
 Staff_Measure :: struct {
 	meta:   theory.Measure_Meta,
 	voices: [dynamic]theory.Voice,

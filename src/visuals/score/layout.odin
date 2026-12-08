@@ -1075,22 +1075,12 @@ staff_dynamic_y :: proc(
 	return clamp(max(base_y, low_obstruction + space * 1.15), base_y, max_y)
 }
 
-staff_beat_to_world_x :: proc(
+compute_staff_measure_frame :: proc(
 	s: ^Score,
 	layout: ^Score_Layout,
 	atlas: ^layer.Glyph_Atlas,
 	part_idx, staff_idx, sys_idx, m_idx: int,
-	beat: theory.Rational,
-	is_end_anchor: bool = false,
-) -> f32 {
-	if sys_idx < 0 ||
-	   sys_idx >= layout.system_count ||
-	   part_idx < 0 ||
-	   part_idx >= len(s.parts) ||
-	   staff_idx < 0 ||
-	   staff_idx >= len(s.parts[part_idx].staves) {
-		return 0.0
-	}
+) -> Staff_Measure_Frame {
 	sys := layout.systems[sys_idx]
 	part := &s.parts[part_idx]
 	staff := &part.staves[staff_idx]
@@ -1117,33 +1107,74 @@ staff_beat_to_world_x :: proc(
 		right_inset,
 		left_inset,
 	)
+	key_sig: i8 = 0
+	cap := theory.Rational{4, 4}
+	if m_idx >= 0 && m_idx < len(staff.measures) {
+		meta := staff.measures[m_idx].meta
+		key_sig = meta.key_sig
+		cap = theory.measure_capacity(meta)
+	}
+	d_to_written, c_to_written, written_key := theory.effective_transposition(
+		part.transpose,
+		key_sig,
+		disp_transposed,
+	)
+	return Staff_Measure_Frame {
+		bar_x        = bar_x,
+		bar_w        = bar_w,
+		left_inset   = left_inset,
+		right_inset  = right_inset,
+		notes_x0     = notes_x0,
+		usable_w     = usable_w,
+		d_to_written = d_to_written,
+		c_to_written = c_to_written,
+		written_key  = written_key,
+		cap          = cap,
+	}
+}
+
+staff_beat_to_world_x :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	part_idx, staff_idx, sys_idx, m_idx: int,
+	beat: theory.Rational,
+	is_end_anchor: bool = false,
+) -> f32 {
+	if sys_idx < 0 ||
+	   sys_idx >= layout.system_count ||
+	   part_idx < 0 ||
+	   part_idx >= len(s.parts) ||
+	   staff_idx < 0 ||
+	   staff_idx >= len(s.parts[part_idx].staves) {
+		return 0.0
+	}
+	staff := &s.parts[part_idx].staves[staff_idx]
+	mf := compute_staff_measure_frame(s, layout, atlas, part_idx, staff_idx, sys_idx, m_idx)
 	if m_idx < 0 || m_idx >= len(staff.measures) {
-		return notes_x0 + layout.space * 1.5
+		return mf.notes_x0 + layout.space * 1.5
 	}
 	sm := &staff.measures[m_idx]
-	cap := theory.measure_capacity(sm.meta)
-	if is_end_anchor && theory.rational_cmp(beat, cap) >= 0 {
-		return max(notes_x0 + layout.space, (bar_x + bar_w - right_inset) - layout.space * 0.45)
+	if is_end_anchor && theory.rational_cmp(beat, mf.cap) >= 0 {
+		return max(
+			mf.notes_x0 + layout.space,
+			(mf.bar_x + mf.bar_w - mf.right_inset) - layout.space * 0.45,
+		)
 	}
 
 	if len(sm.voices) > 0 && len(sm.voices[0].entries) > 0 {
 		entries := sm.voices[0].entries[:]
-		d_to_w, c_to_w, written_key := theory.effective_transposition(
-			part.transpose,
-			sm.meta.key_sig,
-			disp_transposed,
-		)
 		spans: [MAX_VOICE_ENTRIES]Entry_Span
 		span_n := compute_voice_entry_spans(
 			entries,
-			notes_x0,
-			usable_w,
+			mf.notes_x0,
+			mf.usable_w,
 			layout.space,
-			cap,
+			mf.cap,
 			staff.clef,
-			written_key,
-			d_to_w,
-			c_to_w,
+			mf.written_key,
+			mf.d_to_written,
+			mf.c_to_written,
 			atlas,
 			spans[:],
 		)
@@ -1155,11 +1186,11 @@ staff_beat_to_world_x :: proc(
 			cur_off = theory.rational_add(cur_off, entries[e_idx].duration)
 		}
 		used := theory.voice_duration_sum(entries)
-		eff_cap := theory.rational_cmp(used, cap) > 0 ? used : cap
-		return beat_to_x(notes_x0, usable_w, layout.space, beat, eff_cap)
+		eff_cap := theory.rational_cmp(used, mf.cap) > 0 ? used : mf.cap
+		return beat_to_x(mf.notes_x0, mf.usable_w, layout.space, beat, eff_cap)
 	}
 
-	return beat_to_x(notes_x0, usable_w, layout.space, beat, cap)
+	return beat_to_x(mf.notes_x0, mf.usable_w, layout.space, beat, mf.cap)
 }
 
 point_dynamic_half_width :: proc(

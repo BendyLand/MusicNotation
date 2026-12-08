@@ -7,6 +7,7 @@ import "core:os"
 import "core:slice"
 import "core:strings"
 
+@(private = "file")
 wizard_active_buf :: proc(wiz: ^Wizard_State) -> ^layer.Text_Buf {
 	switch wiz.focus {
 	case .None:
@@ -26,6 +27,7 @@ wizard_active_buf :: proc(wiz: ^Wizard_State) -> ^layer.Text_Buf {
 	return nil
 }
 
+@(private = "file")
 wizard_sel_range :: proc(wiz: ^Wizard_State, tb_len: int) -> (lo, hi: int, has_sel: bool) {
 	a := clamp(wiz.sel_anchor, 0, tb_len)
 	b := clamp(wiz.caret, 0, tb_len)
@@ -52,10 +54,12 @@ clamp_list_scroll :: proc(selected, scroll: ^int, total, visible: int) {
 	scroll^ = clamp(scroll^, 0, max(0, total - visible))
 }
 
+@(private = "file")
 wizard_clamp_scroll :: proc(wiz: ^Wizard_State) {
 	clamp_list_scroll(&wiz.selected_part, &wiz.part_scroll, len(wiz.parts), WIZ_VISIBLE_PART_ROWS)
 }
 
+@(private = "file")
 wizard_clamp_inst_scroll :: proc(wiz: ^Wizard_State) {
 	clamp_list_scroll(
 		&wiz.selected_inst_preset,
@@ -65,6 +69,7 @@ wizard_clamp_inst_scroll :: proc(wiz: ^Wizard_State) {
 	)
 }
 
+@(private = "file")
 wizard_clamp_file_scroll :: proc(wiz: ^Wizard_State) {
 	clamp_list_scroll(
 		&wiz.selected_file,
@@ -149,6 +154,7 @@ wizard_page_setup :: proc(wiz: ^Wizard_State) -> layer.Page_Setup {
 	}
 }
 
+@(private = "file")
 wizard_focus_field :: proc(wiz: ^Wizard_State, field: Wizard_Field) {
 	wiz.focus = field
 	wiz.selecting_text = false
@@ -162,6 +168,7 @@ wizard_focus_field :: proc(wiz: ^Wizard_State, field: Wizard_Field) {
 	}
 }
 
+@(private = "file")
 wizard_refresh_files :: proc(wiz: ^Wizard_State) {
 	for f in wiz.open_files {
 		delete(f)
@@ -183,6 +190,90 @@ wizard_refresh_files :: proc(wiz: ^Wizard_State) {
 	}
 	slice.sort(wiz.open_files[:])
 	wizard_clamp_file_scroll(wiz)
+}
+
+@(private = "file")
+make_wizard_part :: proc(
+	name: string,
+	clef: theory.Clef,
+	is_grand := false,
+	transpose: theory.Transposition_Preset = .Concert,
+	sound: theory.Sound_Kind = .Piano,
+) -> Wizard_Part {
+	wp := Wizard_Part {
+		clef      = clef,
+		is_grand  = is_grand,
+		transpose = transpose,
+		sound     = sound,
+	}
+	layer.text_buf_set(&wp.name, name)
+	return wp
+}
+
+@(private = "file")
+make_wizard_preset_part :: proc(preset: Instrument_Preset, custom_name := "") -> Wizard_Part {
+	spec := WIZ_INSTRUMENT_PRESETS[preset]
+	label := len(custom_name) > 0 ? custom_name : spec.name
+	return make_wizard_part(label, spec.clef, spec.is_grand, spec.transpose, spec.sound)
+}
+
+@(private = "file")
+wizard_apply_ensemble :: proc(wiz: ^Wizard_State, preset: Ensemble_Preset) {
+	clear(&wiz.parts)
+	switch preset {
+	case .Solo:
+		append(&wiz.parts, make_wizard_part("Solo", .Treble, false, .Concert, .Piano))
+	case .Grand_Staff:
+		append(&wiz.parts, make_wizard_preset_part(.Piano))
+	case .Choir_SATB:
+		append(&wiz.parts, make_wizard_preset_part(.Soprano))
+		append(&wiz.parts, make_wizard_preset_part(.Alto))
+		append(&wiz.parts, make_wizard_preset_part(.Tenor))
+		append(&wiz.parts, make_wizard_preset_part(.Bass))
+	case .String_Quartet:
+		append(&wiz.parts, make_wizard_preset_part(.Violin, "Violin I"))
+		append(&wiz.parts, make_wizard_preset_part(.Violin, "Violin II"))
+		append(&wiz.parts, make_wizard_preset_part(.Viola))
+		append(&wiz.parts, make_wizard_preset_part(.Violoncello))
+	case .Woodwind_Quintet:
+		append(&wiz.parts, make_wizard_preset_part(.Flute))
+		append(&wiz.parts, make_wizard_preset_part(.Oboe))
+		append(&wiz.parts, make_wizard_preset_part(.Clarinet_Bb))
+		append(&wiz.parts, make_wizard_preset_part(.Horn_F))
+		append(&wiz.parts, make_wizard_preset_part(.Bassoon))
+	case .Brass_Quintet:
+		append(&wiz.parts, make_wizard_preset_part(.Trumpet_Bb, "Trumpet I"))
+		append(&wiz.parts, make_wizard_preset_part(.Trumpet_Bb, "Trumpet II"))
+		append(&wiz.parts, make_wizard_preset_part(.Horn_F))
+		append(&wiz.parts, make_wizard_preset_part(.Trombone))
+		append(&wiz.parts, make_wizard_preset_part(.Tuba))
+	}
+	wiz.selected_part = 0
+	wiz.part_scroll = 0
+	if wiz.focus == .Part_Name {
+		wizard_focus_field(wiz, .Part_Name)
+	}
+}
+
+@(private = "file")
+wizard_add_part :: proc(
+	wiz: ^Wizard_State,
+	name: string,
+	clef: theory.Clef,
+	is_grand := false,
+	transpose: theory.Transposition_Preset = .Concert,
+	sound: theory.Sound_Kind = .Piano,
+) -> bool {
+	if len(wiz.parts) >= WIZ_MAX_PARTS {
+		return false
+	}
+	append(&wiz.parts, make_wizard_part(name, clef, is_grand, transpose, sound))
+	wiz.selected_part = len(wiz.parts) - 1
+	wizard_clamp_scroll(wiz)
+	if wiz.focus == .Part_Name {
+		wizard_focus_field(wiz, .Part_Name)
+	}
+	return true
 }
 
 wizard_text_input :: proc(wiz: ^Wizard_State, e: win.Event_Text_Input) -> bool {
@@ -768,85 +859,5 @@ wizard_click :: proc(
 		return .Redraw
 	}
 	return .None
-}
-
-make_wizard_part :: proc(
-	name: string,
-	clef: theory.Clef,
-	is_grand := false,
-	transpose: theory.Transposition_Preset = .Concert,
-	sound: theory.Sound_Kind = .Piano,
-) -> Wizard_Part {
-	wp := Wizard_Part {
-		clef      = clef,
-		is_grand  = is_grand,
-		transpose = transpose,
-		sound     = sound,
-	}
-	layer.text_buf_set(&wp.name, name)
-	return wp
-}
-
-make_wizard_preset_part :: proc(preset: Instrument_Preset, custom_name := "") -> Wizard_Part {
-	spec := WIZ_INSTRUMENT_PRESETS[preset]
-	label := len(custom_name) > 0 ? custom_name : spec.name
-	return make_wizard_part(label, spec.clef, spec.is_grand, spec.transpose, spec.sound)
-}
-
-wizard_apply_ensemble :: proc(wiz: ^Wizard_State, preset: Ensemble_Preset) {
-	clear(&wiz.parts)
-	switch preset {
-	case .Solo:
-		append(&wiz.parts, make_wizard_part("Solo", .Treble, false, .Concert, .Piano))
-	case .Grand_Staff:
-		append(&wiz.parts, make_wizard_preset_part(.Piano))
-	case .Choir_SATB:
-		append(&wiz.parts, make_wizard_preset_part(.Soprano))
-		append(&wiz.parts, make_wizard_preset_part(.Alto))
-		append(&wiz.parts, make_wizard_preset_part(.Tenor))
-		append(&wiz.parts, make_wizard_preset_part(.Bass))
-	case .String_Quartet:
-		append(&wiz.parts, make_wizard_preset_part(.Violin, "Violin I"))
-		append(&wiz.parts, make_wizard_preset_part(.Violin, "Violin II"))
-		append(&wiz.parts, make_wizard_preset_part(.Viola))
-		append(&wiz.parts, make_wizard_preset_part(.Violoncello))
-	case .Woodwind_Quintet:
-		append(&wiz.parts, make_wizard_preset_part(.Flute))
-		append(&wiz.parts, make_wizard_preset_part(.Oboe))
-		append(&wiz.parts, make_wizard_preset_part(.Clarinet_Bb))
-		append(&wiz.parts, make_wizard_preset_part(.Horn_F))
-		append(&wiz.parts, make_wizard_preset_part(.Bassoon))
-	case .Brass_Quintet:
-		append(&wiz.parts, make_wizard_preset_part(.Trumpet_Bb, "Trumpet I"))
-		append(&wiz.parts, make_wizard_preset_part(.Trumpet_Bb, "Trumpet II"))
-		append(&wiz.parts, make_wizard_preset_part(.Horn_F))
-		append(&wiz.parts, make_wizard_preset_part(.Trombone))
-		append(&wiz.parts, make_wizard_preset_part(.Tuba))
-	}
-	wiz.selected_part = 0
-	wiz.part_scroll = 0
-	if wiz.focus == .Part_Name {
-		wizard_focus_field(wiz, .Part_Name)
-	}
-}
-
-wizard_add_part :: proc(
-	wiz: ^Wizard_State,
-	name: string,
-	clef: theory.Clef,
-	is_grand := false,
-	transpose: theory.Transposition_Preset = .Concert,
-	sound: theory.Sound_Kind = .Piano,
-) -> bool {
-	if len(wiz.parts) >= WIZ_MAX_PARTS {
-		return false
-	}
-	append(&wiz.parts, make_wizard_part(name, clef, is_grand, transpose, sound))
-	wiz.selected_part = len(wiz.parts) - 1
-	wizard_clamp_scroll(wiz)
-	if wiz.focus == .Part_Name {
-		wizard_focus_field(wiz, .Part_Name)
-	}
-	return true
 }
 

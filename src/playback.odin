@@ -477,20 +477,6 @@ compute_score_playhead :: proc(
 	return {}
 }
 
-toggle_score_playback :: proc(
-	aud: ^audio.Engine,
-	cursor: ^Playback_Cursor,
-	s: ^score.Score,
-	sel: score.Selection,
-) {
-	if audio.is_playing(aud) {
-		audio.stop(aud)
-	}
-	else {
-		start_score_playback(aud, cursor, s, sel)
-	}
-}
-
 start_score_playback :: proc(
 	aud: ^audio.Engine,
 	cursor: ^Playback_Cursor,
@@ -520,4 +506,47 @@ start_score_playback :: proc(
 	}
 	audio.play_events(aud, events[:], 0, expr_events[:])
 	return true
+}
+
+toggle_score_playback :: proc(
+	aud: ^audio.Engine,
+	cursor: ^Playback_Cursor,
+	s: ^score.Score,
+	sel: score.Selection,
+) {
+	if audio.is_playing(aud) {
+		audio.stop(aud)
+	}
+	else {
+		start_score_playback(aud, cursor, s, sel)
+	}
+}
+
+preview_score_note :: proc(
+	aud: ^audio.Engine,
+	s: ^score.Score,
+	part_idx, staff_idx, measure_idx: int,
+	beat: theory.Rational,
+	pitch: theory.Pitch,
+	dur_rat: theory.Rational,
+) {
+	if part_idx < 0 || part_idx >= len(s.parts) {
+		return
+	}
+	hz := theory.pitch_to_hz(pitch)
+	dur := theory.rational_to_seconds(dur_rat, audio.DEFAULT_BPM)
+	inst := resolve_part_instrument(s.parts[part_idx])
+	preview_mul: f32 = 1.0
+	if staff_idx >= 0 && staff_idx < len(s.parts[part_idx].staves) {
+		st := &s.parts[part_idx].staves[staff_idx]
+		pos_w := score.staff_pos_to_whole(st, measure_idx, beat)
+		preview_mul, _, _, _, _, _, _ = score.evaluate_staff_note_dynamics(
+			s,
+			part_idx,
+			staff_idx,
+			pos_w,
+			pos_w + 0.25,
+		)
+	}
+	audio.trigger_note(aud, hz, dur, audio.DEFAULT_GAIN * preview_mul, inst)
 }

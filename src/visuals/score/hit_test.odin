@@ -163,41 +163,16 @@ resolve_note_target :: proc(
 	if world_pos.x > s.page.margin_left + sys.staff_w {
 		return {}
 	}
-	part := &s.parts[part_idx]
-	staff := &part.staves[staff_idx]
+	staff := &s.parts[part_idx].staves[staff_idx]
 	sm := &staff.measures[measure_idx]
 	top_center_y := staff_y + layout.line_thick * 0.5
 	half_space := layout.space * 0.5
 	rel := (world_pos.y - top_center_y) / half_space
 	staff_step := clamp(int(rel >= 0.0 ? rel + 0.5 : rel - 0.5), -10, 18)
-	bar_x, bar_w := measure_x_and_w(layout, measure_idx)
-	left_inset, right_inset := measure_barline_insets(
-		s,
-		measure_idx,
-		sys.start_measure,
-		sys.end_measure,
-		layout.space,
-	)
-	notes_x0, usable_w := staff_measure_notes_bounds(
-		staff,
-		measure_idx,
-		sys.start_measure,
-		bar_x,
-		bar_w,
-		layout.space,
-		part.transpose.diatonic,
-		part.transpose.chromatic,
-		!s.concert_pitch,
-		atlas,
-		right_inset,
-		left_inset,
-	)
-	d_to_written, c_to_written, written_key := theory.effective_transposition(
-		part.transpose,
-		sm.meta.key_sig,
-		!s.concert_pitch,
-	)
-	cap := theory.measure_capacity(sm.meta)
+	mf := compute_staff_measure_frame(s, layout, atlas, part_idx, staff_idx, sys_idx, measure_idx)
+	notes_x0, usable_w := mf.notes_x0, mf.usable_w
+	d_to_written, c_to_written, written_key := mf.d_to_written, mf.c_to_written, mf.written_key
+	cap := mf.cap
 	entries: []theory.Entry
 	if len(sm.voices) > 0 {
 		entries = sm.voices[0].entries[:]
@@ -328,7 +303,6 @@ resolve_erase_target :: proc(
 ) -> Erase_Target {
 	space := layout.space
 	em_size := space * 4.0
-	disp_transposed := !s.concert_pitch
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 
 	best_note := Erase_Target{}
@@ -354,44 +328,18 @@ resolve_erase_target :: proc(
 							continue
 						}
 						sm := &staff.measures[m_idx]
-						left_inset, right_inset := measure_barline_insets(
-							s,
-							m_idx,
-							sys.start_measure,
-							sys.end_measure,
-							space,
-						)
-						notes_x0, usable_w := staff_measure_notes_bounds(
-							&staff,
-							m_idx,
-							sys.start_measure,
-							bx,
-							bw,
-							space,
-							part.transpose.diatonic,
-							part.transpose.chromatic,
-							disp_transposed,
-							atlas,
-							right_inset,
-							left_inset,
-						)
-						d_to_written, c_to_written, written_key := theory.effective_transposition(
-							part.transpose,
-							sm.meta.key_sig,
-							disp_transposed,
-						)
-						cap := theory.measure_capacity(sm.meta)
+						mf := compute_staff_measure_frame(s, layout, atlas, p_idx, s_idx, sys_idx, m_idx)
 						for &voice, v_idx in sm.voices {
 							n := compute_voice_entry_spans(
 								voice.entries[:],
-								notes_x0,
-								usable_w,
+								mf.notes_x0,
+								mf.usable_w,
 								space,
-								cap,
+								mf.cap,
 								staff.clef,
-								written_key,
-								d_to_written,
-								c_to_written,
+								mf.written_key,
+								mf.d_to_written,
+								mf.c_to_written,
 								atlas,
 								spans[:],
 							)
@@ -414,8 +362,8 @@ resolve_erase_target :: proc(
 									for note, n_idx in entry.notes {
 										wp := theory.transpose_pitch(
 											note.pitch,
-											d_to_written,
-											c_to_written,
+											mf.d_to_written,
+											mf.c_to_written,
 										)
 										st := theory.pitch_to_staff_step(wp, staff.clef)
 										ncy := top_center_y + f32(st) * (space * 0.5)
@@ -614,47 +562,21 @@ hit_test_layout_box :: proc(
 							continue
 						}
 						sm := &staff.measures[m_idx]
-						left_inset, right_inset := measure_barline_insets(
-							s,
-							m_idx,
-							sys.start_measure,
-							sys.end_measure,
-							space,
-						)
-						notes_x0, usable_w := staff_measure_notes_bounds(
-							&staff,
-							m_idx,
-							sys.start_measure,
-							bx,
-							bw,
-							space,
-							part.transpose.diatonic,
-							part.transpose.chromatic,
-							disp_transposed,
-							atlas,
-							right_inset,
-							left_inset,
-						)
-						d_to_written, c_to_written, written_key := theory.effective_transposition(
-							part.transpose,
-							sm.meta.key_sig,
-							disp_transposed,
-						)
-						cap := theory.measure_capacity(sm.meta)
+						mf := compute_staff_measure_frame(s, layout, atlas, p_idx, s_idx, sys_idx, m_idx)
 						beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
 						beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
 						top_center_y := staff_y + layout.line_thick * 0.5
 						for &voice, v_idx in sm.voices {
 							n := compute_voice_entry_spans(
 								voice.entries[:],
-								notes_x0,
-								usable_w,
+								mf.notes_x0,
+								mf.usable_w,
 								space,
-								cap,
+								mf.cap,
 								staff.clef,
-								written_key,
-								d_to_written,
-								c_to_written,
+								mf.written_key,
+								mf.d_to_written,
+								mf.c_to_written,
 								atlas,
 								spans[:],
 							)
@@ -665,8 +587,8 @@ hit_test_layout_box :: proc(
 								staff.clef,
 								top_center_y,
 								space,
-								d_to_written,
-								c_to_written,
+								mf.d_to_written,
+								mf.c_to_written,
 								atlas,
 								beam_stems[:n],
 								beam_segs[:],
@@ -683,8 +605,8 @@ hit_test_layout_box :: proc(
 									staff_y,
 									layout.line_thick,
 									space,
-									d_to_written,
-									c_to_written,
+									mf.d_to_written,
+									mf.c_to_written,
 									beam_stems[e_idx],
 								)
 								dx := abs(world_pos.x - cx)
@@ -695,8 +617,8 @@ hit_test_layout_box :: proc(
 										lo_x, hi_x := entry_drag_bounds(
 											spans[:n],
 											e_idx,
-											notes_x0,
-											usable_w,
+											mf.notes_x0,
+											mf.usable_w,
 											space,
 										)
 										best_dist_sq = dist_sq
@@ -801,7 +723,6 @@ resolve_layout_target :: proc(
 
 	space := layout.space
 	em_size := space * 4.0
-	disp_transposed := !s.concert_pitch
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 
 	best_note := Layout_Target{}
@@ -824,46 +745,20 @@ resolve_layout_target :: proc(
 							continue
 						}
 						sm := &staff.measures[m_idx]
-						left_inset, right_inset := measure_barline_insets(
-							s,
-							m_idx,
-							sys.start_measure,
-							sys.end_measure,
-							space,
-						)
-						notes_x0, usable_w := staff_measure_notes_bounds(
-							&staff,
-							m_idx,
-							sys.start_measure,
-							bx,
-							bw,
-							space,
-							part.transpose.diatonic,
-							part.transpose.chromatic,
-							disp_transposed,
-							atlas,
-							right_inset,
-							left_inset,
-						)
-						d_to_written, c_to_written, written_key := theory.effective_transposition(
-							part.transpose,
-							sm.meta.key_sig,
-							disp_transposed,
-						)
-						cap := theory.measure_capacity(sm.meta)
+						mf := compute_staff_measure_frame(s, layout, atlas, p_idx, s_idx, sys_idx, m_idx)
 						beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
 						beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
 						for &voice, v_idx in sm.voices {
 							n := compute_voice_entry_spans(
 								voice.entries[:],
-								notes_x0,
-								usable_w,
+								mf.notes_x0,
+								mf.usable_w,
 								space,
-								cap,
+								mf.cap,
 								staff.clef,
-								written_key,
-								d_to_written,
-								c_to_written,
+								mf.written_key,
+								mf.d_to_written,
+								mf.c_to_written,
 								atlas,
 								spans[:],
 							)
@@ -874,8 +769,8 @@ resolve_layout_target :: proc(
 								staff.clef,
 								top_center_y,
 								space,
-								d_to_written,
-								c_to_written,
+								mf.d_to_written,
+								mf.c_to_written,
 								atlas,
 								beam_stems[:n],
 								beam_segs[:],
@@ -904,16 +799,16 @@ resolve_layout_target :: proc(
 									staff_y,
 									layout.line_thick,
 									space,
-									d_to_written,
-									c_to_written,
+									mf.d_to_written,
+									mf.c_to_written,
 									beam_stems[e_idx],
 								)
 								min_dy := max(f32)
 								for note in entry.notes {
 									wp := theory.transpose_pitch(
 										note.pitch,
-										d_to_written,
-										c_to_written,
+										mf.d_to_written,
+										mf.c_to_written,
 									)
 									st := theory.pitch_to_staff_step(wp, staff.clef)
 									ncy := top_center_y + f32(st) * (space * 0.5)
@@ -925,8 +820,8 @@ resolve_layout_target :: proc(
 										lo_x, hi_x := entry_drag_bounds(
 											spans[:n],
 											e_idx,
-											notes_x0,
-											usable_w,
+											mf.notes_x0,
+											mf.usable_w,
 											space,
 										)
 										best_note_dist_sq = dist_sq
@@ -1168,51 +1063,30 @@ layout_target_metrics :: proc(
 		}
 		sys := layout.systems[sys_idx]
 		staff_y := sys.y + f32(flat_s) * layout.staff_step_y
-		part := &s.parts[target.part_idx]
-		staff := &part.staves[target.staff_idx]
+		staff := &s.parts[target.part_idx].staves[target.staff_idx]
 		sm := &staff.measures[target.measure_idx]
 		voice := &sm.voices[target.voice_idx]
 
-		bar_x, bar_w := measure_x_and_w(layout, target.measure_idx)
-		left_inset, right_inset := measure_barline_insets(
+		mf := compute_staff_measure_frame(
 			s,
-			target.measure_idx,
-			sys.start_measure,
-			sys.end_measure,
-			space,
-		)
-		disp_transposed := !s.concert_pitch
-		notes_x0, usable_w := staff_measure_notes_bounds(
-			staff,
-			target.measure_idx,
-			sys.start_measure,
-			bar_x,
-			bar_w,
-			space,
-			part.transpose.diatonic,
-			part.transpose.chromatic,
-			disp_transposed,
+			layout,
 			atlas,
-			right_inset,
-			left_inset,
+			target.part_idx,
+			target.staff_idx,
+			sys_idx,
+			target.measure_idx,
 		)
-		d_to_written, c_to_written, written_key := theory.effective_transposition(
-			part.transpose,
-			sm.meta.key_sig,
-			disp_transposed,
-		)
-		cap := theory.measure_capacity(sm.meta)
 		spans: [MAX_VOICE_ENTRIES]Entry_Span
 		span_n := compute_voice_entry_spans(
 			voice.entries[:],
-			notes_x0,
-			usable_w,
+			mf.notes_x0,
+			mf.usable_w,
 			space,
-			cap,
+			mf.cap,
 			staff.clef,
-			written_key,
-			d_to_written,
-			c_to_written,
+			mf.written_key,
+			mf.d_to_written,
+			mf.c_to_written,
 			atlas,
 			spans[:],
 		)
@@ -1228,20 +1102,20 @@ layout_target_metrics :: proc(
 			staff.clef,
 			staff_y + layout.line_thick * 0.5,
 			space,
-			d_to_written,
-			c_to_written,
+			mf.d_to_written,
+			mf.c_to_written,
 			atlas,
 			beam_stems[:span_n],
 			beam_segs[:],
 		)
-		lo_x, hi_x := entry_drag_bounds(spans[:span_n], target.entry_idx, notes_x0, usable_w, space)
+		lo_x, hi_x := entry_drag_bounds(spans[:span_n], target.entry_idx, mf.notes_x0, mf.usable_w, space)
 		used := theory.voice_duration_sum(voice.entries[:span_n])
-		effective_cap := theory.rational_cmp(used, cap) > 0 ? used : cap
+		effective_cap := theory.rational_cmp(used, mf.cap) > 0 ? used : mf.cap
 		cur_off := theory.Rational{0, 1}
 		for i in 0 ..< target.entry_idx {
 			cur_off = theory.rational_add(cur_off, voice.entries[i].duration)
 		}
-		def_x := beat_to_x(notes_x0, usable_w, space, cur_off, effective_cap)
+		def_x := beat_to_x(mf.notes_x0, mf.usable_w, space, cur_off, effective_cap)
 		cx := spans[target.entry_idx].cx
 		hy := entry_handle_y(
 			&voice.entries[target.entry_idx],
@@ -1249,15 +1123,15 @@ layout_target_metrics :: proc(
 			staff_y,
 			layout.line_thick,
 			space,
-			d_to_written,
-			c_to_written,
+			mf.d_to_written,
+			mf.c_to_written,
 			beam_stems[target.entry_idx],
 		)
 		return Layout_Target_Metrics {
-			cur_val     = cx - bar_x,
-			default_val = def_x - bar_x,
-			min_val     = lo_x - bar_x,
-			max_val     = hi_x - bar_x,
+			cur_val     = cx - mf.bar_x,
+			default_val = def_x - mf.bar_x,
+			min_val     = lo_x - mf.bar_x,
+			max_val     = hi_x - mf.bar_x,
 			world_pos   = {cx, hy},
 		}, true
 	case .Dynamic_Point, .Dynamic_Start, .Dynamic_End, .Dynamic_Body:
@@ -1328,34 +1202,13 @@ resolve_dynamic_target :: proc(
 	if !hit_ok {
 		return {}
 	}
-	sys := layout.systems[sys_idx]
 	part := &s.parts[part_idx]
 	staff := &part.staves[staff_idx]
 	sm := &staff.measures[measure_idx]
-	cap := theory.measure_capacity(sm.meta)
-	bar_x, bar_w := measure_x_and_w(layout, measure_idx)
-	left_inset, right_inset := measure_barline_insets(
-		s,
-		measure_idx,
-		sys.start_measure,
-		sys.end_measure,
-		layout.space,
-	)
 	disp_transposed := !s.concert_pitch
-	notes_x0, usable_w := staff_measure_notes_bounds(
-		staff,
-		measure_idx,
-		sys.start_measure,
-		bar_x,
-		bar_w,
-		layout.space,
-		part.transpose.diatonic,
-		part.transpose.chromatic,
-		disp_transposed,
-		atlas,
-		right_inset,
-		left_inset,
-	)
+	mf := compute_staff_measure_frame(s, layout, atlas, part_idx, staff_idx, sys_idx, measure_idx)
+	cap := mf.cap
+	notes_x0, usable_w := mf.notes_x0, mf.usable_w
 
 	best_beat := theory.Rational{0, 1}
 	best_x := beat_to_x(notes_x0, usable_w, layout.space, best_beat, cap)
@@ -1364,11 +1217,6 @@ resolve_dynamic_target :: proc(
 	// Candidate 1: snap directly to existing voice entries in this measure
 	if len(sm.voices) > 0 && len(sm.voices[0].entries) > 0 {
 		entries := sm.voices[0].entries[:]
-		d_to_w, c_to_w, written_key := theory.effective_transposition(
-			part.transpose,
-			sm.meta.key_sig,
-			disp_transposed,
-		)
 		spans: [MAX_VOICE_ENTRIES]Entry_Span
 		span_n := compute_voice_entry_spans(
 			entries,
@@ -1377,9 +1225,9 @@ resolve_dynamic_target :: proc(
 			layout.space,
 			cap,
 			staff.clef,
-			written_key,
-			d_to_w,
-			c_to_w,
+			mf.written_key,
+			mf.d_to_written,
+			mf.c_to_written,
 			atlas,
 			spans[:],
 		)
@@ -1421,7 +1269,10 @@ resolve_dynamic_target :: proc(
 	}
 
 	if allow_bar_end {
-		end_x := max(notes_x0 + layout.space, (bar_x + bar_w - right_inset) - layout.space * 0.45)
+		end_x := max(
+			notes_x0 + layout.space,
+			(mf.bar_x + mf.bar_w - mf.right_inset) - layout.space * 0.45,
+		)
 		if abs(world_pos.x - end_x) < best_dist {
 			best_beat = cap
 			best_x = end_x

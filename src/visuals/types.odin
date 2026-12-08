@@ -32,8 +32,13 @@ Toolbar_Action :: enum {
 	None,
 	New_Score,
 	Toggle_Playback,
-	Tool_Changed,
-	Apply_Selected_Accidental,
+	Select_Mode,
+	Toggle_Layout_Mode,
+	Toggle_Erase_Mode,
+	Select_Note_Duration,
+	Toggle_Rest,
+	Toggle_Dot,
+	Click_Accidental,
 	Open_Dynamics_Picker,
 	Add_Measure,
 	Remove_Measure,
@@ -43,6 +48,12 @@ Toolbar_Action :: enum {
 	Open_Barline_Picker,
 	Toggle_Concert_Pitch,
 	Export_Pdf,
+}
+
+Toolbar_Hit :: struct {
+	action:     Toolbar_Action,
+	duration:   theory.Note_Kind,
+	accidental: theory.Accidental_Override,
 }
 
 Popup_Mode :: enum {

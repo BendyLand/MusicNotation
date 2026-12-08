@@ -65,6 +65,20 @@ rational_to_f32 :: proc(r: Rational) -> f32 {
 	return f32(r.num) / f32(r.den)
 }
 
+rational_reduce :: proc(r: Rational) -> Rational {
+	if r.den == 0 || r.num == 0 {
+		return {0, 1}
+	}
+	num := r.num
+	den := r.den
+	if den < 0 {
+		num = -num
+		den = -den
+	}
+	g := gcd(abs(num), den)
+	return {num / g, den / g}
+}
+
 note_kind_to_rational :: proc(kind: Note_Kind, is_dotted: bool = false) -> Rational {
 	base := NOTE_KIND_RATIONALS[kind]
 	if !is_dotted {
@@ -78,20 +92,6 @@ measure_capacity :: proc(meta: Measure_Meta) -> Rational {
 		return {4, 4}
 	}
 	return meta.time_sig
-}
-
-rational_reduce :: proc(r: Rational) -> Rational {
-	if r.den == 0 || r.num == 0 {
-		return {0, 1}
-	}
-	num := r.num
-	den := r.den
-	if den < 0 {
-		num = -num
-		den = -den
-	}
-	g := gcd(abs(num), den)
-	return {num / g, den / g}
 }
 
 rational_add :: proc(a, b: Rational) -> Rational {

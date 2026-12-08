@@ -6,6 +6,76 @@ import "score"
 import "theory"
 import win "window"
 
+@(private = "file")
+toolbar_hit_test :: proc(mx, my: f32) -> Toolbar_Hit {
+	hit :: proc(mx, bx: f32) -> bool {
+		return mx >= bx && mx <= bx + BTN_SIZE
+	}
+	if my < BTN_Y || my > BTN_Y + BTN_SIZE {
+		return {}
+	}
+	if hit(mx, BTN_NEW_X) {
+		return {action = .New_Score}
+	}
+	if hit(mx, BTN_PLAY_X) {
+		return {action = .Toggle_Playback}
+	}
+	if hit(mx, BTN_SELECT_X) {
+		return {action = .Select_Mode}
+	}
+	if hit(mx, BTN_LAYOUT_X) {
+		return {action = .Toggle_Layout_Mode}
+	}
+	if hit(mx, BTN_ERASER_X) {
+		return {action = .Toggle_Erase_Mode}
+	}
+	for kind in theory.Note_Kind {
+		if hit(mx, BTN_NOTES_X0 + f32(int(kind)) * BTN_STEP_X) {
+			return {action = .Select_Note_Duration, duration = kind}
+		}
+	}
+	if hit(mx, BTN_REST_X) {
+		return {action = .Toggle_Rest}
+	}
+	if hit(mx, BTN_DOT_X) {
+		return {action = .Toggle_Dot}
+	}
+	acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
+	for mode, i in acc_modes {
+		if hit(mx, BTN_ACC_X0 + f32(i) * BTN_STEP_X) {
+			return {action = .Click_Accidental, accidental = mode}
+		}
+	}
+	if hit(mx, BTN_DYNAMICS_X) {
+		return {action = .Open_Dynamics_Picker}
+	}
+	if hit(mx, BTN_ADD_BAR_X) {
+		return {action = .Add_Measure}
+	}
+	if hit(mx, BTN_REM_BAR_X) {
+		return {action = .Remove_Measure}
+	}
+	if hit(mx, BTN_PUSH_DOWN_X) {
+		return {action = .Push_Measure_Down}
+	}
+	if hit(mx, BTN_PULL_UP_X) {
+		return {action = .Pull_Measure_Up}
+	}
+	if hit(mx, BTN_LOCK_SYS_X) {
+		return {action = .Toggle_System_Lock}
+	}
+	if hit(mx, BTN_BARLINE_X) {
+		return {action = .Open_Barline_Picker}
+	}
+	if hit(mx, BTN_TRANSPOSE_X) {
+		return {action = .Toggle_Concert_Pitch}
+	}
+	if hit(mx, BTN_EXPORT_X) {
+		return {action = .Export_Pdf}
+	}
+	return {}
+}
+
 reset_editor_interaction :: proc(s: ^score.Score, drag: ^Drag_State) {
 	score.cancel_layout_drag(s, &drag.layout)
 	score.cancel_dynamic_drag(&drag.dyn_drag)
@@ -788,7 +858,8 @@ handle_editor_event :: proc(
 		}
 		else if e.button == .Left {
 			if my <= layer.TOOLBAR_H {
-				switch toolbar_click(tool, mx, my) {
+				thit := toolbar_hit_test(mx, my)
+				switch thit.action {
 				case .None:
 				case .New_Score:
 					reset_editor_interaction(s, drag)
@@ -798,16 +869,44 @@ handle_editor_event :: proc(
 				case .Toggle_Playback:
 					res.toggle_playback = true
 					res.redraw = true
-				case .Tool_Changed:
+				case .Select_Mode:
+					set_editor_mode(s, tool, sel, drag, .Select)
+					res.redraw = true
+				case .Toggle_Layout_Mode:
+					set_editor_mode(s, tool, sel, drag, tool.mode == .Layout ? .Select : .Layout)
+					res.redraw = true
+				case .Toggle_Erase_Mode:
+					set_editor_mode(s, tool, sel, drag, tool.mode == .Erase ? .Select : .Erase)
+					res.redraw = true
+				case .Select_Note_Duration:
+					tool.duration = thit.duration
+					set_editor_mode(s, tool, sel, drag, .Note_Entry)
+					res.redraw = true
+				case .Toggle_Rest:
+					if tool.mode != .Note_Entry {
+						tool.is_rest = true
+					}
+					else {
+						tool.is_rest = !tool.is_rest
+					}
+					set_editor_mode(s, tool, sel, drag, .Note_Entry)
+					res.redraw = true
+				case .Toggle_Dot:
+					score.toggle_dot(tool)
 					set_editor_mode(s, tool, sel, drag, tool.mode)
 					res.redraw = true
-				case .Apply_Selected_Accidental:
-					reset_editor_interaction(s, drag)
-					acc := tool.accidental
-					tool.accidental = .None
-					if score.apply_selected_note_accidental(s, &tool.sel_note, acc) {
-						populate_selected_note_preview(s, tool.sel_note, &res)
-						res.score_dirty = true
+				case .Click_Accidental:
+					if tool.mode == .Note_Select && tool.sel_note.active {
+						reset_editor_interaction(s, drag)
+						tool.accidental = .None
+						if score.apply_selected_note_accidental(s, &tool.sel_note, thit.accidental) {
+							populate_selected_note_preview(s, tool.sel_note, &res)
+							res.score_dirty = true
+						}
+					}
+					else {
+						score.toggle_accidental(tool, thit.accidental)
+						set_editor_mode(s, tool, sel, drag, tool.mode)
 					}
 					res.redraw = true
 				case .Open_Dynamics_Picker:

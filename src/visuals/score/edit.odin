@@ -747,39 +747,14 @@ set_entry_world_x :: proc(
 	if !sys_ok {
 		return false
 	}
-	sys := layout.systems[sys_idx]
-	part := &s.parts[part_idx]
-	staff := &part.staves[staff_idx]
-	sm := &staff.measures[measure_idx]
-	bar_x, bar_w := measure_x_and_w(layout, measure_idx)
-	left_inset, right_inset := measure_barline_insets(
-		s,
-		measure_idx,
-		sys.start_measure,
-		sys.end_measure,
-		layout.space,
-	)
-	notes_x0, usable_w := staff_measure_notes_bounds(
-		staff,
-		measure_idx,
-		sys.start_measure,
-		bar_x,
-		bar_w,
-		layout.space,
-		part.transpose.diatonic,
-		part.transpose.chromatic,
-		!s.concert_pitch,
-		atlas,
-		right_inset,
-		left_inset,
-	)
-	cap := theory.measure_capacity(sm.meta)
+	sm := &s.parts[part_idx].staves[staff_idx].measures[measure_idx]
+	mf := compute_staff_measure_frame(s, layout, atlas, part_idx, staff_idx, sys_idx, measure_idx)
 	return set_voice_entry_world_x(
 		&sm.voices[voice_idx],
 		entry_idx,
-		cap,
-		notes_x0,
-		usable_w,
+		mf.cap,
+		mf.notes_x0,
+		mf.usable_w,
 		layout.space,
 		clamped_x,
 	)

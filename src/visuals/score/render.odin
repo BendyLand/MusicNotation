@@ -911,47 +911,25 @@ draw_selected_note_overlay :: proc(
 	sys := layout.systems[sys_idx]
 	staff_y := sys.y + f32(flat_s) * layout.staff_step_y
 	top_center_y := staff_y + layout.line_thick * 0.5
-	part := &s.parts[sn.part_idx]
-	staff := &part.staves[sn.staff_idx]
-	sm := &staff.measures[sn.measure_idx]
-	voice := &sm.voices[sn.voice_idx]
-
-	bar_x, bar_w := measure_x_and_w(layout, sn.measure_idx)
-	left_inset, right_inset := measure_barline_insets(
+	staff := &s.parts[sn.part_idx].staves[sn.staff_idx]
+	voice := &staff.measures[sn.measure_idx].voices[sn.voice_idx]
+	mf := compute_staff_measure_frame(
 		s,
-		sn.measure_idx,
-		sys.start_measure,
-		sys.end_measure,
-		space,
-	)
-	disp_transposed := !s.concert_pitch
-	notes_x0, usable_w := staff_measure_notes_bounds(
-		staff,
-		sn.measure_idx,
-		sys.start_measure,
-		bar_x,
-		bar_w,
-		space,
-		part.transpose.diatonic,
-		part.transpose.chromatic,
-		disp_transposed,
+		layout,
 		atlas,
-		right_inset,
-		left_inset,
+		sn.part_idx,
+		sn.staff_idx,
+		sys_idx,
+		sn.measure_idx,
 	)
-	d_to_w, c_to_w, written_key := theory.effective_transposition(
-		part.transpose,
-		sm.meta.key_sig,
-		disp_transposed,
-	)
-	cap := theory.measure_capacity(sm.meta)
+	d_to_w, c_to_w, written_key := mf.d_to_written, mf.c_to_written, mf.written_key
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 	span_n := compute_voice_entry_spans(
 		voice.entries[:],
-		notes_x0,
-		usable_w,
+		mf.notes_x0,
+		mf.usable_w,
 		space,
-		cap,
+		mf.cap,
 		staff.clef,
 		written_key,
 		d_to_w,
@@ -1188,7 +1166,6 @@ draw_layout_overlay :: proc(
 	popup_target: Layout_Target = {},
 ) {
 	space := layout.space
-	disp_transposed := !s.concert_pitch
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 
 	border_thick := max(0.85, space * 0.16)
@@ -1397,35 +1374,8 @@ draw_layout_overlay :: proc(
 		for &part, p_idx in s.parts {
 			for &staff, s_idx in part.staves {
 				for m_idx in sys.start_measure ..< min(len(staff.measures), sys.end_measure) {
-					bx, bw := measure_x_and_w(layout, m_idx)
 					sm := &staff.measures[m_idx]
-					left_inset, right_inset := measure_barline_insets(
-						s,
-						m_idx,
-						sys.start_measure,
-						sys.end_measure,
-						space,
-					)
-					notes_x0, usable_w := staff_measure_notes_bounds(
-						&staff,
-						m_idx,
-						sys.start_measure,
-						bx,
-						bw,
-						space,
-						part.transpose.diatonic,
-						part.transpose.chromatic,
-						disp_transposed,
-						atlas,
-						right_inset,
-						left_inset,
-					)
-					d_to_written, c_to_written, written_key := theory.effective_transposition(
-						part.transpose,
-						sm.meta.key_sig,
-						disp_transposed,
-					)
-					cap := theory.measure_capacity(sm.meta)
+					mf := compute_staff_measure_frame(s, layout, atlas, p_idx, s_idx, sys_idx, m_idx)
 					beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
 					beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
 					top_center_y := staff_y + layout.line_thick * 0.5
@@ -1435,14 +1385,14 @@ draw_layout_overlay :: proc(
 						}
 						span_n := compute_voice_entry_spans(
 							voice.entries[:],
-							notes_x0,
-							usable_w,
+							mf.notes_x0,
+							mf.usable_w,
 							space,
-							cap,
+							mf.cap,
 							staff.clef,
-							written_key,
-							d_to_written,
-							c_to_written,
+							mf.written_key,
+							mf.d_to_written,
+							mf.c_to_written,
 							atlas,
 							spans[:],
 						)
@@ -1453,8 +1403,8 @@ draw_layout_overlay :: proc(
 							staff.clef,
 							top_center_y,
 							space,
-							d_to_written,
-							c_to_written,
+							mf.d_to_written,
+							mf.c_to_written,
 							atlas,
 							beam_stems[:span_n],
 							beam_segs[:],
@@ -1471,8 +1421,8 @@ draw_layout_overlay :: proc(
 								staff_y,
 								layout.line_thick,
 								space,
-								d_to_written,
-								c_to_written,
+								mf.d_to_written,
+								mf.c_to_written,
 								beam_stems[e_idx],
 							)
 							is_dragged :=
