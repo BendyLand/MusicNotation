@@ -235,6 +235,9 @@ format_int_glyphs :: proc(value: int, buf: ^[16]int) -> int {
 }
 
 glyph_advance :: proc(atlas: ^Glyph_Atlas, cp: rune, em_size: f32) -> f32 {
+	if atlas == nil {
+		return 0
+	}
 	if g, ok := atlas.glyphs[cp]; ok {
 		return g.advance * em_size
 	}

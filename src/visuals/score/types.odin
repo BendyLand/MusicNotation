@@ -9,6 +9,7 @@ MAX_SYSTEMS             :: 64
 MAX_MEASURES            :: 256
 MAX_VOICE_ENTRIES       :: 128
 MAX_BEAM_SEGMENTS       :: 256
+MAX_MEASURE_DIVISIONS   :: 128
 
 // ---------------------------------------------------------------------------
 // Enums (zero struct dependencies)
@@ -78,14 +79,6 @@ Score_Layout :: struct {
 	system_count:   int,
 	measure_x:      [MAX_MEASURES]f32,
 	measure_w:      [MAX_MEASURES]f32,
-}
-
-Selection :: struct {
-	active:        bool,
-	start_staff:   int, // flat staff index across all parts (inclusive)
-	end_staff:     int, // inclusive
-	start_measure: int, // inclusive
-	end_measure:   int, // inclusive
 }
 
 Playhead :: struct {
@@ -203,6 +196,16 @@ Erase_Target :: struct {
 // ---------------------------------------------------------------------------
 // Theory & document model structs (strictly bottom-up)
 // ---------------------------------------------------------------------------
+
+Selection :: struct {
+	active:        bool,
+	start_staff:   int,             // flat staff index across all parts (inclusive)
+	end_staff:     int,             // inclusive
+	start_measure: int,             // inclusive
+	end_measure:   int,             // inclusive
+	start_beat:    theory.Rational, // inclusive beat offset within start_measure
+	end_beat:      theory.Rational, // exclusive beat offset within end_measure (<= 0 defaults to full end_measure)
+}
 
 Editor_Tool :: struct {
 	mode:         Edit_Mode,

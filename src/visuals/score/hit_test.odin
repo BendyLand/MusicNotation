@@ -15,6 +15,40 @@ select_all_measures :: proc(s: ^Score) -> Selection {
 		end_staff     = staves - 1,
 		start_measure = 0,
 		end_measure   = bars - 1,
+		start_beat    = {0, 1},
+		end_beat      = measure_effective_capacity(s, bars - 1, 0, staves - 1),
+	}
+}
+
+union_selections :: proc(s: ^Score, a, b: Selection) -> Selection {
+	if !a.active {
+		return b
+	}
+	if !b.active {
+		return a
+	}
+	a_sb, a_eb := selection_beat_bounds(s, a)
+	b_sb, b_eb := selection_beat_bounds(s, b)
+	start_m := a.start_measure
+	start_b := a_sb
+	if compare_dynamic_pos(b.start_measure, b_sb, start_m, start_b) < 0 {
+		start_m = b.start_measure
+		start_b = b_sb
+	}
+	end_m := a.end_measure
+	end_b := a_eb
+	if compare_dynamic_pos(b.end_measure, b_eb, end_m, end_b) > 0 {
+		end_m = b.end_measure
+		end_b = b_eb
+	}
+	return Selection {
+		active        = true,
+		start_staff   = min(a.start_staff, b.start_staff),
+		end_staff     = max(a.end_staff, b.end_staff),
+		start_measure = start_m,
+		end_measure   = end_m,
+		start_beat    = start_b,
+		end_beat      = end_b,
 	}
 }
 
@@ -62,22 +96,96 @@ locate_measure_at_world :: proc(
 	return -1, 0, 0, 0, 0, 0.0, false
 }
 
-hit_test_measure :: proc(s: ^Score, layout: ^Score_Layout, world_pos: [2]f32) -> Selection {
-	_, _, _, flat_staff, measure_idx, _, ok := locate_measure_at_world(
+hit_test_measure :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	world_pos: [2]f32,
+	atlas: ^layer.Glyph_Atlas = nil,
+) -> Selection {
+	space := layout.space
+	pad_above := space * 2.1
+	pad_below := space * 3.35
+	hit_sys := -1
+	hit_flat_staff := -1
+	hit_measure := -1
+	for s_i in 0 ..< layout.system_count {
+		sys := layout.systems[s_i]
+		if world_pos.x < sys.music_x0 || world_pos.x > s.page.margin_left + sys.staff_w {
+			continue
+		}
+		m_hit := -1
+		for m in sys.start_measure ..< sys.end_measure {
+			bx, bw := measure_x_and_w(layout, m)
+			if world_pos.x >= bx && world_pos.x <= bx + bw {
+				m_hit = m
+				break
+			}
+		}
+		if m_hit < 0 || m_hit >= sys.end_measure {
+			continue
+		}
+		cur_y := sys.y
+		flat_s := 0
+		for &part in s.parts {
+			for &staff in part.staves {
+				if m_hit < len(staff.measures) &&
+				   world_pos.y >= cur_y - pad_above &&
+				   world_pos.y <= cur_y + layout.staff_h + pad_below {
+					hit_sys = s_i
+					hit_flat_staff = flat_s
+					hit_measure = m_hit
+					break
+				}
+				cur_y += layout.staff_step_y
+				flat_s += 1
+			}
+			if hit_sys >= 0 {
+				break
+			}
+		}
+		if hit_sys >= 0 {
+			break
+		}
+	}
+	if hit_sys < 0 {
+		return {}
+	}
+
+	beats: [MAX_MEASURE_DIVISIONS]theory.Rational
+	xs: [MAX_MEASURE_DIVISIONS]f32
+	div_cnt := compute_measure_division_beats(
+		s,
+		hit_measure,
+		hit_flat_staff,
+		hit_flat_staff,
+		beats[:],
+	)
+	compute_measure_division_xs(
 		s,
 		layout,
-		world_pos,
-		layout.space * 3.0,
+		atlas,
+		hit_sys,
+		hit_measure,
+		hit_flat_staff,
+		hit_flat_staff,
+		beats[:div_cnt + 1],
+		xs[:div_cnt + 1],
 	)
-	if !ok {
-		return {}
+	chosen := max(0, div_cnt - 1)
+	for d in 0 ..< div_cnt {
+		if world_pos.x <= xs[d + 1] {
+			chosen = d
+			break
+		}
 	}
 	return Selection {
 		active        = true,
-		start_staff   = flat_staff,
-		end_staff     = flat_staff,
-		start_measure = measure_idx,
-		end_measure   = measure_idx,
+		start_staff   = hit_flat_staff,
+		end_staff     = hit_flat_staff,
+		start_measure = hit_measure,
+		end_measure   = hit_measure,
+		start_beat    = beats[chosen],
+		end_beat      = beats[chosen + 1],
 	}
 }
 
@@ -85,20 +193,29 @@ select_measures_in_rect :: proc(
 	s: ^Score,
 	layout: ^Score_Layout,
 	rx, ry, rw, rh: f32,
+	atlas: ^layer.Glyph_Atlas = nil,
 ) -> Selection {
-	world_r := layer.Rect{x = rx, y = ry, w = rw, h = rh}
-	found := false
+	world_r := layer.Rect {
+		x = rx,
+		y = ry,
+		w = max(rw, 0.1),
+		h = max(rh, 0.1),
+	}
+	space := layout.space
+	pad_above := space * 0.4
+	pad_below := space * 2.8
+
+	// Pass 1: find all staves overlapped by the marquee rectangle
+	found_staff := false
 	min_s := max(int)
 	max_s := -1
-	min_m := max(int)
-	max_m := -1
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
 		sys_rect := layer.Rect {
 			x = sys.music_x0,
-			y = sys.y,
+			y = sys.y - pad_above,
 			w = max(0.0, (s.page.margin_left + sys.staff_w) - sys.music_x0),
-			h = layout.system_h,
+			h = layout.system_h + pad_above + pad_below,
 		}
 		if !layer.rects_overlap(world_r, sys_rect) {
 			continue
@@ -111,16 +228,15 @@ select_measures_in_rect :: proc(
 					bx, bw := measure_x_and_w(layout, m_idx)
 					bar_r := layer.Rect {
 						x = bx,
-						y = staff_y,
+						y = staff_y - pad_above,
 						w = bw,
-						h = layout.staff_h,
+						h = layout.staff_h + pad_above + pad_below,
 					}
 					if layer.rects_overlap(world_r, bar_r) {
-						found = true
+						found_staff = true
 						min_s = min(min_s, flat_s)
 						max_s = max(max_s, flat_s)
-						min_m = min(min_m, m_idx)
-						max_m = max(max_m, m_idx)
+						break
 					}
 				}
 				staff_y += layout.staff_step_y
@@ -128,7 +244,59 @@ select_measures_in_rect :: proc(
 			}
 		}
 	}
-	if !found {
+	if !found_staff {
+		return {}
+	}
+
+	// Pass 2: subdivide each overlapped measure using the finest union division across [min_s, max_s]
+	found_div := false
+	min_m := max(int)
+	min_beat := theory.Rational{0, 1}
+	max_m := -1
+	max_beat := theory.Rational{0, 1}
+	beats: [MAX_MEASURE_DIVISIONS]theory.Rational
+	xs: [MAX_MEASURE_DIVISIONS]f32
+
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		band_y0 := sys.y + f32(min_s) * layout.staff_step_y - pad_above
+		band_y1 := sys.y + f32(max_s) * layout.staff_step_y + layout.staff_h + pad_below
+		if world_r.y + world_r.h <= band_y0 || world_r.y >= band_y1 {
+			continue
+		}
+		for m_idx in sys.start_measure ..< sys.end_measure {
+			bx, bw := measure_x_and_w(layout, m_idx)
+			if world_r.x + world_r.w <= bx || world_r.x >= bx + bw {
+				continue
+			}
+			div_cnt := compute_measure_division_beats(s, m_idx, min_s, max_s, beats[:])
+			compute_measure_division_xs(
+				s,
+				layout,
+				atlas,
+				sys_idx,
+				m_idx,
+				min_s,
+				max_s,
+				beats[:div_cnt + 1],
+				xs[:div_cnt + 1],
+			)
+			for d in 0 ..< div_cnt {
+				if world_r.x + world_r.w > xs[d] && world_r.x < xs[d + 1] {
+					if !found_div || compare_dynamic_pos(m_idx, beats[d], min_m, min_beat) < 0 {
+						min_m = m_idx
+						min_beat = beats[d]
+					}
+					if !found_div || compare_dynamic_pos(m_idx, beats[d + 1], max_m, max_beat) > 0 {
+						max_m = m_idx
+						max_beat = beats[d + 1]
+					}
+					found_div = true
+				}
+			}
+		}
+	}
+	if !found_div {
 		return {}
 	}
 	return Selection {
@@ -137,6 +305,8 @@ select_measures_in_rect :: proc(
 		end_staff     = max_s,
 		start_measure = min_m,
 		end_measure   = max_m,
+		start_beat    = min_beat,
+		end_beat      = max_beat,
 	}
 }
 

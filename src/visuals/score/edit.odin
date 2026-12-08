@@ -34,16 +34,107 @@ toggle_concert_pitch :: proc(s: ^Score) -> bool {
 }
 
 clear_selection :: proc(s: ^Score, sel: Selection) -> bool {
-	if !sel.active {
+	return clear_selection_range(s, sel)
+}
+
+step_selection_horizontal :: proc(
+	s: ^Score,
+	sel: ^Selection,
+	dir: int,
+	extend: bool = false,
+) -> bool {
+	if !sel.active || dir == 0 {
 		return false
 	}
-	return clear_measures_range(
-		s,
-		sel.start_staff,
-		sel.end_staff,
-		sel.start_measure,
-		sel.end_measure,
-	)
+	total_bars := measure_count(s)
+	total_staves := total_staff_count(s)
+	if total_bars <= 0 || total_staves <= 0 {
+		return false
+	}
+	s_lo := clamp(sel.start_staff, 0, total_staves - 1)
+	s_hi := clamp(sel.end_staff, s_lo, total_staves - 1)
+	m_lo := clamp(sel.start_measure, 0, total_bars - 1)
+	m_hi := clamp(sel.end_measure, m_lo, total_bars - 1)
+	start_b, end_b := selection_beat_bounds(s, sel^)
+	beats: [MAX_MEASURE_DIVISIONS]theory.Rational
+
+	if dir > 0 {
+		div_cnt := compute_measure_division_beats(s, m_hi, s_lo, s_hi, beats[:])
+		found_idx := -1
+		for i in 1 ..= div_cnt {
+			if theory.rational_cmp(beats[i], end_b) > 0 {
+				found_idx = i
+				break
+			}
+		}
+		next_m := m_hi
+		seg_b0 := theory.Rational{0, 1}
+		seg_b1 := theory.Rational{0, 1}
+		if found_idx > 0 {
+			seg_b0 = beats[found_idx - 1]
+			seg_b1 = beats[found_idx]
+		}
+		else {
+			if m_hi + 1 >= total_bars {
+				return false
+			}
+			next_m = m_hi + 1
+			next_cnt := compute_measure_division_beats(s, next_m, s_lo, s_hi, beats[:])
+			seg_b0 = beats[0]
+			seg_b1 = beats[min(1, next_cnt)]
+		}
+		if extend {
+			sel.start_measure = m_lo
+			sel.start_beat = start_b
+			sel.end_measure = next_m
+			sel.end_beat = seg_b1
+		}
+		else {
+			sel.start_measure = next_m
+			sel.end_measure = next_m
+			sel.start_beat = seg_b0
+			sel.end_beat = seg_b1
+		}
+		return true
+	}
+
+	div_cnt := compute_measure_division_beats(s, m_lo, s_lo, s_hi, beats[:])
+	found_idx := -1
+	for i := div_cnt - 1; i >= 0; i -= 1 {
+		if theory.rational_cmp(beats[i], start_b) < 0 {
+			found_idx = i
+			break
+		}
+	}
+	prev_m := m_lo
+	seg_b0 := theory.Rational{0, 1}
+	seg_b1 := theory.Rational{0, 1}
+	if found_idx >= 0 {
+		seg_b0 = beats[found_idx]
+		seg_b1 = beats[min(found_idx + 1, div_cnt)]
+	}
+	else {
+		if m_lo <= 0 {
+			return false
+		}
+		prev_m = m_lo - 1
+		prev_cnt := compute_measure_division_beats(s, prev_m, s_lo, s_hi, beats[:])
+		seg_b0 = beats[max(0, prev_cnt - 1)]
+		seg_b1 = beats[prev_cnt]
+	}
+	if extend {
+		sel.start_measure = prev_m
+		sel.start_beat = seg_b0
+		sel.end_measure = m_hi
+		sel.end_beat = end_b
+	}
+	else {
+		sel.start_measure = prev_m
+		sel.end_measure = prev_m
+		sel.start_beat = seg_b0
+		sel.end_beat = seg_b1
+	}
+	return true
 }
 
 add_measure_at_selection :: proc(s: ^Score, sel: ^Selection) -> bool {
@@ -54,6 +145,8 @@ add_measure_at_selection :: proc(s: ^Score, sel: ^Selection) -> bool {
 	if sel.active {
 		sel.start_measure = target_idx
 		sel.end_measure = target_idx
+		sel.start_beat = {0, 1}
+		sel.end_beat = measure_effective_capacity(s, target_idx, sel.start_staff, sel.end_staff)
 	}
 	return true
 }
@@ -84,6 +177,8 @@ remove_measures_at_selection :: proc(s: ^Score, sel: ^Selection) -> bool {
 	clamped := clamp(m_lo, 0, max(0, new_total - 1))
 	sel.start_measure = clamped
 	sel.end_measure = clamped
+	sel.start_beat = {0, 1}
+	sel.end_beat = measure_effective_capacity(s, clamped, sel.start_staff, sel.end_staff)
 	return true
 }
 
@@ -283,17 +378,18 @@ toggle_system_lock :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool
 }
 
 pop_entry_at_world :: proc(s: ^Score, layout: ^Score_Layout, world_pos: [2]f32) -> bool {
-	sel := hit_test_measure(s, layout, world_pos)
-	if !sel.active {
-		return false
-	}
-	part_idx, staff_idx, ok := staff_at_flat_index(s, sel.start_staff)
+	_, part_idx, staff_idx, _, measure_idx, _, ok := locate_measure_at_world(
+		s,
+		layout,
+		world_pos,
+		layout.space * 3.0,
+	)
 	if !ok ||
-	   sel.start_measure < 0 ||
-	   sel.start_measure >= len(s.parts[part_idx].staves[staff_idx].measures) {
+	   measure_idx < 0 ||
+	   measure_idx >= len(s.parts[part_idx].staves[staff_idx].measures) {
 		return false
 	}
-	sm := &s.parts[part_idx].staves[staff_idx].measures[sel.start_measure]
+	sm := &s.parts[part_idx].staves[staff_idx].measures[measure_idx]
 	return pop_last_entry(sm)
 }
 
@@ -1154,6 +1250,26 @@ upsert_staff_dynamic :: proc(
 	return true
 }
 
+@(private = "file")
+dynamic_overlaps_range :: proc(
+	dm: theory.Dynamic_Mark,
+	m_lo: int,
+	start_b: theory.Rational,
+	m_hi: int,
+	end_b: theory.Rational,
+) -> bool {
+	if !theory.dynamic_is_spanner(dm.kind) {
+		return(
+			compare_dynamic_pos(dm.start_measure, dm.start_beat, m_lo, start_b) >= 0 &&
+			compare_dynamic_pos(dm.start_measure, dm.start_beat, m_hi, end_b) < 0
+		)
+	}
+	return(
+		compare_dynamic_pos(dm.end_measure, dm.end_beat, m_lo, start_b) > 0 &&
+		compare_dynamic_pos(dm.start_measure, dm.start_beat, m_hi, end_b) < 0
+	)
+}
+
 clear_selection_dynamics :: proc(s: ^Score, sel: Selection) -> bool {
 	if !sel.active {
 		return false
@@ -1164,14 +1280,14 @@ clear_selection_dynamics :: proc(s: ^Score, sel: Selection) -> bool {
 	}
 	m_lo := clamp(sel.start_measure, 0, total - 1)
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	start_b, end_b := selection_beat_bounds(s, sel)
 	changed := false
 	flat_s := 0
 	for &part in s.parts {
 		for &staff in part.staves {
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				for i := len(staff.dynamics) - 1; i >= 0; i -= 1 {
-					dm := staff.dynamics[i]
-					if dm.start_measure >= m_lo && dm.start_measure <= m_hi {
+					if dynamic_overlaps_range(staff.dynamics[i], m_lo, start_b, m_hi, end_b) {
 						ordered_remove(&staff.dynamics, i)
 						changed = true
 					}
@@ -1200,6 +1316,7 @@ apply_selection_dynamic :: proc(
 	}
 	m_lo := clamp(sel.start_measure, 0, total - 1)
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	start_b, end_b := selection_beat_bounds(s, sel)
 	changed := false
 	flat_s := 0
 	for &part in s.parts {
@@ -1215,16 +1332,12 @@ apply_selection_dynamic :: proc(
 			if !in_sel || (whole_grand_selected && st_idx > 0) {
 				continue
 			}
-			end_cap := theory.Rational{4, 4}
-			if m_hi < len(staff.measures) {
-				end_cap = theory.measure_capacity(staff.measures[m_hi].meta)
-			}
 			dm := theory.Dynamic_Mark {
 				kind          = kind,
 				start_measure = m_lo,
-				start_beat    = {0, 1},
+				start_beat    = start_b,
 				end_measure   = theory.dynamic_is_spanner(kind) ? m_hi : m_lo,
-				end_beat      = theory.dynamic_is_spanner(kind) ? end_cap : theory.Rational{0, 1},
+				end_beat      = theory.dynamic_is_spanner(kind) ? end_b : start_b,
 			}
 			if upsert_staff_dynamic(&staff, dm, true) {
 				changed = true
@@ -1238,13 +1351,19 @@ selection_dynamic_preview :: proc(s: ^Score, sel: Selection) -> theory.Dynamic_K
 	if !sel.active {
 		return .None
 	}
+	total := measure_count(s)
+	if total <= 0 {
+		return .None
+	}
+	m_lo := clamp(sel.start_measure, 0, total - 1)
+	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	start_b, end_b := selection_beat_bounds(s, sel)
 	flat_s := 0
 	for &part in s.parts {
 		for &staff in part.staves {
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				for dm in staff.dynamics {
-					if dm.start_measure >= sel.start_measure &&
-					   dm.start_measure <= sel.end_measure {
+					if dynamic_overlaps_range(dm, m_lo, start_b, m_hi, end_b) {
 						return dm.kind
 					}
 				}
@@ -1470,6 +1589,7 @@ clear_selection_articulations :: proc(s: ^Score, sel: Selection) -> bool {
 	}
 	m_lo := clamp(sel.start_measure, 0, total - 1)
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	start_b, end_b := selection_beat_bounds(s, sel)
 	changed := false
 	flat_s := 0
 	for &part in s.parts {
@@ -1477,11 +1597,15 @@ clear_selection_articulations :: proc(s: ^Score, sel: Selection) -> bool {
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
 					for &voice in staff.measures[m].voices {
+						cur := theory.Rational{0, 1}
 						for &entry in voice.entries {
-							if entry.articulation != .None {
+							if compare_dynamic_pos(m, cur, m_lo, start_b) >= 0 &&
+							   compare_dynamic_pos(m, cur, m_hi, end_b) < 0 &&
+							   entry.articulation != .None {
 								entry.articulation = .None
 								changed = true
 							}
+							cur = theory.rational_add(cur, entry.duration)
 						}
 					}
 				}
@@ -1509,6 +1633,7 @@ apply_selection_articulation :: proc(
 	}
 	m_lo := clamp(sel.start_measure, 0, total - 1)
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	start_b, end_b := selection_beat_bounds(s, sel)
 	changed := false
 	flat_s := 0
 	for &part in s.parts {
@@ -1516,11 +1641,16 @@ apply_selection_articulation :: proc(
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
 					for &voice in staff.measures[m].voices {
+						cur := theory.Rational{0, 1}
 						for &entry in voice.entries {
-							if len(entry.notes) > 0 && entry.articulation != kind {
+							if compare_dynamic_pos(m, cur, m_lo, start_b) >= 0 &&
+							   compare_dynamic_pos(m, cur, m_hi, end_b) < 0 &&
+							   len(entry.notes) > 0 &&
+							   entry.articulation != kind {
 								entry.articulation = kind
 								changed = true
 							}
+							cur = theory.rational_add(cur, entry.duration)
 						}
 					}
 				}

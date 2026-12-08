@@ -363,7 +363,16 @@ open_dynamics_picker_menu :: proc(
 			cur_dyn = sel_dyn
 		}
 		if sel.start_measure == sel.end_measure {
-			title_str = fmt.bprintf(title_buf[:], "Dynamics (Bar %d)", sel.start_measure + 1)
+			if score.selection_is_submeasure(s, sel^) {
+				b_buf: [32]u8
+				sb, eb := score.selection_beat_bounds(s, sel^)
+				meta := score.measure_meta_at(s, sel.start_measure)
+				btag := theory.format_beat_range(b_buf[:], sb, eb, meta.time_sig)
+				title_str = fmt.bprintf(title_buf[:], "Dynamics (Bar %d, %s)", sel.start_measure + 1, btag)
+			}
+			else {
+				title_str = fmt.bprintf(title_buf[:], "Dynamics (Bar %d)", sel.start_measure + 1)
+			}
 		}
 		else {
 			title_str = fmt.bprintf(
@@ -424,7 +433,16 @@ open_articulation_picker_menu :: proc(
 	else if has_sel {
 		cur_art = score.selection_articulation_preview(s, sel^)
 		if sel.start_measure == sel.end_measure {
-			title_str = fmt.bprintf(title_buf[:], "Articulations (Bar %d)", sel.start_measure + 1)
+			if score.selection_is_submeasure(s, sel^) {
+				b_buf: [32]u8
+				sb, eb := score.selection_beat_bounds(s, sel^)
+				meta := score.measure_meta_at(s, sel.start_measure)
+				btag := theory.format_beat_range(b_buf[:], sb, eb, meta.time_sig)
+				title_str = fmt.bprintf(title_buf[:], "Articulations (Bar %d, %s)", sel.start_measure + 1, btag)
+			}
+			else {
+				title_str = fmt.bprintf(title_buf[:], "Articulations (Bar %d)", sel.start_measure + 1)
+			}
 		}
 		else {
 			title_str = fmt.bprintf(
@@ -776,11 +794,21 @@ handle_editor_event :: proc(
 				populate_selected_note_preview(s, tool.sel_note, &res)
 				res.redraw = true
 			}
+			else if tool.mode == .Select &&
+			        sel.active &&
+			        score.step_selection_horizontal(s, sel, -1, e.shift) {
+				res.redraw = true
+			}
 		case .Right:
 			if tool.mode == .Note_Select &&
 			   tool.sel_note.active &&
 			   score.step_selected_note_horizontal(s, &tool.sel_note, 1) {
 				populate_selected_note_preview(s, tool.sel_note, &res)
+				res.redraw = true
+			}
+			else if tool.mode == .Select &&
+			        sel.active &&
+			        score.step_selection_horizontal(s, sel, 1, e.shift) {
 				res.redraw = true
 			}
 		case .Down:
@@ -1128,7 +1156,10 @@ handle_editor_event :: proc(
 					drag.marquee = false
 					drag.press_pos = {e.x, e.y}
 					drag.cur_pos = {e.x, e.y}
-					next_sel := score.hit_test_measure(s, &layout, world)
+					next_sel := score.hit_test_measure(s, &layout, world, &fonts.music)
+					if win.shift_held() && sel.active && next_sel.active {
+						next_sel = score.union_selections(s, sel^, next_sel)
+					}
 					if next_sel != sel^ {
 						sel^ = next_sel
 						res.redraw = true
@@ -1384,6 +1415,7 @@ handle_editor_event :: proc(
 						min(p0.y, p1.y),
 						abs(p1.x - p0.x),
 						abs(p1.y - p0.y),
+						&fonts.music,
 					)
 					res.redraw = true
 				}

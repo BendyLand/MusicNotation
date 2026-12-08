@@ -274,6 +274,164 @@ selected_note_articulation :: proc(s: ^Score, sn: Selected_Note) -> theory.Artic
 	return .None
 }
 
+compare_dynamic_pos :: proc(
+	m0: int,
+	b0: theory.Rational,
+	m1: int,
+	b1: theory.Rational,
+) -> int {
+	if m0 < m1 {
+		return -1
+	}
+	if m0 > m1 {
+		return 1
+	}
+	return theory.rational_cmp(b0, b1)
+}
+
+measure_effective_capacity :: proc(
+	s: ^Score,
+	m_idx: int,
+	s_lo: int = 0,
+	s_hi: int = max(int) - 1,
+) -> theory.Rational {
+	cap := theory.measure_capacity(measure_meta_at(s, m_idx))
+	flat_s := 0
+	for &part in s.parts {
+		for &staff in part.staves {
+			if flat_s >= s_lo && flat_s <= s_hi && m_idx >= 0 && m_idx < len(staff.measures) {
+				sm := &staff.measures[m_idx]
+				m_cap := theory.measure_capacity(sm.meta)
+				if theory.rational_cmp(m_cap, cap) > 0 {
+					cap = m_cap
+				}
+				for &voice in sm.voices {
+					used := theory.voice_duration_sum(voice.entries[:])
+					if theory.rational_cmp(used, cap) > 0 {
+						cap = used
+					}
+				}
+			}
+			flat_s += 1
+		}
+	}
+	return theory.rational_reduce(cap)
+}
+
+selection_beat_bounds :: proc(
+	s: ^Score,
+	sel: Selection,
+) -> (
+	start_beat, end_beat: theory.Rational,
+) {
+	start_beat =
+		(sel.start_beat.den > 0 && sel.start_beat.num > 0) ? theory.rational_reduce(sel.start_beat) : theory.Rational{0, 1}
+	end_cap := measure_effective_capacity(s, sel.end_measure, sel.start_staff, sel.end_staff)
+	if sel.end_beat.den <= 0 || sel.end_beat.num <= 0 {
+		end_beat = end_cap
+	}
+	else {
+		end_beat = theory.rational_reduce(sel.end_beat)
+		if theory.rational_cmp(end_beat, end_cap) > 0 {
+			end_beat = end_cap
+		}
+	}
+	if sel.start_measure == sel.end_measure && theory.rational_cmp(end_beat, start_beat) <= 0 {
+		start_beat = {0, 1}
+		end_beat = end_cap
+	}
+	return start_beat, end_beat
+}
+
+selection_is_submeasure :: proc(s: ^Score, sel: Selection) -> bool {
+	if !sel.active {
+		return false
+	}
+	sb, eb := selection_beat_bounds(s, sel)
+	end_cap := measure_effective_capacity(s, sel.end_measure, sel.start_staff, sel.end_staff)
+	return sb.num > 0 || theory.rational_cmp(eb, end_cap) < 0
+}
+
+@(private = "file")
+insert_division_beat :: proc(
+	beats: []theory.Rational,
+	cnt: ^int,
+	raw_b, cap: theory.Rational,
+) {
+	b := theory.rational_reduce(raw_b)
+	if b.num < 0 || b.den <= 0 || theory.rational_cmp(b, cap) > 0 {
+		return
+	}
+	pos := 0
+	for pos < cnt^ {
+		cmp := theory.rational_cmp(beats[pos], b)
+		if cmp == 0 {
+			return
+		}
+		if cmp > 0 {
+			break
+		}
+		pos += 1
+	}
+	if cnt^ >= len(beats) {
+		return
+	}
+	for j := cnt^; j > pos; j -= 1 {
+		beats[j] = beats[j - 1]
+	}
+	beats[pos] = b
+	cnt^ += 1
+}
+
+// Computes the sorted unique event boundary beats [0, ..., cap] for `m_idx` across staves
+// `s_lo ..= s_hi`, splitting directly at voice entry onsets/ends and dynamic start/end beats.
+// Returns the number of atomic sections (>= 1), writing `div_count + 1` boundaries to `out_beats`.
+compute_measure_division_beats :: proc(
+	s: ^Score,
+	m_idx, s_lo, s_hi: int,
+	out_beats: []theory.Rational,
+) -> int {
+	if len(out_beats) < 2 {
+		return 0
+	}
+	total_staves := max(1, total_staff_count(s))
+	lo_s := clamp(s_lo, 0, total_staves - 1)
+	hi_s := clamp(s_hi, lo_s, total_staves - 1)
+	cap := measure_effective_capacity(s, m_idx, lo_s, hi_s)
+
+	cnt := 0
+	insert_division_beat(out_beats, &cnt, {0, 1}, cap)
+	insert_division_beat(out_beats, &cnt, cap, cap)
+
+	flat_s := 0
+	for &part in s.parts {
+		for &staff in part.staves {
+			if flat_s >= lo_s && flat_s <= hi_s {
+				if m_idx >= 0 && m_idx < len(staff.measures) {
+					for &voice in staff.measures[m_idx].voices {
+						cur := theory.Rational{0, 1}
+						for &entry in voice.entries {
+							insert_division_beat(out_beats, &cnt, cur, cap)
+							cur = theory.rational_add(cur, entry.duration)
+							insert_division_beat(out_beats, &cnt, cur, cap)
+						}
+					}
+				}
+				for dm in staff.dynamics {
+					if dm.start_measure == m_idx {
+						insert_division_beat(out_beats, &cnt, dm.start_beat, cap)
+					}
+					if theory.dynamic_is_spanner(dm.kind) && dm.end_measure == m_idx {
+						insert_division_beat(out_beats, &cnt, dm.end_beat, cap)
+					}
+				}
+			}
+			flat_s += 1
+		}
+	}
+	return max(1, cnt - 1)
+}
+
 selection_articulation_preview :: proc(s: ^Score, sel: Selection) -> theory.Articulation_Kind {
 	if !sel.active {
 		return .None
@@ -284,16 +442,22 @@ selection_articulation_preview :: proc(s: ^Score, sel: Selection) -> theory.Arti
 	}
 	m_lo := clamp(sel.start_measure, 0, total - 1)
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	start_b, end_b := selection_beat_bounds(s, sel)
 	flat_s := 0
 	for &part in s.parts {
 		for &staff in part.staves {
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
 					for &voice in staff.measures[m].voices {
+						cur := theory.Rational{0, 1}
 						for &entry in voice.entries {
-							if len(entry.notes) > 0 && entry.articulation != .None {
+							if compare_dynamic_pos(m, cur, m_lo, start_b) >= 0 &&
+							   compare_dynamic_pos(m, cur, m_hi, end_b) < 0 &&
+							   len(entry.notes) > 0 &&
+							   entry.articulation != .None {
 								return entry.articulation
 							}
+							cur = theory.rational_add(cur, entry.duration)
 						}
 					}
 				}
@@ -331,21 +495,6 @@ lookup_dynamic :: proc(
 		return nil, false
 	}
 	return &staff.dynamics[dynamic_idx], true
-}
-
-compare_dynamic_pos :: proc(
-	m0: int,
-	b0: theory.Rational,
-	m1: int,
-	b1: theory.Rational,
-) -> int {
-	if m0 < m1 {
-		return -1
-	}
-	if m0 > m1 {
-		return 1
-	}
-	return theory.rational_cmp(b0, b1)
 }
 
 resolve_dynamic_drag_mark :: proc(
@@ -633,6 +782,102 @@ clear_measures_range :: proc(
 					if dm.start_measure >= start_measure && dm.start_measure <= end_measure {
 						ordered_remove(&staff.dynamics, d_i)
 						changed = true
+					}
+				}
+			}
+			flat_s += 1
+		}
+	}
+	return changed
+}
+
+clear_selection_range :: proc(s: ^Score, sel: Selection) -> bool {
+	if !sel.active {
+		return false
+	}
+	total := measure_count(s)
+	if total <= 0 {
+		return false
+	}
+	m_lo := clamp(sel.start_measure, 0, total - 1)
+	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	start_b, end_b := selection_beat_bounds(s, sel)
+	end_cap := measure_effective_capacity(s, m_hi, sel.start_staff, sel.end_staff)
+	full_range := start_b.num <= 0 && theory.rational_cmp(end_b, end_cap) >= 0
+
+	changed := false
+	flat_s := 0
+	for &part in s.parts {
+		for &staff in part.staves {
+			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
+				bar_lo := clamp(m_lo, 0, len(staff.measures))
+				bar_hi := clamp(m_hi + 1, bar_lo, len(staff.measures))
+				for m_idx in bar_lo ..< bar_hi {
+					sm := &staff.measures[m_idx]
+					cap := theory.measure_capacity(sm.meta)
+					lo_b := (m_idx == m_lo) ? start_b : theory.Rational{0, 1}
+					hi_b := (m_idx == m_hi) ? end_b : cap
+					if lo_b.num <= 0 && theory.rational_cmp(hi_b, cap) >= 0 {
+						if len(sm.voices) > 0 {
+							clear_measure(sm)
+							changed = true
+						}
+					}
+					else if len(sm.voices) > 0 {
+						all_empty := true
+						for &v in sm.voices {
+							cur := theory.Rational{0, 1}
+							v_changed := false
+							for &entry in v.entries {
+								next := theory.rational_add(cur, entry.duration)
+								if theory.rational_cmp(cur, lo_b) >= 0 &&
+								   theory.rational_cmp(next, hi_b) <= 0 {
+									if len(entry.notes) > 0 ||
+									   entry.articulation != .None ||
+									   abs(entry.x_offset) >= 0.0005 {
+										clear(&entry.notes)
+										entry.articulation = .None
+										entry.x_offset = 0.0
+										v_changed = true
+									}
+								}
+								cur = next
+							}
+							if v_changed {
+								for len(v.entries) > 0 && len(v.entries[len(v.entries) - 1].notes) == 0 {
+									last := pop(&v.entries)
+									delete(last.notes)
+								}
+								changed = true
+							}
+							if len(v.entries) > 0 {
+								all_empty = false
+							}
+						}
+						if all_empty {
+							clear_measure(sm)
+						}
+					}
+				}
+
+				for d_i := len(staff.dynamics) - 1; d_i >= 0; d_i -= 1 {
+					dm := staff.dynamics[d_i]
+					if !theory.dynamic_is_spanner(dm.kind) {
+						if compare_dynamic_pos(dm.start_measure, dm.start_beat, m_lo, start_b) >= 0 &&
+						   compare_dynamic_pos(dm.start_measure, dm.start_beat, m_hi, end_b) < 0 {
+							ordered_remove(&staff.dynamics, d_i)
+							changed = true
+						}
+					}
+					else {
+						contained :=
+							compare_dynamic_pos(dm.start_measure, dm.start_beat, m_lo, start_b) >= 0 &&
+							compare_dynamic_pos(dm.end_measure, dm.end_beat, m_hi, end_b) <= 0
+						full_bar_start := full_range && dm.start_measure >= m_lo && dm.start_measure <= m_hi
+						if contained || full_bar_start {
+							ordered_remove(&staff.dynamics, d_i)
+							changed = true
+						}
 					}
 				}
 			}

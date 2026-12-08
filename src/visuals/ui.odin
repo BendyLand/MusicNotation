@@ -655,11 +655,46 @@ draw_ui :: proc(
 	}
 	else if sel.active {
 		lock_str := sys_locked ? " [Locked]" : ""
+		is_sub := score.selection_is_submeasure(s, sel)
+		beat_buf: [32]u8
+		beat_tag := ""
+		if is_sub && sel.start_measure == sel.end_measure {
+			sb, eb := score.selection_beat_bounds(s, sel)
+			meta := score.measure_meta_at(s, sel.start_measure)
+			beat_tag = theory.format_beat_range(beat_buf[:], sb, eb, meta.time_sig)
+		}
 		if sel.start_measure == sel.end_measure && sel.start_staff == sel.end_staff {
 			p_idx, _, p_ok := score.staff_at_flat_index(s, sel.start_staff)
 			part_name := p_ok ? s.parts[p_idx].name : ""
 			tr_tag := p_ok ? theory.transposition_tag(s.parts[p_idx].transpose) : ""
-			if len(tr_tag) > 0 {
+			if len(beat_tag) > 0 && len(tr_tag) > 0 {
+				status_str = fmt.bprintf(
+					status_buf[:],
+					"%s [%s]  |  Bar %d/%d, %s (%s, %s)%s  |  B: Barline  |  Space: Play  |  Del: Clear",
+					mode_str,
+					pitch_str,
+					sel.start_measure + 1,
+					total_bars,
+					beat_tag,
+					part_name,
+					tr_tag,
+					lock_str,
+				)
+			}
+			else if len(beat_tag) > 0 {
+				status_str = fmt.bprintf(
+					status_buf[:],
+					"%s [%s]  |  Bar %d/%d, %s (%s)%s  |  B: Barline  |  Space: Play  |  Del: Clear",
+					mode_str,
+					pitch_str,
+					sel.start_measure + 1,
+					total_bars,
+					beat_tag,
+					part_name,
+					lock_str,
+				)
+			}
+			else if len(tr_tag) > 0 {
 				status_str = fmt.bprintf(
 					status_buf[:],
 					"%s [%s]  |  Bar %d/%d (%s, %s)%s  |  B: Barline  |  Space: Play  |  Del: Clear",
@@ -684,6 +719,21 @@ draw_ui :: proc(
 					lock_str,
 				)
 			}
+		}
+		else if sel.start_measure == sel.end_measure && len(beat_tag) > 0 {
+			staff_cnt := sel.end_staff - sel.start_staff + 1
+			status_str = fmt.bprintf(
+				status_buf[:],
+				"%s [%s]  |  Bar %d/%d, %s (%d %s)%s  |  B: Barline  |  Space: Play  |  Del: Clear",
+				mode_str,
+				pitch_str,
+				sel.start_measure + 1,
+				total_bars,
+				beat_tag,
+				staff_cnt,
+				staff_cnt == 1 ? "staff" : "staves",
+				lock_str,
+			)
 		}
 		else {
 			staff_cnt := sel.end_staff - sel.start_staff + 1
@@ -741,7 +791,7 @@ draw_scene :: proc(
 	score.draw_score(win.scene_layer(scene, layer.LAYER_SCORE), s, &layout, fonts)
 
 	overlay := win.scene_layer(scene, layer.LAYER_OVERLAY)
-	score.draw_overlay(overlay, s, &layout, sel)
+	score.draw_overlay(overlay, s, &layout, sel, &fonts.music)
 	score.draw_playhead(overlay, s, &layout, &fonts.music, playhead)
 	if !wiz_open && tool.mode == .Layout {
 		hovered := score.Layout_Target{}

@@ -318,3 +318,27 @@ parse_bar :: proc(bar_text: string, voice: ^Voice) {
 		append(&voice.entries, entry)
 	}
 }
+
+format_beat_range :: proc(
+	buf: []u8,
+	start_beat, end_beat, time_sig: Rational,
+) -> string {
+	sb := rational_reduce(start_beat)
+	eb := rational_reduce(end_beat)
+	den := time_sig.den > 0 ? time_sig.den : 4
+	s_den := max(i32(1), sb.den)
+	e_den := max(i32(1), eb.den)
+	if (i64(sb.num) * i64(den)) % i64(s_den) == 0 &&
+	   (i64(eb.num) * i64(den)) % i64(e_den) == 0 {
+		b0 := int((i64(sb.num) * i64(den)) / i64(s_den)) + 1
+		b1 := int((i64(eb.num) * i64(den)) / i64(e_den))
+		if b1 <= b0 {
+			return fmt.bprintf(buf, "Beat %d", b0)
+		}
+		return fmt.bprintf(buf, "Beats %d-%d", b0, b1)
+	}
+	if sb.num <= 0 {
+		return fmt.bprintf(buf, "0..%d/%d", eb.num, e_den)
+	}
+	return fmt.bprintf(buf, "%d/%d..%d/%d", sb.num, s_den, eb.num, e_den)
+}

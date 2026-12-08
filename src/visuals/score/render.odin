@@ -149,6 +149,7 @@ draw_overlay :: proc(
 	s: ^Score,
 	layout: ^Score_Layout,
 	sel: Selection,
+	atlas: ^layer.Glyph_Atlas = nil,
 ) {
 	locked_sys: [MAX_SYSTEMS]bool
 	for sys_idx in 0 ..< layout.system_count {
@@ -202,22 +203,15 @@ draw_overlay :: proc(
 	}
 	s_lo := clamp(sel.start_staff, 0, staves - 1)
 	s_hi := clamp(sel.end_staff, s_lo, staves - 1)
-	m_lo := clamp(sel.start_measure, 0, layout.total_measures - 1)
-	m_hi := clamp(sel.end_measure, m_lo, layout.total_measures - 1)
 	for sys_idx in 0 ..< layout.system_count {
-		sys := layout.systems[sys_idx]
-		ov_lo := max(sys.start_measure, m_lo)
-		ov_hi := min(sys.end_measure - 1, m_hi)
-		if ov_lo > ov_hi {
+		x0, x1, ok := selection_system_x_span(s, layout, atlas, sys_idx, sel)
+		if !ok {
 			continue
 		}
-		x0, _ := measure_x_and_w(layout, ov_lo)
-		x1, w1 := measure_x_and_w(layout, ov_hi)
-		x := x0
-		w := (x1 + w1) - x0
+		sys := layout.systems[sys_idx]
 		y0 := sys.y + f32(s_lo) * layout.staff_step_y - 4.0
 		y1 := sys.y + f32(s_hi) * layout.staff_step_y + layout.staff_h + 4.0
-		layer.draw_rect(l, x, y0, w, y1 - y0, {0.20, 0.50, 0.95, 0.22})
+		layer.draw_rect(l, x0, y0, max(1.0, x1 - x0), y1 - y0, {0.20, 0.50, 0.95, 0.22})
 	}
 }
 
