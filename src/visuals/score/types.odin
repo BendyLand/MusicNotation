@@ -10,6 +10,7 @@ MAX_MEASURES            :: 256
 MAX_VOICE_ENTRIES       :: 128
 MAX_BEAM_SEGMENTS       :: 256
 MAX_MEASURE_DIVISIONS   :: 128
+MAX_HISTORY_STEPS       :: 128
 
 // ---------------------------------------------------------------------------
 // Enums (zero struct dependencies)
@@ -317,4 +318,20 @@ Score :: struct {
 	measure_weights: [dynamic]f32,
 	sys_widths:      [dynamic]f32,
 	concert_pitch:   bool,
+}
+
+History_Entry :: struct {
+	snapshot: Score,
+	sel:      Selection,
+	mode:     Edit_Mode,
+	sel_note: Selected_Note,
+}
+
+History :: struct {
+	undo_stack:     [dynamic]History_Entry,
+	redo_stack:     [dynamic]History_Entry,
+	pending:        History_Entry,
+	has_pending:    bool,
+	stroke_active:  bool,
+	stroke_mutated: bool,
 }

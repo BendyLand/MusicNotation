@@ -11,9 +11,11 @@ BTN_STEP_X     :: f32(32.0)
 BTN_GROUP_GAP  :: f32(10.0)
 BTN_DIVIDER_DX :: (BTN_GROUP_GAP - 1.0) * 0.5
 
-// Row 1 (13 buttons): Document, Playback, Edit Tools, Measures, System/Barline Layout, View & Export
+// Row 1 (14 buttons): Document, Undo/Redo, Playback, Edit Tools, Measures, System Layout, View & Export
 BTN_NEW_X       :: f32(8.0)
-BTN_PLAY_X      :: BTN_NEW_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_UNDO_X      :: BTN_NEW_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_REDO_X      :: BTN_UNDO_X + BTN_STEP_X
+BTN_PLAY_X      :: BTN_REDO_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_SELECT_X    :: BTN_PLAY_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_LAYOUT_X    :: BTN_SELECT_X + BTN_STEP_X
 BTN_ERASER_X    :: BTN_LAYOUT_X + BTN_STEP_X
@@ -22,21 +24,23 @@ BTN_REM_BAR_X   :: BTN_ADD_BAR_X + BTN_STEP_X
 BTN_PUSH_DOWN_X :: BTN_REM_BAR_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_PULL_UP_X   :: BTN_PUSH_DOWN_X + BTN_STEP_X
 BTN_LOCK_SYS_X  :: BTN_PULL_UP_X + BTN_STEP_X
-BTN_BARLINE_X   :: BTN_LOCK_SYS_X + BTN_STEP_X
-BTN_TRANSPOSE_X :: BTN_BARLINE_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_TRANSPOSE_X :: BTN_LOCK_SYS_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_EXPORT_X    :: BTN_TRANSPOSE_X + BTN_SIZE + BTN_GROUP_GAP
 
-// Row 2 (13 buttons): Note Durations, Rest, Augmentation Dot, Accidentals, Articulations & Dynamics
+// Row 2 (14 buttons): Note Durations, Rest, Augmentation Dot, Accidentals, Articulations, Dynamics & Barline
 BTN_NOTES_X0   :: f32(8.0)
 BTN_REST_X     :: BTN_NOTES_X0 + 6.0 * BTN_STEP_X
 BTN_DOT_X      :: BTN_REST_X + BTN_STEP_X
 BTN_ACC_X0     :: BTN_DOT_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_ARTIC_X    :: BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_DYNAMICS_X :: BTN_ARTIC_X + BTN_STEP_X
+BTN_BARLINE_X  :: BTN_DYNAMICS_X + BTN_STEP_X
 
 Toolbar_Action :: enum {
 	None,
 	New_Score,
+	Undo,
+	Redo,
 	Toggle_Playback,
 	Select_Mode,
 	Toggle_Layout_Mode,

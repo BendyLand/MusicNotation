@@ -15,6 +15,12 @@ toolbar_hit_test :: proc(mx, my: f32) -> Toolbar_Hit {
 		if hit(mx, BTN_NEW_X) {
 			return {action = .New_Score}
 		}
+		if hit(mx, BTN_UNDO_X) {
+			return {action = .Undo}
+		}
+		if hit(mx, BTN_REDO_X) {
+			return {action = .Redo}
+		}
 		if hit(mx, BTN_PLAY_X) {
 			return {action = .Toggle_Playback}
 		}
@@ -41,9 +47,6 @@ toolbar_hit_test :: proc(mx, my: f32) -> Toolbar_Hit {
 		}
 		if hit(mx, BTN_LOCK_SYS_X) {
 			return {action = .Toggle_System_Lock}
-		}
-		if hit(mx, BTN_BARLINE_X) {
-			return {action = .Open_Barline_Picker}
 		}
 		if hit(mx, BTN_TRANSPOSE_X) {
 			return {action = .Toggle_Concert_Pitch}
@@ -76,6 +79,9 @@ toolbar_hit_test :: proc(mx, my: f32) -> Toolbar_Hit {
 		}
 		if hit(mx, BTN_DYNAMICS_X) {
 			return {action = .Open_Dynamics_Picker}
+		}
+		if hit(mx, BTN_BARLINE_X) {
+			return {action = .Open_Barline_Picker}
 		}
 		return {}
 	}
@@ -332,7 +338,7 @@ open_barline_picker_menu :: proc(
 		&drag.popup,
 		title_str,
 		score.selection_barline_preview(s, sel^),
-		{BTN_BARLINE_X + BTN_SIZE * 0.5, BTN_ROW1_Y + BTN_SIZE + 4.0},
+		{BTN_BARLINE_X + BTN_SIZE * 0.5, BTN_ROW2_Y + BTN_SIZE + 4.0},
 		true,
 	)
 	return true
@@ -480,7 +486,38 @@ apply_system_layout_op :: proc(
 	return op(s, &layout, m_idx)
 }
 
-handle_editor_event :: proc(
+@(private = "file")
+execute_undo_or_redo :: proc(
+	is_redo: bool,
+	hist: ^score.History,
+	s: ^score.Score,
+	sel: ^score.Selection,
+	tool: ^score.Editor_Tool,
+	drag: ^Drag_State,
+) -> Editor_Event_Result {
+	res := Editor_Event_Result{}
+	if drag.layout.active {
+		score.cancel_layout_drag(s, &drag.layout)
+		score.history_discard_pending(hist)
+		res.redraw = true
+	}
+	else if hist != nil && hist.stroke_active {
+		score.history_end_stroke(hist)
+	}
+	reset_editor_interaction(s, drag)
+	applied := is_redo ? score.history_redo(hist, s, sel, tool) : score.history_undo(hist, s, sel, tool)
+	if applied {
+		if tool.mode == .Note_Select && tool.sel_note.active {
+			populate_selected_note_preview(s, tool.sel_note, &res)
+		}
+		res.score_dirty = true
+		res.redraw = true
+	}
+	return res
+}
+
+@(private = "file")
+handle_editor_event_core :: proc(
 	event: win.Event,
 	s: ^score.Score,
 	fonts: ^layer.Fonts,
@@ -490,7 +527,19 @@ handle_editor_event :: proc(
 	drag: ^Drag_State,
 	is_playing: bool,
 	win_w, win_h: f32,
+	hist: ^score.History,
+	skip_history: ^bool,
 ) -> Editor_Event_Result {
+	if kd, is_kd := event.(win.Event_Key_Down); is_kd && kd.ctrl {
+		if kd.key == .Z && !kd.shift {
+			skip_history^ = true
+			return execute_undo_or_redo(false, hist, s, sel, tool, drag)
+		}
+		if (kd.key == .Z && kd.shift) || (kd.key == .Y && !kd.shift) {
+			skip_history^ = true
+			return execute_undo_or_redo(true, hist, s, sel, tool, drag)
+		}
+	}
 	if drag.popup.active {
 		anchor_screen :=
 			drag.popup.anchor_in_screen ? drag.popup.anchor_pos : layer.world_to_screen(cam^, win_w, win_h, drag.popup.anchor_pos)
@@ -680,6 +729,7 @@ handle_editor_event :: proc(
 				res.open_wizard = true
 				res.redraw = true
 			case .S:
+				skip_history^ = true
 				res.score_dirty = true
 			case .E, .P:
 				res.export_pdf = true
@@ -736,6 +786,7 @@ handle_editor_event :: proc(
 			res.trigger_a440 = true
 		case .C:
 			if score.toggle_concert_pitch(s) {
+				skip_history^ = true
 				res.score_dirty = true
 				res.redraw = true
 			}
@@ -1029,6 +1080,12 @@ handle_editor_event :: proc(
 					drag^ = {}
 					res.open_wizard = true
 					res.redraw = true
+				case .Undo:
+					skip_history^ = true
+					return execute_undo_or_redo(false, hist, s, sel, tool, drag)
+				case .Redo:
+					skip_history^ = true
+					return execute_undo_or_redo(true, hist, s, sel, tool, drag)
 				case .Toggle_Playback:
 					res.toggle_playback = true
 					res.redraw = true
@@ -1141,6 +1198,7 @@ handle_editor_event :: proc(
 					}
 				case .Toggle_Concert_Pitch:
 					if score.toggle_concert_pitch(s) {
+						skip_history^ = true
 						res.score_dirty = true
 						res.redraw = true
 					}
@@ -1435,6 +1493,101 @@ handle_editor_event :: proc(
 			factor: f32 = e.dy > 0 ? 1.1 : (1.0 / 1.1)
 			cam.zoom = clamp(cam.zoom * factor, 0.25, 8.0)
 			res.redraw = true
+		}
+	}
+
+	return res
+}
+
+handle_editor_event :: proc(
+	event: win.Event,
+	s: ^score.Score,
+	fonts: ^layer.Fonts,
+	cam: ^layer.Camera,
+	sel: ^score.Selection,
+	tool: ^score.Editor_Tool,
+	drag: ^Drag_State,
+	is_playing: bool,
+	win_w, win_h: f32,
+	hist: ^score.History = nil,
+) -> Editor_Event_Result {
+	skip_history := false
+	if hist == nil {
+		return handle_editor_event_core(
+			event,
+			s,
+			fonts,
+			cam,
+			sel,
+			tool,
+			drag,
+			is_playing,
+			win_w,
+			win_h,
+			nil,
+			&skip_history,
+		)
+	}
+
+	was_stroke := drag.layout.active || drag.erasing
+	want_pre := false
+	#partial switch _ in event {
+	case win.Event_Key_Down, win.Event_Mouse_Down, win.Event_Mouse_Up:
+		want_pre = !hist.stroke_active
+	}
+	pre: score.History_Entry
+	if want_pre {
+		pre = score.history_capture(s, sel^, tool.mode, tool.sel_note)
+	}
+
+	res := handle_editor_event_core(
+		event,
+		s,
+		fonts,
+		cam,
+		sel,
+		tool,
+		drag,
+		is_playing,
+		win_w,
+		win_h,
+		hist,
+		&skip_history,
+	)
+	now_stroke := drag.layout.active || drag.erasing
+
+	if skip_history {
+		if want_pre {
+			score.destroy_history_entry(&pre)
+		}
+		if !now_stroke && hist.stroke_active {
+			score.history_end_stroke(hist)
+		}
+		return res
+	}
+
+	if !was_stroke && now_stroke {
+		if want_pre {
+			score.history_begin_stroke(hist, pre, res.score_dirty)
+		}
+	}
+	else if hist.stroke_active {
+		if want_pre {
+			score.destroy_history_entry(&pre)
+		}
+		if res.score_dirty {
+			hist.stroke_mutated = true
+		}
+		if !now_stroke {
+			score.history_end_stroke(hist)
+		}
+	}
+	else if want_pre {
+		if res.score_dirty {
+			score.history_record_pre(hist, pre)
+		}
+		else {
+			score.destroy_history_entry(&pre)
 		}
 	}
 

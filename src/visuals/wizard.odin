@@ -147,6 +147,7 @@ handle_wizard_event :: proc(
 	sel: ^score.Selection,
 	drag: ^Drag_State,
 	win_w, win_h: f32,
+	hist: ^score.History = nil,
 ) -> Wizard_Bridge_Result {
 	#partial switch e in event {
 	case win.Event_Quit:
@@ -171,9 +172,14 @@ handle_wizard_event :: proc(
 			return {quit = true}
 		case .Finish:
 			apply_wizard_result(s, cam, sel, drag, wiz, win_w, win_h)
+			score.history_clear(hist)
 			return {redraw = true, score_dirty = true}
 		case .Open_File:
-			return {redraw = open_wizard_file(s, cam, sel, drag, wiz, win_w, win_h)}
+			opened := open_wizard_file(s, cam, sel, drag, wiz, win_w, win_h)
+			if opened {
+				score.history_clear(hist)
+			}
+			return {redraw = opened}
 		}
 	case win.Event_Mouse_Down:
 		if e.button == .Left {
@@ -191,9 +197,14 @@ handle_wizard_event :: proc(
 				}
 			case .Finish:
 				apply_wizard_result(s, cam, sel, drag, wiz, win_w, win_h)
+				score.history_clear(hist)
 				return {redraw = true, score_dirty = true}
 			case .Open_File:
-				return {redraw = open_wizard_file(s, cam, sel, drag, wiz, win_w, win_h)}
+				opened := open_wizard_file(s, cam, sel, drag, wiz, win_w, win_h)
+				if opened {
+					score.history_clear(hist)
+				}
+				return {redraw = opened}
 			}
 		}
 	case win.Event_Mouse_Move:

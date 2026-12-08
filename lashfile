@@ -1,6 +1,9 @@
 build:
     odin build src -out:notation
 
+release:
+    odin build src -o:speed -out:notation
+
 debug:
     odin build src -debug -out:notation
 

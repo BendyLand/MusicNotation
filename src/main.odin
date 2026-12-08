@@ -66,6 +66,7 @@ main_loop :: proc(
 	tool: ^score.Editor_Tool,
 	drag: ^visuals.Drag_State,
 	wiz: ^wizard.Wizard_State,
+	hist: ^score.History,
 	aud: ^audio.Engine,
 	running: ^bool,
 ) {
@@ -105,6 +106,7 @@ main_loop :: proc(
 					drag,
 					win_w,
 					win_h,
+					hist,
 				)
 				if wres.quit {
 					running^ = false
@@ -129,6 +131,7 @@ main_loop :: proc(
 				audio.is_playing(aud),
 				win_w,
 				win_h,
+				hist,
 			)
 			if eres.quit {
 				running^ = false
@@ -197,7 +200,20 @@ main_loop :: proc(
 			!win.ctrl_held()
 		win.set_cursor_visible(!hide_os_cursor)
 		if running^ && needs_redraw {
-			visuals.draw_scene(scene, s, fonts, cam^, sel^, tool^, wiz, drag^, now_playing, playhead)
+			visuals.draw_scene(
+				scene,
+				s,
+				fonts,
+				cam^,
+				sel^,
+				tool^,
+				wiz,
+				drag^,
+				now_playing,
+				playhead,
+				score.history_can_undo(hist),
+				score.history_can_redo(hist),
+			)
 		}
 	}
 }
@@ -217,6 +233,8 @@ main :: proc() {
 		wizard.wizard_init(&wiz, false)
 	}
 	defer score.destroy(&s)
+	hist: score.History
+	defer score.history_destroy(&hist)
 	w, ok := win.create(
 		"Notation",
 		win.TARGET_WIDTH,
@@ -251,5 +269,5 @@ main :: proc() {
 	running := true
 	visuals.draw_scene(&scene, &s, &fonts, cam, sel, tool, &wiz, drag, false)
 	win.set_text_input(&w, wiz.active && wiz.focus != .None)
-	main_loop(&cam, &scene, &s, &fonts, &sel, &tool, &drag, &wiz, &aud, &running)
+	main_loop(&cam, &scene, &s, &fonts, &sel, &tool, &drag, &wiz, &hist, &aud, &running)
 }

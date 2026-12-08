@@ -33,6 +33,8 @@ draw_ui :: proc(
 	barline_picker_open: bool = false,
 	dynamics_picker_open: bool = false,
 	artic_picker_open: bool = false,
+	can_undo: bool = false,
+	can_redo: bool = false,
 ) {
 	atlas := &fonts.music
 	text_atlas := &fonts.text
@@ -64,6 +66,39 @@ draw_ui :: proc(
 	layer.draw_rect(
 		l,
 		BTN_NEW_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_ROW1_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
+
+	// Undo / Redo buttons
+	undo_col := can_undo ? fg_idle : fg_dim
+	layer.draw_rect(l, BTN_UNDO_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bg_idle)
+	ux := BTN_UNDO_X
+	uy := BTN_ROW1_Y
+	layer.draw_rect(l, ux + 8.0, uy + 10.0, 10.5, 1.6, undo_col)
+	layer.draw_line(l, ux + 18.0, uy + 10.8, ux + 20.4, uy + 13.0, 1.6, undo_col)
+	layer.draw_rect(l, ux + 19.6, uy + 12.8, 1.6, 4.4, undo_col)
+	layer.draw_line(l, ux + 20.4, uy + 17.0, ux + 18.0, uy + 19.2, 1.6, undo_col)
+	layer.draw_rect(l, ux + 11.5, uy + 18.4, 7.0, 1.6, undo_col)
+	layer.draw_line(l, ux + 7.4, uy + 10.8, ux + 11.4, uy + 7.0, 1.6, undo_col)
+	layer.draw_line(l, ux + 7.4, uy + 10.8, ux + 11.4, uy + 14.6, 1.6, undo_col)
+
+	redo_col := can_redo ? fg_idle : fg_dim
+	layer.draw_rect(l, BTN_REDO_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bg_idle)
+	rx_b := BTN_REDO_X
+	ry_b := BTN_ROW1_Y
+	layer.draw_rect(l, rx_b + 9.5, ry_b + 10.0, 10.5, 1.6, redo_col)
+	layer.draw_line(l, rx_b + 10.0, ry_b + 10.8, rx_b + 7.6, ry_b + 13.0, 1.6, redo_col)
+	layer.draw_rect(l, rx_b + 6.8, ry_b + 12.8, 1.6, 4.4, redo_col)
+	layer.draw_line(l, rx_b + 7.6, ry_b + 17.0, rx_b + 10.0, ry_b + 19.2, 1.6, redo_col)
+	layer.draw_rect(l, rx_b + 9.5, ry_b + 18.4, 7.0, 1.6, redo_col)
+	layer.draw_line(l, rx_b + 20.6, ry_b + 10.8, rx_b + 16.6, ry_b + 7.0, 1.6, redo_col)
+	layer.draw_line(l, rx_b + 20.6, ry_b + 10.8, rx_b + 16.6, ry_b + 14.6, 1.6, redo_col)
+	layer.draw_rect(
+		l,
+		BTN_REDO_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_ROW1_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -246,40 +281,9 @@ draw_ui :: proc(
 	layer.draw_rect(l, BTN_LOCK_SYS_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, lock_bg)
 	layer.draw_rect_outline(l, BTN_LOCK_SYS_X + 10.0, BTN_ROW1_Y + 7.0, 8.0, 6.5, 1.5, lock_col)
 	layer.draw_rect(l, BTN_LOCK_SYS_X + 8.0, BTN_ROW1_Y + 12.5, 12.0, 8.5, lock_col)
-
-	// Barline Style Graphical Picker button
-	cur_bar_style := score.selection_barline_preview(s, sel)
-	bar_styled := sel.active && cur_bar_style != .Single_Thin
-	bar_bg := barline_picker_open ? bg_active : (bar_styled ? bg_armed : bg_idle)
-	bar_col := (barline_picker_open || bar_styled) ? fg_active : fg_idle
-	layer.draw_rect(l, BTN_BARLINE_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bar_bg)
-	for line_i in 0 ..< 3 {
-		ly := BTN_ROW1_Y + 8.0 + f32(line_i) * 4.5
-		layer.draw_rect(
-			l,
-			BTN_BARLINE_X + 4.5,
-			ly,
-			BTN_SIZE - 11.0,
-			1.0,
-			{bar_col.r, bar_col.g, bar_col.b, bar_col.a * 0.28},
-		)
-	}
-	layer.draw_barline_icon(
-		l,
-		cur_bar_style,
-		BTN_BARLINE_X + BTN_SIZE * 0.5 - 1.5,
-		BTN_ROW1_Y + 6.0,
-		BTN_SIZE - 14.0,
-		bar_col,
-	)
-	tri_x := BTN_BARLINE_X + BTN_SIZE - 6.5
-	tri_y := BTN_ROW1_Y + BTN_SIZE - 5.5
-	layer.draw_rect(l, tri_x - 1.5, tri_y, 5.0, 1.2, bar_col)
-	layer.draw_rect(l, tri_x - 0.5, tri_y + 1.2, 3.0, 1.2, bar_col)
-	layer.draw_rect(l, tri_x + 0.5, tri_y + 2.4, 1.0, 1.2, bar_col)
 	layer.draw_rect(
 		l,
-		BTN_BARLINE_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_LOCK_SYS_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_ROW1_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -574,6 +578,37 @@ draw_ui :: proc(
 	layer.draw_rect(l, dtri_x - 0.5, dtri_y + 1.2, 3.0, 1.2, dyn_col)
 	layer.draw_rect(l, dtri_x + 0.5, dtri_y + 2.4, 1.0, 1.2, dyn_col)
 
+	// Barline Style Graphical Picker button
+	cur_bar_style := score.selection_barline_preview(s, sel)
+	bar_styled := sel.active && cur_bar_style != .Single_Thin
+	bar_bg := barline_picker_open ? bg_active : (bar_styled ? bg_armed : bg_idle)
+	bar_col := (barline_picker_open || bar_styled) ? fg_active : fg_idle
+	layer.draw_rect(l, BTN_BARLINE_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE, bar_bg)
+	for line_i in 0 ..< 3 {
+		ly := BTN_ROW2_Y + 8.0 + f32(line_i) * 4.5
+		layer.draw_rect(
+			l,
+			BTN_BARLINE_X + 4.5,
+			ly,
+			BTN_SIZE - 11.0,
+			1.0,
+			{bar_col.r, bar_col.g, bar_col.b, bar_col.a * 0.28},
+		)
+	}
+	layer.draw_barline_icon(
+		l,
+		cur_bar_style,
+		BTN_BARLINE_X + BTN_SIZE * 0.5 - 1.5,
+		BTN_ROW2_Y + 6.0,
+		BTN_SIZE - 14.0,
+		bar_col,
+	)
+	tri_x := BTN_BARLINE_X + BTN_SIZE - 6.5
+	tri_y := BTN_ROW2_Y + BTN_SIZE - 5.5
+	layer.draw_rect(l, tri_x - 1.5, tri_y, 5.0, 1.2, bar_col)
+	layer.draw_rect(l, tri_x - 0.5, tri_y + 1.2, 3.0, 1.2, bar_col)
+	layer.draw_rect(l, tri_x + 0.5, tri_y + 2.4, 1.0, 1.2, bar_col)
+
 	// Bottom status bar
 	status_y := win_h - layer.STATUS_H
 	layer.draw_rect(l, 0, status_y, win_w, layer.STATUS_H, {0.14, 0.15, 0.17, 0.96})
@@ -776,6 +811,8 @@ draw_scene :: proc(
 	drag: Drag_State,
 	is_playing: bool,
 	playhead: score.Playhead = {},
+	can_undo: bool = false,
+	can_redo: bool = false,
 ) {
 	win.scene_begin(scene, {0.22, 0.23, 0.25, 1.0})
 	win_w := f32(scene.window.win_w)
@@ -930,6 +967,8 @@ draw_scene :: proc(
 		barline_picker_open,
 		dynamics_picker_open,
 		artic_picker_open,
+		can_undo,
+		can_redo,
 	)
 
 	pushed_popup := false

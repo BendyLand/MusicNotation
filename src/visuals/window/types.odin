@@ -36,6 +36,8 @@ Key :: enum {
 	D,
 	V,
 	X,
+	Y,
+	Z,
 	R,
 	S,
 	E,
