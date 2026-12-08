@@ -4,14 +4,18 @@ import "layer"
 import "score"
 import "theory"
 
-BTN_ROW1_Y     :: f32(4.0)
-BTN_ROW2_Y     :: layer.TOOLBAR_ROW_H + f32(4.0)
-BTN_SIZE       :: f32(28.0)
-BTN_STEP_X     :: f32(32.0)
-BTN_GROUP_GAP  :: f32(10.0)
-BTN_DIVIDER_DX :: (BTN_GROUP_GAP - 1.0) * 0.5
+BTN_ROW1_Y         :: f32(4.0)
+BTN_ROW2_Y         :: layer.TOOLBAR_ROW_H + f32(4.0)
+BTN_SIZE           :: f32(28.0)
+BTN_PARTS_W        :: f32(68.0)
+BTN_STEP_X         :: f32(32.0)
+BTN_GROUP_GAP      :: f32(10.0)
+BTN_DIVIDER_DX     :: (BTN_GROUP_GAP - 1.0) * 0.5
+PARTS_VISIBLE_ROWS      :: 6
+ADD_PRESET_VISIBLE_ROWS :: 9
+PARTS_POPUP_MAX         :: score.MAX_PARTS
 
-// Row 1 (14 buttons): Document, Undo/Redo, Playback, Edit Tools, Measures, System Layout, View & Export
+// Row 1 (14 controls): Document, Undo/Redo, Playback, Edit Tools, Measures, System Layout, Parts View & Export
 BTN_NEW_X       :: f32(8.0)
 BTN_UNDO_X      :: BTN_NEW_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_REDO_X      :: BTN_UNDO_X + BTN_STEP_X
@@ -24,17 +28,18 @@ BTN_REM_BAR_X   :: BTN_ADD_BAR_X + BTN_STEP_X
 BTN_PUSH_DOWN_X :: BTN_REM_BAR_X + BTN_SIZE + BTN_GROUP_GAP
 BTN_PULL_UP_X   :: BTN_PUSH_DOWN_X + BTN_STEP_X
 BTN_LOCK_SYS_X  :: BTN_PULL_UP_X + BTN_STEP_X
-BTN_TRANSPOSE_X :: BTN_LOCK_SYS_X + BTN_SIZE + BTN_GROUP_GAP
-BTN_EXPORT_X    :: BTN_TRANSPOSE_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_PARTS_X     :: BTN_LOCK_SYS_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_EXPORT_X    :: BTN_PARTS_X + BTN_PARTS_W + BTN_GROUP_GAP
 
-// Row 2 (14 buttons): Note Durations, Rest, Augmentation Dot, Accidentals, Articulations, Dynamics & Barline
-BTN_NOTES_X0   :: f32(8.0)
-BTN_REST_X     :: BTN_NOTES_X0 + 6.0 * BTN_STEP_X
-BTN_DOT_X      :: BTN_REST_X + BTN_STEP_X
-BTN_ACC_X0     :: BTN_DOT_X + BTN_SIZE + BTN_GROUP_GAP
-BTN_ARTIC_X    :: BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + BTN_GROUP_GAP
-BTN_DYNAMICS_X :: BTN_ARTIC_X + BTN_STEP_X
-BTN_BARLINE_X  :: BTN_DYNAMICS_X + BTN_STEP_X
+// Row 2 (15 controls): Note Durations, Rest, Augmentation Dot, Accidentals, Articulations, Dynamics, Barline & Pitch
+BTN_NOTES_X0    :: f32(8.0)
+BTN_REST_X      :: BTN_NOTES_X0 + 6.0 * BTN_STEP_X
+BTN_DOT_X       :: BTN_REST_X + BTN_STEP_X
+BTN_ACC_X0      :: BTN_DOT_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_ARTIC_X     :: BTN_ACC_X0 + 2.0 * BTN_STEP_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_DYNAMICS_X  :: BTN_ARTIC_X + BTN_STEP_X
+BTN_BARLINE_X   :: BTN_DYNAMICS_X + BTN_STEP_X
+BTN_TRANSPOSE_X :: BTN_BARLINE_X + BTN_SIZE + BTN_GROUP_GAP
 
 Toolbar_Action :: enum {
 	None,
@@ -57,6 +62,7 @@ Toolbar_Action :: enum {
 	Pull_Measure_Up,
 	Toggle_System_Lock,
 	Open_Barline_Picker,
+	Open_Parts_Picker,
 	Toggle_Concert_Pitch,
 	Export_Pdf,
 }
@@ -72,6 +78,7 @@ Popup_Mode :: enum {
 	Barline_Picker,
 	Dynamic_Picker,
 	Articulation_Picker,
+	Parts_Picker,
 }
 
 Popup_Action :: enum {
@@ -84,6 +91,10 @@ Popup_Action :: enum {
 	Select_Articulation,
 	Clear_Articulation,
 	Arm_Articulation_Tool,
+	Select_Part_View,
+	Add_Part,
+	Remove_Part,
+	Move_Part,
 	Apply,
 	Reset,
 	Cancel,
@@ -104,6 +115,11 @@ Popup_Event_Result :: struct {
 	selected_style:        theory.Barline_Style,
 	selected_dynamic:      theory.Dynamic_Kind,
 	selected_articulation: theory.Articulation_Kind,
+	selected_part_view:    int,
+	add_part_preset:       theory.Instrument_Preset,
+	remove_part_idx:       int,
+	move_part_src:         int,
+	move_part_dst:         int,
 	click_pos:             [2]f32,
 }
 
@@ -136,9 +152,30 @@ Layout_Popup :: struct {
 	caret:            int,
 	sel_anchor:       int,
 	input_y:          layer.Text_Buf,
-	caret_y:          int,
-	sel_anchor_y:     int,
-	selecting_text:   bool,
+	caret_y:            int,
+	sel_anchor_y:       int,
+	selecting_text:     bool,
+	part_count:         int,
+	active_part_view:   int,
+	part_names:         [PARTS_POPUP_MAX][40]u8,
+	part_name_lens:     [PARTS_POPUP_MAX]u8,
+	part_tags:          [PARTS_POPUP_MAX][24]u8,
+	part_tag_lens:      [PARTS_POPUP_MAX]u8,
+	part_scroll:        int,
+	hovered_part_row:   int,
+	hovered_remove_idx: int,
+	add_preset:         theory.Instrument_Preset,
+	add_dropdown_open:  bool,
+	add_scroll:         int,
+	hovered_add_btn:    bool,
+	hovered_add_preset: int,
+	drag_part_pressed:  bool,
+	drag_part_moved:    bool,
+	drag_part_src:      int,
+	drag_part_dst:      int,
+	drag_press_y:       f32,
+	drag_cur_y:         f32,
+	drag_grab_dy:       f32,
 }
 
 Wizard_Bridge_Result :: struct {
@@ -178,4 +215,5 @@ Drag_State :: struct {
 	popup_target:       score.Layout_Target,
 	popup_style_target: Popup_Style_Target,
 	popup:              Layout_Popup,
+	last_add_preset:    theory.Instrument_Preset,
 }

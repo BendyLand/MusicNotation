@@ -2,6 +2,7 @@ package score
 
 import "../layer"
 import "../theory"
+import "core:fmt"
 import "core:strings"
 
 clear_measure :: proc(sm: ^Staff_Measure) {
@@ -63,10 +64,71 @@ measure_meta_at :: proc(s: ^Score, m_idx: int) -> theory.Measure_Meta {
 	return theory.Measure_Meta{time_sig = {4, 4}, key_sig = 0}
 }
 
+isolated_part_index :: proc(s: ^Score) -> (part_idx: int, ok: bool) {
+	if s.isolate_part && len(s.parts) > 1 && s.active_part >= 0 && s.active_part < len(s.parts) {
+		return s.active_part, true
+	}
+	return -1, false
+}
+
+visible_part_range :: proc(s: ^Score) -> (p_lo, p_hi: int) {
+	if p_idx, ok := isolated_part_index(s); ok {
+		return p_idx, p_idx + 1
+	}
+	return 0, len(s.parts)
+}
+
+set_active_part_view :: proc(s: ^Score, part_idx: int) -> bool {
+	if part_idx < 0 || len(s.parts) <= 1 || part_idx >= len(s.parts) {
+		changed := s.isolate_part || s.active_part != 0
+		s.isolate_part = false
+		s.active_part = 0
+		return changed
+	}
+	changed := !s.isolate_part || s.active_part != part_idx
+	s.isolate_part = true
+	s.active_part = part_idx
+	return changed
+}
+
+active_breaks_ptr :: proc(s: ^Score) -> ^[dynamic]Measure_Break {
+	if p_idx, ok := isolated_part_index(s); ok {
+		return &s.parts[p_idx].breaks
+	}
+	return &s.breaks
+}
+
+active_breaks :: proc(s: ^Score) -> []Measure_Break {
+	return active_breaks_ptr(s)[:]
+}
+
+active_measure_weights_ptr :: proc(s: ^Score) -> ^[dynamic]f32 {
+	if p_idx, ok := isolated_part_index(s); ok {
+		return &s.parts[p_idx].measure_weights
+	}
+	return &s.measure_weights
+}
+
+active_measure_weights :: proc(s: ^Score) -> []f32 {
+	return active_measure_weights_ptr(s)[:]
+}
+
+active_sys_widths_ptr :: proc(s: ^Score) -> ^[dynamic]f32 {
+	if p_idx, ok := isolated_part_index(s); ok {
+		return &s.parts[p_idx].sys_widths
+	}
+	return &s.sys_widths
+}
+
+active_sys_widths :: proc(s: ^Score) -> []f32 {
+	return active_sys_widths_ptr(s)[:]
+}
+
 total_staff_count :: proc(s: ^Score) -> int {
+	p_lo, p_hi := visible_part_range(s)
 	total := 0
-	for &part in s.parts {
-		total += len(part.staves)
+	for p_idx in p_lo ..< p_hi {
+		total += len(s.parts[p_idx].staves)
 	}
 	return total
 }
@@ -75,9 +137,10 @@ staff_at_flat_index :: proc(s: ^Score, flat_idx: int) -> (part_idx, staff_idx: i
 	if flat_idx < 0 {
 		return 0, 0, false
 	}
+	p_lo, p_hi := visible_part_range(s)
 	cur := 0
-	for &part, p_idx in s.parts {
-		for _, s_idx in part.staves {
+	for p_idx in p_lo ..< p_hi {
+		for _, s_idx in s.parts[p_idx].staves {
 			if cur == flat_idx {
 				return p_idx, s_idx, true
 			}
@@ -88,23 +151,32 @@ staff_at_flat_index :: proc(s: ^Score, flat_idx: int) -> (part_idx, staff_idx: i
 }
 
 staff_flat_index :: proc(s: ^Score, target_part, target_staff: int) -> (flat_idx: int, ok: bool) {
-	if target_part < 0 || target_part >= len(s.parts) {
+	p_lo, p_hi := visible_part_range(s)
+	if target_part < p_lo || target_part >= p_hi {
 		return 0, false
 	}
 	if target_staff < 0 || target_staff >= len(s.parts[target_part].staves) {
 		return 0, false
 	}
 	cur := 0
-	for p_idx in 0 ..< target_part {
+	for p_idx in p_lo ..< target_part {
 		cur += len(s.parts[p_idx].staves)
 	}
 	return cur + target_staff, true
 }
 
-ensure_breaks_len :: proc(s: ^Score, total: int) {
-	for len(s.breaks) < total {
-		append(&s.breaks, Measure_Break.Auto)
+ensure_breaks_slice_len :: proc(breaks: ^[dynamic]Measure_Break, total: int) {
+	for len(breaks^) < total {
+		append(breaks, Measure_Break.Auto)
 	}
+}
+
+ensure_breaks_len :: proc(s: ^Score, total: int) {
+	ensure_breaks_slice_len(&s.breaks, total)
+}
+
+ensure_active_breaks_len :: proc(s: ^Score, total: int) {
+	ensure_breaks_slice_len(active_breaks_ptr(s), total)
 }
 
 barline_style_at :: proc(s: ^Score, m_idx: int) -> theory.Barline_Style {
@@ -156,10 +228,18 @@ ensure_barlines_len :: proc(s: ^Score, total: int) {
 	}
 }
 
-ensure_weights_len :: proc(s: ^Score, total: int) {
-	for len(s.measure_weights) < total {
-		append(&s.measure_weights, 1.0)
+ensure_weights_slice_len :: proc(weights: ^[dynamic]f32, total: int) {
+	for len(weights^) < total {
+		append(weights, 1.0)
 	}
+}
+
+ensure_weights_len :: proc(s: ^Score, total: int) {
+	ensure_weights_slice_len(&s.measure_weights, total)
+}
+
+ensure_active_weights_len :: proc(s: ^Score, total: int) {
+	ensure_weights_slice_len(active_measure_weights_ptr(s), total)
 }
 
 lookup_entry :: proc(
@@ -296,9 +376,10 @@ measure_effective_capacity :: proc(
 	s_hi: int = max(int) - 1,
 ) -> theory.Rational {
 	cap := theory.measure_capacity(measure_meta_at(s, m_idx))
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part in s.parts {
-		for &staff in part.staves {
+	for p_idx in p_lo ..< p_hi {
+		for &staff in s.parts[p_idx].staves {
 			if flat_s >= s_lo && flat_s <= s_hi && m_idx >= 0 && m_idx < len(staff.measures) {
 				sm := &staff.measures[m_idx]
 				m_cap := theory.measure_capacity(sm.meta)
@@ -403,9 +484,10 @@ compute_measure_division_beats :: proc(
 	insert_division_beat(out_beats, &cnt, {0, 1}, cap)
 	insert_division_beat(out_beats, &cnt, cap, cap)
 
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part in s.parts {
-		for &staff in part.staves {
+	for p_idx in p_lo ..< p_hi {
+		for &staff in s.parts[p_idx].staves {
 			if flat_s >= lo_s && flat_s <= hi_s {
 				if m_idx >= 0 && m_idx < len(staff.measures) {
 					for &voice in staff.measures[m_idx].voices {
@@ -443,9 +525,10 @@ selection_articulation_preview :: proc(s: ^Score, sel: Selection) -> theory.Arti
 	m_lo := clamp(sel.start_measure, 0, total - 1)
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
 	start_b, end_b := selection_beat_bounds(s, sel)
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part in s.parts {
-		for &staff in part.staves {
+	for p_idx in p_lo ..< p_hi {
+		for &staff in s.parts[p_idx].staves {
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
 					for &voice in staff.measures[m].voices {
@@ -704,21 +787,29 @@ evaluate_staff_note_dynamics :: proc(
 	return
 }
 
+destroy_part :: proc(part: ^Part) {
+	delete(part.name)
+	for &staff in part.staves {
+		for &m in staff.measures {
+			destroy_measure(&m)
+		}
+		delete(staff.measures)
+		delete(staff.dynamics)
+	}
+	delete(part.staves)
+	delete(part.breaks)
+	delete(part.measure_weights)
+	delete(part.sys_widths)
+	part^ = {}
+}
+
 destroy_score :: proc(s: ^Score) {
 	delete(s.file_path)
 	delete(s.title)
 	delete(s.subtitle)
 	delete(s.composer)
 	for &part in s.parts {
-		delete(part.name)
-		for &staff in part.staves {
-			for &m in staff.measures {
-				destroy_measure(&m)
-			}
-			delete(staff.measures)
-			delete(staff.dynamics)
-		}
-		delete(part.staves)
+		destroy_part(&part)
 	}
 	delete(s.parts)
 	delete(s.breaks)
@@ -729,6 +820,7 @@ destroy_score :: proc(s: ^Score) {
 
 destroy :: proc {
 	destroy_score,
+	destroy_part,
 	destroy_measure,
 }
 
@@ -764,9 +856,10 @@ clear_measures_range :: proc(
 	start_staff, end_staff, start_measure, end_measure: int,
 ) -> bool {
 	changed := false
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part in s.parts {
-		for &staff in part.staves {
+	for p_idx in p_lo ..< p_hi {
+		for &staff in s.parts[p_idx].staves {
 			if flat_s >= start_staff && flat_s <= end_staff {
 				m_lo := clamp(start_measure, 0, len(staff.measures))
 				m_hi := clamp(end_measure + 1, m_lo, len(staff.measures))
@@ -806,9 +899,10 @@ clear_selection_range :: proc(s: ^Score, sel: Selection) -> bool {
 	full_range := start_b.num <= 0 && theory.rational_cmp(end_b, end_cap) >= 0
 
 	changed := false
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part in s.parts {
-		for &staff in part.staves {
+	for p_idx in p_lo ..< p_hi {
+		for &staff in s.parts[p_idx].staves {
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				bar_lo := clamp(m_lo, 0, len(staff.measures))
 				bar_hi := clamp(m_hi + 1, bar_lo, len(staff.measures))
@@ -922,6 +1016,16 @@ insert_measure :: proc(s: ^Score, at_idx: int) -> bool {
 
 	ensure_breaks_len(s, total)
 	inject_at(&s.breaks, idx, Measure_Break.Auto)
+	for &part in s.parts {
+		if len(part.breaks) > 0 {
+			ensure_breaks_slice_len(&part.breaks, total)
+			inject_at(&part.breaks, idx, Measure_Break.Auto)
+		}
+		if len(part.measure_weights) > 0 {
+			ensure_weights_slice_len(&part.measure_weights, total)
+			inject_at(&part.measure_weights, idx, 1.0)
+		}
+	}
 	if len(s.barlines) > 0 {
 		ensure_barlines_len(s, total)
 		if idx == total && total > 0 && s.barlines[total - 1] == .Final {
@@ -988,6 +1092,14 @@ remove_measure :: proc(s: ^Score, at_idx: int) -> bool {
 	if at_idx < len(s.breaks) {
 		ordered_remove(&s.breaks, at_idx)
 	}
+	for &part in s.parts {
+		if at_idx < len(part.breaks) {
+			ordered_remove(&part.breaks, at_idx)
+		}
+		if at_idx < len(part.measure_weights) {
+			ordered_remove(&part.measure_weights, at_idx)
+		}
+	}
 	if at_idx < len(s.barlines) {
 		removed_style := s.barlines[at_idx]
 		ordered_remove(&s.barlines, at_idx)
@@ -1000,6 +1112,163 @@ remove_measure :: proc(s: ^Score, at_idx: int) -> bool {
 	}
 	if at_idx < len(s.measure_weights) {
 		ordered_remove(&s.measure_weights, at_idx)
+	}
+	return true
+}
+
+@(private = "file")
+make_synced_staff :: proc(s: ^Score, clef: theory.Clef) -> Staff {
+	staff := Staff {
+		clef = clef,
+	}
+	bars := max(1, measure_count(s))
+	for m_idx in 0 ..< bars {
+		append(&staff.measures, Staff_Measure{meta = measure_meta_at(s, m_idx)})
+	}
+	return staff
+}
+
+add_part :: proc(
+	s: ^Score,
+	name: string,
+	clef: theory.Clef,
+	is_grand: bool,
+	transpose: theory.Transposition,
+	sound: theory.Sound_Kind,
+) -> (
+	new_idx: int,
+	ok: bool,
+) {
+	if len(s.parts) >= MAX_PARTS {
+		return -1, false
+	}
+	part := Part {
+		name      = strings.clone(len(name) > 0 ? name : "Part"),
+		sound     = sound,
+		transpose = transpose,
+	}
+	if is_grand {
+		append(&part.staves, make_synced_staff(s, .Treble))
+		append(&part.staves, make_synced_staff(s, .Bass))
+	}
+	else {
+		append(&part.staves, make_synced_staff(s, clef))
+	}
+	append(&s.parts, part)
+	return len(s.parts) - 1, true
+}
+
+add_part_from_preset :: proc(
+	s: ^Score,
+	preset: theory.Instrument_Preset,
+	custom_name: string = "",
+) -> (
+	new_idx: int,
+	ok: bool,
+) {
+	if len(s.parts) >= MAX_PARTS {
+		return -1, false
+	}
+	spec := theory.instrument_preset_spec(preset)
+	name_buf: [64]u8
+	chosen_name := len(custom_name) > 0 ? custom_name : spec.name
+	if len(custom_name) == 0 {
+		exists := false
+		for &p in s.parts {
+			if strings.equal_fold(p.name, spec.name) {
+				exists = true
+				break
+			}
+		}
+		if exists {
+			@(static, rodata)
+			romans := [15]string{
+				"II", "III", "IV", "V", "VI", "VII", "VIII",
+				"IX", "X", "XI", "XII", "XIII", "XIV", "XV", "XVI",
+			}
+			for rom in romans {
+				cand := fmt.bprintf(name_buf[:], "%s %s", spec.name, rom)
+				taken := false
+				for &p in s.parts {
+					if strings.equal_fold(p.name, cand) {
+						taken = true
+						break
+					}
+				}
+				if !taken {
+					chosen_name = cand
+					break
+				}
+			}
+		}
+	}
+	return add_part(
+		s,
+		chosen_name,
+		spec.clef,
+		spec.is_grand,
+		theory.transposition_from_preset(spec.transpose),
+		spec.sound,
+	)
+}
+
+remove_part :: proc(s: ^Score, part_idx: int) -> bool {
+	if len(s.parts) <= 1 || part_idx < 0 || part_idx >= len(s.parts) {
+		return false
+	}
+	destroy_part(&s.parts[part_idx])
+	ordered_remove(&s.parts, part_idx)
+	if len(s.parts) <= 1 {
+		s.isolate_part = false
+		s.active_part = 0
+	}
+	else if s.isolate_part {
+		if s.active_part == part_idx {
+			s.isolate_part = false
+			s.active_part = 0
+		}
+		else if s.active_part > part_idx {
+			s.active_part -= 1
+		}
+	}
+	return true
+}
+
+remap_moved_part_index :: proc(idx, src_idx, dst_idx: int) -> int {
+	if idx == src_idx {
+		return dst_idx
+	}
+	if src_idx < dst_idx && idx > src_idx && idx <= dst_idx {
+		return idx - 1
+	}
+	if dst_idx < src_idx && idx >= dst_idx && idx < src_idx {
+		return idx + 1
+	}
+	return idx
+}
+
+move_part :: proc(s: ^Score, src_idx, dst_idx: int) -> bool {
+	if src_idx < 0 ||
+	   src_idx >= len(s.parts) ||
+	   dst_idx < 0 ||
+	   dst_idx >= len(s.parts) ||
+	   src_idx == dst_idx {
+		return false
+	}
+	moved := s.parts[src_idx]
+	if src_idx < dst_idx {
+		for i in src_idx ..< dst_idx {
+			s.parts[i] = s.parts[i + 1]
+		}
+	}
+	else {
+		for i := src_idx; i > dst_idx; i -= 1 {
+			s.parts[i] = s.parts[i - 1]
+		}
+	}
+	s.parts[dst_idx] = moved
+	if s.isolate_part {
+		s.active_part = remap_moved_part_index(s.active_part, src_idx, dst_idx)
 	}
 	return true
 }

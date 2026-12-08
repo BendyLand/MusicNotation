@@ -151,10 +151,11 @@ draw_overlay :: proc(
 	sel: Selection,
 	atlas: ^layer.Glyph_Atlas = nil,
 ) {
+	breaks := active_breaks(s)
 	locked_sys: [MAX_SYSTEMS]bool
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
-		if is_system_range_locked(s.breaks[:], sys.start_measure, sys.end_measure, layout.total_measures) {
+		if is_system_range_locked(breaks, sys.start_measure, sys.end_measure, layout.total_measures) {
 			locked_sys[sys_idx] = true
 			lx := s.page.margin_left + sys.staff_w + 8.0
 			ly := sys.y + 2.0
@@ -165,11 +166,11 @@ draw_overlay :: proc(
 	}
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
-		for m_idx in sys.start_measure ..< min(len(s.breaks), sys.end_measure) {
+		for m_idx in sys.start_measure ..< min(len(breaks), sys.end_measure) {
 			if m_idx <= 0 {
 				continue
 			}
-			brk := s.breaks[m_idx]
+			brk := breaks[m_idx]
 			if brk == .Auto {
 				continue
 			}
@@ -249,7 +250,9 @@ draw_playhead :: proc(
 	note_glow := [4]f32{0.14, 0.78, 0.46, 0.28}
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 	staff_y := sys.y
-	for &part in s.parts {
+	p_lo, p_hi := visible_part_range(s)
+	for p_idx in p_lo ..< p_hi {
+		part := &s.parts[p_idx]
 		for &staff in part.staves {
 			if ph.measure_idx < len(staff.measures) {
 				sm := &staff.measures[ph.measure_idx]
@@ -399,7 +402,21 @@ draw_score :: proc(
 			ink,
 		)
 	}
+	iso_idx, is_iso := isolated_part_index(s)
+	if is_iso && len(s.parts[iso_idx].name) > 0 {
+		part_hdr_em: f32 = 11.0
+		layer.draw_text(
+			l,
+			text_atlas,
+			s.parts[iso_idx].name,
+			page.margin_left,
+			layout.first_staff_y - space * 2.2,
+			part_hdr_em,
+			ink,
+		)
+	}
 
+	p_lo, p_hi := visible_part_range(s)
 	bar_thick := max(1.0, space * 0.18)
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 	for sys_idx in 0 ..< layout.system_count {
@@ -408,7 +425,8 @@ draw_score :: proc(
 		open_style, has_open := system_opening_barline(s, sys.start_measure)
 		open_x := sys.music_x0 + space * 0.25
 		staff_y := sys.y
-		for &part, p_idx in s.parts {
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			part_top_y := staff_y
 			part_staff_count := len(part.staves)
 			for &staff, st_idx in part.staves {
@@ -728,7 +746,7 @@ draw_score :: proc(
 						)
 					}
 				}
-				if len(part.name) > 0 {
+				if !is_iso && len(part.name) > 0 {
 					abbr_buf: [32]u8
 					label :=
 						sys_idx == 0 ? part.name : theory.abbreviate_part_name(part.name, abbr_buf[:])
@@ -1283,6 +1301,8 @@ draw_layout_overlay :: proc(
 		}
 	}
 
+	weights := active_measure_weights(s)
+	sys_widths := active_sys_widths(s)
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
 		sys_right_x := s.page.margin_left + sys.staff_w
@@ -1360,13 +1380,13 @@ draw_layout_overlay :: proc(
 				b_style != .Single_Thin && !(m_idx == layout.total_measures - 1 && b_style == .Final)
 			is_custom :=
 				has_custom_style ||
-				(m_idx < len(s.measure_weights) &&
-					s.measure_weights[m_idx] > 0.0 &&
-					abs(s.measure_weights[m_idx] - 1.0) >= 0.0005) ||
+				(m_idx < len(weights) &&
+					weights[m_idx] > 0.0 &&
+					abs(weights[m_idx] - 1.0) >= 0.0005) ||
 				(m_idx == sys.end_measure - 1 &&
-						sys_idx < len(s.sys_widths) &&
-						s.sys_widths[sys_idx] > 0.0 &&
-						abs(s.sys_widths[sys_idx] - 1.0) >= 0.0005)
+						sys_idx < len(sys_widths) &&
+						sys_widths[sys_idx] > 0.0 &&
+						abs(sys_widths[sys_idx] - 1.0) >= 0.0005)
 
 			highlight := is_hovered || is_popup
 			base_span := max(space * 0.24, bar_right_x - bar_left_x)
@@ -1435,10 +1455,12 @@ draw_layout_overlay :: proc(
 		)
 	}
 
+	p_lo, p_hi := visible_part_range(s)
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
 		staff_y := sys.y
-		for &part, p_idx in s.parts {
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			for &staff, s_idx in part.staves {
 				for m_idx in sys.start_measure ..< min(len(staff.measures), sys.end_measure) {
 					sm := &staff.measures[m_idx]
@@ -1674,11 +1696,26 @@ export_pdf :: proc(s: ^Score, fonts: ^layer.Fonts, path: string) -> bool {
 	return layer.write_pdf_document(path, s.page, layout.page_count, cmds[:])
 }
 
+score_pdf_filename :: proc(b: ^strings.Builder, s: ^Score) -> string {
+	strings.builder_reset(b)
+	build_score_filename(b, s.title, "")
+	if iso_idx, is_iso := isolated_part_index(s); is_iso {
+		part_b := strings.builder_make()
+		defer strings.builder_destroy(&part_b)
+		part_name := s.parts[iso_idx].name
+		part_stem := len(part_name) > 0 ? build_score_filename(&part_b, part_name, "") : "part"
+		strings.write_byte(b, '_')
+		strings.write_string(b, part_stem)
+	}
+	strings.write_string(b, ".pdf")
+	return strings.to_string(b^)
+}
+
 export_score_pdf :: proc(s: ^Score, fonts: ^layer.Fonts) {
 	b := strings.builder_make()
 	defer strings.builder_destroy(&b)
 
-	path := build_score_filename(&b, s.title, ".pdf")
+	path := score_pdf_filename(&b, s)
 	if export_pdf(s, fonts, path) {
 		fmt.printfln("Exported %s", path)
 	}

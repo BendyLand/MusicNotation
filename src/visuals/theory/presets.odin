@@ -789,3 +789,43 @@ articulation_always_outside_staff :: proc(kind: Articulation_Kind) -> bool {
 	}
 	return false
 }
+
+@(rodata)
+INSTRUMENT_PRESETS := [Instrument_Preset]Instrument_Preset_Spec {
+	// Woodwinds
+	.Flute             = {"Flute", .Treble, false, .Concert, .Flute},
+	.Piccolo           = {"Piccolo", .Treble, false, .Octave_Up, .Flute},
+	.Oboe              = {"Oboe", .Treble, false, .Concert, .Oboe},
+	.English_Horn      = {"English Horn", .Treble, false, .F_Horn, .Oboe},
+	.Clarinet_Bb       = {"Clarinet in Bb", .Treble, false, .Bb_Treble, .Clarinet},
+	.Bass_Clarinet     = {"Bass Clarinet", .Treble, false, .Bb_Tenor, .Clarinet},
+	.Bassoon           = {"Bassoon", .Tenor, false, .Concert, .Oboe},
+	.Alto_Sax          = {"Alto Saxophone", .Treble, false, .Eb_Alto, .Clarinet},
+	.Tenor_Sax         = {"Tenor Saxophone", .Treble, false, .Bb_Tenor, .Clarinet},
+	// Brass
+	.Trumpet_Bb        = {"Trumpet in Bb", .Treble, false, .Bb_Treble, .Brass},
+	.Horn_F            = {"Horn in F", .Treble, false, .F_Horn, .Brass},
+	.Trombone          = {"Trombone", .Bass, false, .Concert, .Brass},
+	.Tuba              = {"Tuba", .Bass, false, .Concert, .Brass},
+	// Strings
+	.Violin            = {"Violin", .Treble, false, .Concert, .Strings},
+	.Viola             = {"Viola", .Alto, false, .Concert, .Strings},
+	.Violoncello       = {"Violoncello", .Bass, false, .Concert, .Strings},
+	.Double_Bass       = {"Double Bass", .Bass, false, .Octave_Down, .Strings},
+	.Pizzicato_Strings = {"Pizzicato Strings", .Treble, false, .Concert, .Pizzicato},
+	// Keyboards, Plucked & Mallets
+	.Piano             = {"Piano", .Treble, true, .Concert, .Piano},
+	.Harpsichord       = {"Harpsichord", .Treble, true, .Concert, .Harpsichord},
+	.Acoustic_Guitar   = {"Acoustic Guitar", .Treble, false, .Octave_Down, .Guitar},
+	.Concert_Harp      = {"Concert Harp", .Treble, true, .Concert, .Harp},
+	.Marimba           = {"Marimba", .Treble, false, .Concert, .Mallet},
+	// Choir Voices
+	.Soprano           = {"Soprano", .Treble, false, .Concert, .Choir},
+	.Alto              = {"Alto", .Treble, false, .Concert, .Choir},
+	.Tenor             = {"Tenor", .Treble_8vb, false, .Concert, .Choir},
+	.Bass              = {"Bass", .Bass, false, .Concert, .Choir},
+}
+
+instrument_preset_spec :: proc(preset: Instrument_Preset) -> Instrument_Preset_Spec {
+	return INSTRUMENT_PRESETS[preset]
+}

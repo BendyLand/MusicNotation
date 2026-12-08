@@ -48,8 +48,8 @@ toolbar_hit_test :: proc(mx, my: f32) -> Toolbar_Hit {
 		if hit(mx, BTN_LOCK_SYS_X) {
 			return {action = .Toggle_System_Lock}
 		}
-		if hit(mx, BTN_TRANSPOSE_X) {
-			return {action = .Toggle_Concert_Pitch}
+		if mx >= BTN_PARTS_X && mx <= BTN_PARTS_X + BTN_PARTS_W {
+			return {action = .Open_Parts_Picker}
 		}
 		if hit(mx, BTN_EXPORT_X) {
 			return {action = .Export_Pdf}
@@ -82,6 +82,9 @@ toolbar_hit_test :: proc(mx, my: f32) -> Toolbar_Hit {
 		}
 		if hit(mx, BTN_BARLINE_X) {
 			return {action = .Open_Barline_Picker}
+		}
+		if hit(mx, BTN_TRANSPOSE_X) {
+			return {action = .Toggle_Concert_Pitch}
 		}
 		return {}
 	}
@@ -476,6 +479,103 @@ open_articulation_picker_menu :: proc(
 }
 
 @(private = "file")
+sync_parts_popup :: proc(popup: ^Layout_Popup, s: ^score.Score) {
+	cnt := clamp(len(s.parts), 0, PARTS_POPUP_MAX)
+	popup.part_count = cnt
+	if iso_idx, is_iso := score.isolated_part_index(s); is_iso {
+		popup.active_part_view = iso_idx
+	}
+	else {
+		popup.active_part_view = -1
+	}
+
+	title := cnt > 1 ? "View & Manage Parts" : "Manage Score Parts"
+	tlen := min(len(title), len(popup.title_buf))
+	copy(popup.title_buf[:tlen], title[:tlen])
+	popup.title_len = tlen
+
+	for i in 0 ..< cnt {
+		part := &s.parts[i]
+		fallback_buf: [24]u8
+		pname := len(part.name) > 0 ? part.name : fmt.bprintf(fallback_buf[:], "Part %d", i + 1)
+		nlen := min(len(pname), len(popup.part_names[i]))
+		copy(popup.part_names[i][:nlen], pname[:nlen])
+		popup.part_name_lens[i] = u8(nlen)
+
+		tr_tag := theory.transposition_tag(part.transpose)
+		tag_buf: [24]u8
+		ptag := ""
+		if len(tr_tag) > 0 && len(part.staves) > 1 {
+			ptag = fmt.bprintf(tag_buf[:], "%s, %d st.", tr_tag, len(part.staves))
+		}
+		else if len(tr_tag) > 0 {
+			ptag = tr_tag
+		}
+		else if len(part.staves) > 1 {
+			ptag = fmt.bprintf(tag_buf[:], "%d staves", len(part.staves))
+		}
+		else if len(part.staves) == 1 {
+			switch part.staves[0].clef {
+			case .Treble:
+				ptag = "Treble"
+			case .Treble_8vb:
+				ptag = "Treble 8vb"
+			case .Alto:
+				ptag = "Alto"
+			case .Tenor:
+				ptag = "Tenor"
+			case .Bass:
+				ptag = "Bass"
+			}
+		}
+		glen := min(len(ptag), len(popup.part_tags[i]))
+		copy(popup.part_tags[i][:glen], ptag[:glen])
+		popup.part_tag_lens[i] = u8(glen)
+	}
+
+	if cnt >= PARTS_POPUP_MAX {
+		popup.add_dropdown_open = false
+		popup.hovered_add_btn = false
+	}
+	if cnt <= 1 {
+		popup.hovered_part_row = -2
+		popup.hovered_remove_idx = -1
+	}
+	else {
+		if popup.hovered_part_row > cnt {
+			popup.hovered_part_row = cnt - 1
+		}
+		if popup.hovered_remove_idx >= cnt {
+			popup.hovered_remove_idx = -1
+		}
+	}
+	popup_clamp_parts_scroll(popup)
+}
+
+@(private = "file")
+open_parts_picker_menu :: proc(drag: ^Drag_State, s: ^score.Score) -> bool {
+	if len(s.parts) <= 0 {
+		return false
+	}
+	score.cancel_layout_drag(s, &drag.layout)
+	score.cancel_dynamic_drag(&drag.dyn_drag)
+	drag.popup_target = {}
+	drag.popup_style_target = .None
+
+	popup_open_parts_picker(
+		&drag.popup,
+		{BTN_PARTS_X + BTN_PARTS_W * 0.5, BTN_ROW1_Y + BTN_SIZE + 4.0},
+		true,
+		drag.last_add_preset,
+	)
+	sync_parts_popup(&drag.popup, s)
+	if drag.popup.active_part_view >= 0 {
+		popup_scroll_parts_to_row(&drag.popup, drag.popup.active_part_view)
+	}
+	return true
+}
+
+@(private = "file")
 apply_system_layout_op :: proc(
 	s: ^score.Score,
 	atlas: ^layer.Glyph_Atlas,
@@ -663,6 +763,79 @@ handle_editor_event_core :: proc(
 				tool.artic_kind = pres.selected_articulation != .None ? pres.selected_articulation : .Accent
 				set_editor_mode(s, tool, sel, drag, .Articulation)
 				res.redraw = true
+			case .Select_Part_View:
+				skip_history^ = true
+				if score.set_active_part_view(s, pres.selected_part_view) {
+					score.cancel_layout_drag(s, &drag.layout)
+					score.cancel_dynamic_drag(&drag.dyn_drag)
+					sel^ = {}
+					if tool.mode == .Note_Select {
+						tool.sel_note = {}
+						tool.mode = .Note_Entry
+					}
+					cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
+					if is_playing {
+						res.stop_playback = true
+					}
+				}
+				res.redraw = true
+			case .Add_Part:
+				drag.last_add_preset = pres.add_part_preset
+				if new_idx, ok := score.add_part_from_preset(s, pres.add_part_preset); ok {
+					res.score_dirty = true
+					if is_playing {
+						res.stop_playback = true
+					}
+					if drag.popup.active && drag.popup.mode == .Parts_Picker {
+						sync_parts_popup(&drag.popup, s)
+						popup_scroll_parts_to_row(&drag.popup, new_idx)
+					}
+				}
+				res.redraw = true
+			case .Remove_Part:
+				_, was_iso := score.isolated_part_index(s)
+				if score.remove_part(s, pres.remove_part_idx) {
+					res.score_dirty = true
+					sel^ = {}
+					if tool.mode == .Note_Select {
+						tool.sel_note = {}
+						tool.mode = .Note_Entry
+					}
+					_, now_iso := score.isolated_part_index(s)
+					if was_iso != now_iso {
+						cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
+					}
+					if is_playing {
+						res.stop_playback = true
+					}
+					if drag.popup.active && drag.popup.mode == .Parts_Picker {
+						sync_parts_popup(&drag.popup, s)
+					}
+				}
+				res.redraw = true
+			case .Move_Part:
+				if score.move_part(s, pres.move_part_src, pres.move_part_dst) {
+					res.score_dirty = true
+					if _, is_iso := score.isolated_part_index(s); !is_iso {
+						sel^ = {}
+					}
+					if tool.sel_note.active {
+						tool.sel_note.part_idx = score.remap_moved_part_index(
+							tool.sel_note.part_idx,
+							pres.move_part_src,
+							pres.move_part_dst,
+						)
+					}
+					if is_playing {
+						res.stop_playback = true
+					}
+					if drag.popup.active && drag.popup.mode == .Parts_Picker {
+						sync_parts_popup(&drag.popup, s)
+						drag.popup.hovered_part_row = pres.move_part_dst
+						popup_scroll_parts_to_row(&drag.popup, pres.move_part_dst)
+					}
+				}
+				res.redraw = true
 			case .Cancel:
 				drag.popup_target = {}
 				drag.popup_style_target = .None
@@ -811,6 +984,10 @@ handle_editor_event_core :: proc(
 			}
 		case .D:
 			if !e.repeat && open_dynamics_picker_menu(drag, s, sel, tool) {
+				res.redraw = true
+			}
+		case .V:
+			if !e.repeat && open_parts_picker_menu(drag, s) {
 				res.redraw = true
 			}
 		case .Enter:
@@ -1194,6 +1371,10 @@ handle_editor_event_core :: proc(
 						win_w,
 						win_h,
 					) {
+						res.redraw = true
+					}
+				case .Open_Parts_Picker:
+					if open_parts_picker_menu(drag, s) {
 						res.redraw = true
 					}
 				case .Toggle_Concert_Pitch:

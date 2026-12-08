@@ -81,7 +81,9 @@ locate_measure_at_world :: proc(
 
 		cur_y := sys.y
 		flat_s := 0
-		for &part, p_idx in s.parts {
+		p_lo, p_hi := visible_part_range(s)
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			for &staff, st_idx in part.staves {
 				if m_hit < len(staff.measures) &&
 				   world_pos.y >= cur_y - pad_y &&
@@ -126,7 +128,9 @@ hit_test_measure :: proc(
 		}
 		cur_y := sys.y
 		flat_s := 0
-		for &part in s.parts {
+		p_lo, p_hi := visible_part_range(s)
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			for &staff in part.staves {
 				if m_hit < len(staff.measures) &&
 				   world_pos.y >= cur_y - pad_above &&
@@ -222,7 +226,9 @@ select_measures_in_rect :: proc(
 		}
 		staff_y := sys.y
 		flat_s := 0
-		for &part in s.parts {
+		p_lo, p_hi := visible_part_range(s)
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			for &staff in part.staves {
 				for m_idx in sys.start_measure ..< min(sys.end_measure, len(staff.measures)) {
 					bx, bw := measure_x_and_w(layout, m_idx)
@@ -487,7 +493,9 @@ resolve_erase_target :: proc(
 			continue
 		}
 		staff_y := sys.y
-		for &part, p_idx in s.parts {
+		p_lo, p_hi := visible_part_range(s)
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			for &staff, s_idx in part.staves {
 				if world_pos.y >= staff_y - space * 5.5 &&
 				   world_pos.y <= staff_y + layout.staff_h + space * 5.5 {
@@ -630,7 +638,9 @@ hit_test_layout_box :: proc(
 		}
 		sys_right_x := s.page.margin_left + sys.staff_w
 		staff_y := sys.y
-		for &part, p_idx in s.parts {
+		p_lo, p_hi := visible_part_range(s)
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			for &staff, s_idx in part.staves {
 				// Dynamic handle boxes on this staff
 				for dm, d_idx in staff.dynamics {
@@ -904,7 +914,9 @@ resolve_layout_target :: proc(
 			continue
 		}
 		staff_y := sys.y
-		for &part, p_idx in s.parts {
+		p_lo, p_hi := visible_part_range(s)
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			for &staff, s_idx in part.staves {
 				if world_pos.y >= staff_y - space * 5.5 &&
 				   world_pos.y <= staff_y + layout.staff_h + space * 5.5 {
@@ -1033,7 +1045,9 @@ resolve_layout_target :: proc(
 		}
 		sys_right_x := s.page.margin_left + sys.staff_w
 		staff_y := sys.y
-		for &part, p_idx in s.parts {
+		p_lo, p_hi := visible_part_range(s)
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			for &staff, s_idx in part.staves {
 				for dm, d_idx in staff.dynamics {
 					dg := compute_dynamic_system_geometry(
@@ -1505,7 +1519,9 @@ resolve_articulation_target :: proc(
 			continue
 		}
 		staff_y := sys.y
-		for &part, p_idx in s.parts {
+		p_lo, p_hi := visible_part_range(s)
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			for &staff, s_idx in part.staves {
 				if world_pos.y >= staff_y - space * 5.5 &&
 				   world_pos.y <= staff_y + layout.staff_h + space * 5.5 {

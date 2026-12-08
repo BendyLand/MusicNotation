@@ -179,6 +179,169 @@ parse_voice_text :: proc(text: string, staff: ^Staff, voice_idx: int) {
 	}
 }
 
+@(private = "file")
+has_layout_overrides :: proc(
+	breaks: []Measure_Break,
+	measure_weights: []f32,
+	sys_widths: []f32,
+	total_bars: int,
+) -> (
+	has_breaks, has_widths, has_sys_widths: bool,
+) {
+	for brk in breaks {
+		if brk != .Auto {
+			has_breaks = true
+			break
+		}
+	}
+	for idx in 0 ..< min(len(measure_weights), total_bars) {
+		w := measure_weights[idx]
+		if w > 0.0 && abs(w - 1.0) >= 0.0005 {
+			has_widths = true
+			break
+		}
+	}
+	for sw in sys_widths {
+		if sw > 0.0 && abs(sw - 1.0) >= 0.0005 {
+			has_sys_widths = true
+			break
+		}
+	}
+	return
+}
+
+@(private = "file")
+write_layout_overrides :: proc(
+	b: ^strings.Builder,
+	breaks: []Measure_Break,
+	measure_weights: []f32,
+	sys_widths: []f32,
+	total_bars: int,
+	has_breaks, has_widths, has_sys_widths: bool,
+) {
+	if has_breaks {
+		strings.write_string(b, "breaks = \"")
+		first := true
+		for brk, idx in breaks {
+			if brk == .Auto {
+				continue
+			}
+			if !first {
+				strings.write_byte(b, ' ')
+			}
+			first = false
+			tag := brk == .Force_Next ? "next" : "lock"
+			fmt.sbprintf(b, "%d:%s", idx, tag)
+		}
+		strings.write_string(b, "\"\n")
+	}
+	if has_widths {
+		strings.write_string(b, "widths = \"")
+		first := true
+		for idx in 0 ..< min(len(measure_weights), total_bars) {
+			w := measure_weights[idx]
+			if w <= 0.0 || abs(w - 1.0) < 0.0005 {
+				continue
+			}
+			if !first {
+				strings.write_byte(b, ' ')
+			}
+			first = false
+			fmt.sbprintf(b, "%d:%.4f", idx, w)
+		}
+		strings.write_string(b, "\"\n")
+	}
+	if has_sys_widths {
+		strings.write_string(b, "sys_widths = \"")
+		first := true
+		for sw, idx in sys_widths {
+			if sw <= 0.0 || abs(sw - 1.0) < 0.0005 {
+				continue
+			}
+			if !first {
+				strings.write_byte(b, ' ')
+			}
+			first = false
+			fmt.sbprintf(b, "%d:%.4f", idx, sw)
+		}
+		strings.write_string(b, "\"\n")
+	}
+}
+
+@(private = "file")
+parse_layout_overrides :: proc(
+	tbl: ^toml.Table,
+	breaks: ^[dynamic]Measure_Break,
+	measure_weights: ^[dynamic]f32,
+	sys_widths: ^[dynamic]f32,
+) {
+	breaks_str := toml.get_or(tbl, "breaks", "")
+	if len(breaks_str) > 0 {
+		tokens := strings.fields(breaks_str)
+		defer delete(tokens)
+		for tok in tokens {
+			colon := strings.index_byte(tok, ':')
+			if colon < 0 {
+				continue
+			}
+			idx, ok_idx := strconv.parse_int(tok[:colon])
+			if !ok_idx || idx <= 0 || idx >= 64 {
+				continue
+			}
+			tag := tok[colon + 1:]
+			brk := Measure_Break.Auto
+			if tag == "next" {
+				brk = .Force_Next
+			}
+			else if tag == "lock" {
+				brk = .Lock_Prev
+			}
+			if brk != .Auto {
+				ensure_breaks_slice_len(breaks, idx + 1)
+				breaks[idx] = brk
+			}
+		}
+	}
+	widths_str := toml.get_or(tbl, "widths", "")
+	if len(widths_str) > 0 {
+		tokens := strings.fields(widths_str)
+		defer delete(tokens)
+		for tok in tokens {
+			colon := strings.index_byte(tok, ':')
+			if colon < 0 {
+				continue
+			}
+			idx, ok_idx := strconv.parse_int(tok[:colon])
+			val, ok_val := strconv.parse_f32(tok[colon + 1:])
+			if !ok_idx || !ok_val || idx < 0 || idx >= MAX_MEASURES {
+				continue
+			}
+			ensure_weights_slice_len(measure_weights, idx + 1)
+			measure_weights[idx] = clamp(val, 0.05, 16.0)
+		}
+	}
+	sys_widths_str := toml.get_or(tbl, "sys_widths", "")
+	if len(sys_widths_str) > 0 {
+		tokens := strings.fields(sys_widths_str)
+		defer delete(tokens)
+		for tok in tokens {
+			colon := strings.index_byte(tok, ':')
+			if colon < 0 {
+				continue
+			}
+			idx, ok_idx := strconv.parse_int(tok[:colon])
+			val, ok_val := strconv.parse_f32(tok[colon + 1:])
+			if !ok_idx || !ok_val || idx < 0 || idx >= MAX_SYSTEMS {
+				continue
+			}
+			for len(sys_widths^) <= idx {
+				append(sys_widths, 1.0)
+			}
+			sys_widths[idx] = clamp(val, 0.05, 1.0)
+		}
+	}
+}
+
 save :: proc(s: ^Score, path: string) -> bool {
 	s.version = FORMAT_VERSION
 	b := strings.builder_make()
@@ -204,33 +367,17 @@ save :: proc(s: ^Score, path: string) -> bool {
 	fmt.sbprintfln(&b, "staff_space_pt = %g", p.staff_space_pt)
 
 	total_bars := measure_count(s)
-	has_breaks := false
-	for brk in s.breaks {
-		if brk != .Auto {
-			has_breaks = true
-			break
-		}
-	}
+	has_breaks, has_widths, has_sys_widths := has_layout_overrides(
+		s.breaks[:],
+		s.measure_weights[:],
+		s.sys_widths[:],
+		total_bars,
+	)
 	has_start_barline := s.start_barline != .Single_Thin
 	has_barlines := false
 	for idx in 0 ..< min(len(s.barlines), total_bars) {
 		if s.barlines[idx] != .Single_Thin {
 			has_barlines = true
-			break
-		}
-	}
-	has_widths := false
-	for idx in 0 ..< min(len(s.measure_weights), total_bars) {
-		w := s.measure_weights[idx]
-		if w > 0.0 && abs(w - 1.0) >= 0.0005 {
-			has_widths = true
-			break
-		}
-	}
-	has_sys_widths := false
-	for sw in s.sys_widths {
-		if sw > 0.0 && abs(sw - 1.0) >= 0.0005 {
-			has_sys_widths = true
 			break
 		}
 	}
@@ -241,22 +388,6 @@ save :: proc(s: ^Score, path: string) -> bool {
 		}
 		if has_start_barline {
 			fmt.sbprintfln(&b, "start_barline = \"%s\"", theory.barline_style_to_string(s.start_barline))
-		}
-		if has_breaks {
-			strings.write_string(&b, "breaks = \"")
-			first := true
-			for brk, idx in s.breaks {
-				if brk == .Auto {
-					continue
-				}
-				if !first {
-					strings.write_byte(&b, ' ')
-				}
-				first = false
-				tag := brk == .Force_Next ? "next" : "lock"
-				fmt.sbprintf(&b, "%d:%s", idx, tag)
-			}
-			strings.write_string(&b, "\"\n")
 		}
 		if has_barlines {
 			strings.write_string(&b, "barlines = \"")
@@ -274,37 +405,16 @@ save :: proc(s: ^Score, path: string) -> bool {
 			}
 			strings.write_string(&b, "\"\n")
 		}
-		if has_widths {
-			strings.write_string(&b, "widths = \"")
-			first := true
-			for idx in 0 ..< min(len(s.measure_weights), total_bars) {
-				w := s.measure_weights[idx]
-				if w <= 0.0 || abs(w - 1.0) < 0.0005 {
-					continue
-				}
-				if !first {
-					strings.write_byte(&b, ' ')
-				}
-				first = false
-				fmt.sbprintf(&b, "%d:%.4f", idx, w)
-			}
-			strings.write_string(&b, "\"\n")
-		}
-		if has_sys_widths {
-			strings.write_string(&b, "sys_widths = \"")
-			first := true
-			for sw, idx in s.sys_widths {
-				if sw <= 0.0 || abs(sw - 1.0) < 0.0005 {
-					continue
-				}
-				if !first {
-					strings.write_byte(&b, ' ')
-				}
-				first = false
-				fmt.sbprintf(&b, "%d:%.4f", idx, sw)
-			}
-			strings.write_string(&b, "\"\n")
-		}
+		write_layout_overrides(
+			&b,
+			s.breaks[:],
+			s.measure_weights[:],
+			s.sys_widths[:],
+			total_bars,
+			has_breaks,
+			has_widths,
+			has_sys_widths,
+		)
 	}
 
 	for &part in s.parts {
@@ -319,6 +429,22 @@ save :: proc(s: ^Score, path: string) -> bool {
 			fmt.sbprintfln(&b, "transpose_diatonic = %d", part.transpose.diatonic)
 			fmt.sbprintfln(&b, "transpose_chromatic = %d", part.transpose.chromatic)
 		}
+		p_brks, p_widths, p_sysw := has_layout_overrides(
+			part.breaks[:],
+			part.measure_weights[:],
+			part.sys_widths[:],
+			total_bars,
+		)
+		write_layout_overrides(
+			&b,
+			part.breaks[:],
+			part.measure_weights[:],
+			part.sys_widths[:],
+			total_bars,
+			p_brks,
+			p_widths,
+			p_sysw,
+		)
 		for &staff in part.staves {
 			strings.write_string(&b, "\n[[parts.staves]]\n")
 			fmt.sbprintfln(&b, "clef = \"%s\"", theory.clef_to_string(staff.clef))
@@ -415,6 +541,12 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 				sound     = part_sound,
 				transpose = part_tr,
 			}
+			parse_layout_overrides(
+				p_tbl,
+				&part.breaks,
+				&part.measure_weights,
+				&part.sys_widths,
+			)
 			if staves_arr, has_staves := toml.get_array(p_tbl, "staves"); has_staves {
 				for st_item in staves_arr.items {
 					st_tbl, is_st_tbl := st_item.(^toml.Table)
@@ -465,33 +597,6 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 				s.start_barline = st
 			}
 		}
-		breaks_str := toml.get_or(layout_tbl, "breaks", "")
-		if len(breaks_str) > 0 {
-			tokens := strings.fields(breaks_str)
-			defer delete(tokens)
-			for tok in tokens {
-				colon := strings.index_byte(tok, ':')
-				if colon < 0 {
-					continue
-				}
-				idx, ok_idx := strconv.parse_int(tok[:colon])
-				if !ok_idx || idx <= 0 || idx >= 64 {
-					continue
-				}
-				tag := tok[colon + 1:]
-				brk := Measure_Break.Auto
-				if tag == "next" {
-					brk = .Force_Next
-				}
-				else if tag == "lock" {
-					brk = .Lock_Prev
-				}
-				if brk != .Auto {
-					ensure_breaks_len(&s, idx + 1)
-					s.breaks[idx] = brk
-				}
-			}
-		}
 		barlines_str := toml.get_or(layout_tbl, "barlines", "")
 		if len(barlines_str) > 0 {
 			tokens := strings.fields(barlines_str)
@@ -512,44 +617,12 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 				}
 			}
 		}
-		widths_str := toml.get_or(layout_tbl, "widths", "")
-		if len(widths_str) > 0 {
-			tokens := strings.fields(widths_str)
-			defer delete(tokens)
-			for tok in tokens {
-				colon := strings.index_byte(tok, ':')
-				if colon < 0 {
-					continue
-				}
-				idx, ok_idx := strconv.parse_int(tok[:colon])
-				val, ok_val := strconv.parse_f32(tok[colon + 1:])
-				if !ok_idx || !ok_val || idx < 0 || idx >= MAX_MEASURES {
-					continue
-				}
-				ensure_weights_len(&s, idx + 1)
-				s.measure_weights[idx] = clamp(val, 0.05, 16.0)
-			}
-		}
-		sys_widths_str := toml.get_or(layout_tbl, "sys_widths", "")
-		if len(sys_widths_str) > 0 {
-			tokens := strings.fields(sys_widths_str)
-			defer delete(tokens)
-			for tok in tokens {
-				colon := strings.index_byte(tok, ':')
-				if colon < 0 {
-					continue
-				}
-				idx, ok_idx := strconv.parse_int(tok[:colon])
-				val, ok_val := strconv.parse_f32(tok[colon + 1:])
-				if !ok_idx || !ok_val || idx < 0 || idx >= MAX_SYSTEMS {
-					continue
-				}
-				for len(s.sys_widths) <= idx {
-					append(&s.sys_widths, 1.0)
-				}
-				s.sys_widths[idx] = clamp(val, 0.05, 1.0)
-			}
-		}
+		parse_layout_overrides(
+			layout_tbl,
+			&s.breaks,
+			&s.measure_weights,
+			&s.sys_widths,
+		)
 	}
 	s.file_path = strings.clone(path)
 	return s, true

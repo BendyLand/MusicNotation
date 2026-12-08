@@ -187,8 +187,9 @@ toggle_measure_break :: proc(s: ^Score, m_idx: int, target: Measure_Break) -> bo
 	if m_idx <= 0 || m_idx >= total {
 		return false
 	}
-	ensure_breaks_len(s, total)
-	s.breaks[m_idx] = (s.breaks[m_idx] == target) ? .Auto : target
+	ensure_active_breaks_len(s, total)
+	breaks := active_breaks_ptr(s)
+	breaks[m_idx] = (breaks[m_idx] == target) ? .Auto : target
 	return true
 }
 
@@ -307,8 +308,9 @@ push_measure_next_line :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> 
 	if m_idx <= sys.start_measure || m_idx >= total {
 		return false
 	}
-	ensure_breaks_len(s, total)
-	s.breaks[m_idx] = .Force_Next
+	ensure_active_breaks_len(s, total)
+	breaks := active_breaks_ptr(s)
+	breaks[m_idx] = .Force_Next
 	return true
 }
 
@@ -322,8 +324,9 @@ pull_measure_prev_line :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> 
 	if m_idx <= 0 || m_idx != sys.start_measure || m_idx >= total {
 		return false
 	}
-	ensure_breaks_len(s, total)
-	s.breaks[m_idx] = .Lock_Prev
+	ensure_active_breaks_len(s, total)
+	breaks := active_breaks_ptr(s)
+	breaks[m_idx] = .Lock_Prev
 	return true
 }
 
@@ -334,15 +337,16 @@ lock_system :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
 		return false
 	}
 	sys := layout.systems[sys_idx]
-	ensure_breaks_len(s, total)
+	ensure_active_breaks_len(s, total)
+	breaks := active_breaks_ptr(s)
 	for m in sys.start_measure + 1 ..< sys.end_measure {
-		s.breaks[m] = .Lock_Prev
+		breaks[m] = .Lock_Prev
 	}
 	if sys.start_measure > 0 {
-		s.breaks[sys.start_measure] = .Force_Next
+		breaks[sys.start_measure] = .Force_Next
 	}
 	if sys.end_measure < total {
-		s.breaks[sys.end_measure] = .Force_Next
+		breaks[sys.end_measure] = .Force_Next
 	}
 	return true
 }
@@ -353,11 +357,12 @@ unlock_system :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
 		return false
 	}
 	sys := layout.systems[sys_idx]
+	breaks := active_breaks_ptr(s)
 	changed := false
-	end_clamped := min(sys.end_measure + 1, len(s.breaks))
+	end_clamped := min(sys.end_measure + 1, len(breaks^))
 	for m in sys.start_measure ..< end_clamped {
-		if s.breaks[m] != .Auto {
-			s.breaks[m] = .Auto
+		if breaks[m] != .Auto {
+			breaks[m] = .Auto
 			changed = true
 		}
 	}
@@ -371,7 +376,7 @@ toggle_system_lock :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool
 		return false
 	}
 	sys := layout.systems[sys_idx]
-	if is_system_range_locked(s.breaks[:], sys.start_measure, sys.end_measure, total) {
+	if is_system_range_locked(active_breaks(s), sys.start_measure, sys.end_measure, total) {
 		return unlock_system(s, layout, m_idx)
 	}
 	return lock_system(s, layout, m_idx)
@@ -881,7 +886,9 @@ apply_barline_drag :: proc(
 	if measure_idx < sys.start_measure || measure_idx >= sys.end_measure {
 		return false
 	}
-	ensure_weights_len(s, layout.total_measures)
+	ensure_active_weights_len(s, layout.total_measures)
+	m_weights := active_measure_weights_ptr(s)
+	sys_widths := active_sys_widths_ptr(s)
 
 	cur_w: [MAX_MEASURES]f32
 	for m in sys.start_measure ..< min(sys.end_measure, MAX_MEASURES) {
@@ -904,10 +911,10 @@ apply_barline_drag :: proc(
 			sys.header_w + f32(sys.end_measure - sys.start_measure) * layout.space * 4.0,
 			layout.staff_w,
 		)
-		for len(s.sys_widths) <= sys_idx {
-			append(&s.sys_widths, 1.0)
+		for len(sys_widths^) <= sys_idx {
+			append(sys_widths, 1.0)
 		}
-		s.sys_widths[sys_idx] = new_sys_w / layout.staff_w
+		sys_widths[sys_idx] = new_sys_w / layout.staff_w
 	}
 
 	total_w: f32 = 0.0
@@ -917,7 +924,7 @@ apply_barline_drag :: proc(
 	bars_in_sys := f32(max(1, sys.end_measure - sys.start_measure))
 	avg_w := total_w > 0.0 ? (total_w / bars_in_sys) : 1.0
 	for m in sys.start_measure ..< min(sys.end_measure, MAX_MEASURES) {
-		s.measure_weights[m] = cur_w[m] / avg_w
+		m_weights[m] = cur_w[m] / avg_w
 	}
 	return true
 }
@@ -1175,14 +1182,16 @@ reset_layout_target :: proc(
 		if set_measure_barline(s, target.measure_idx, def_style) {
 			changed = true
 		}
-		for m in sys.start_measure ..< min(sys.end_measure, len(s.measure_weights)) {
-			if abs(s.measure_weights[m] - 1.0) >= 0.0005 {
-				s.measure_weights[m] = 1.0
+		m_weights := active_measure_weights_ptr(s)
+		sys_widths := active_sys_widths_ptr(s)
+		for m in sys.start_measure ..< min(sys.end_measure, len(m_weights^)) {
+			if abs(m_weights[m] - 1.0) >= 0.0005 {
+				m_weights[m] = 1.0
 				changed = true
 			}
 		}
-		if target.sys_idx < len(s.sys_widths) && abs(s.sys_widths[target.sys_idx] - 1.0) >= 0.0005 {
-			s.sys_widths[target.sys_idx] = 1.0
+		if target.sys_idx < len(sys_widths^) && abs(sys_widths[target.sys_idx] - 1.0) >= 0.0005 {
+			sys_widths[target.sys_idx] = 1.0
 			changed = true
 		}
 		return changed
@@ -1282,8 +1291,10 @@ clear_selection_dynamics :: proc(s: ^Score, sel: Selection) -> bool {
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
 	start_b, end_b := selection_beat_bounds(s, sel)
 	changed := false
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part in s.parts {
+	for p_idx in p_lo ..< p_hi {
+		part := &s.parts[p_idx]
 		for &staff in part.staves {
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				for i := len(staff.dynamics) - 1; i >= 0; i -= 1 {
@@ -1318,8 +1329,10 @@ apply_selection_dynamic :: proc(
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
 	start_b, end_b := selection_beat_bounds(s, sel)
 	changed := false
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part in s.parts {
+	for p_idx in p_lo ..< p_hi {
+		part := &s.parts[p_idx]
 		part_first_flat := flat_s
 		part_last_flat := flat_s + len(part.staves) - 1
 		whole_grand_selected :=
@@ -1358,9 +1371,10 @@ selection_dynamic_preview :: proc(s: ^Score, sel: Selection) -> theory.Dynamic_K
 	m_lo := clamp(sel.start_measure, 0, total - 1)
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
 	start_b, end_b := selection_beat_bounds(s, sel)
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part in s.parts {
-		for &staff in part.staves {
+	for p_idx in p_lo ..< p_hi {
+		for &staff in s.parts[p_idx].staves {
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				for dm in staff.dynamics {
 					if dynamic_overlaps_range(dm, m_lo, start_b, m_hi, end_b) {
@@ -1591,9 +1605,10 @@ clear_selection_articulations :: proc(s: ^Score, sel: Selection) -> bool {
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
 	start_b, end_b := selection_beat_bounds(s, sel)
 	changed := false
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part in s.parts {
-		for &staff in part.staves {
+	for p_idx in p_lo ..< p_hi {
+		for &staff in s.parts[p_idx].staves {
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
 					for &voice in staff.measures[m].voices {
@@ -1635,9 +1650,10 @@ apply_selection_articulation :: proc(
 	m_hi := clamp(sel.end_measure, m_lo, total - 1)
 	start_b, end_b := selection_beat_bounds(s, sel)
 	changed := false
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part in s.parts {
-		for &staff in part.staves {
+	for p_idx in p_lo ..< p_hi {
+		for &staff in s.parts[p_idx].staves {
 			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
 				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
 					for &voice in staff.measures[m].voices {

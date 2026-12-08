@@ -289,3 +289,41 @@ Dynamic_Mark :: struct {
 	end_dx:        f32,
 	dy:            f32,
 }
+
+Instrument_Preset :: enum {
+	Flute,
+	Piccolo,
+	Oboe,
+	English_Horn,
+	Clarinet_Bb,
+	Bass_Clarinet,
+	Bassoon,
+	Alto_Sax,
+	Tenor_Sax,
+	Trumpet_Bb,
+	Horn_F,
+	Trombone,
+	Tuba,
+	Violin,
+	Viola,
+	Violoncello,
+	Double_Bass,
+	Pizzicato_Strings,
+	Piano,
+	Harpsichord,
+	Acoustic_Guitar,
+	Concert_Harp,
+	Marimba,
+	Soprano,
+	Alto,
+	Tenor,
+	Bass,
+}
+
+Instrument_Preset_Spec :: struct {
+	name:      string,
+	clef:      Clef,
+	is_grand:  bool,
+	transpose: Transposition_Preset,
+	sound:     Sound_Kind,
+}

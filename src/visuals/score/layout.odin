@@ -745,7 +745,9 @@ system_header_width :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, start_m: int) 
 	fallback_w :=
 		space * 0.8 + layer.glyph_advance(atlas, theory.SMUFL_G_CLEF, em_size) + space * 0.9
 	max_w: f32 = 0.0
-	for &part in s.parts {
+	p_lo, p_hi := visible_part_range(s)
+	for p_idx in p_lo ..< p_hi {
+		part := &s.parts[p_idx]
 		for &staff in part.staves {
 			w :=
 				space * 0.8 +
@@ -794,7 +796,8 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 	page_step_y := page.height_pt + layer.PAGE_GAP_PT
 
 	total_measures := max(1, measure_count(s))
-	has_headers := len(s.title) > 0 || len(s.subtitle) > 0 || len(s.composer) > 0
+	_, is_iso := isolated_part_index(s)
+	has_headers := len(s.title) > 0 || len(s.subtitle) > 0 || len(s.composer) > 0 || is_iso
 	top_offset: f32 = has_headers ? 60.0 : 48.0
 	first_staff_y := page.margin_top + top_offset
 
@@ -813,6 +816,10 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 		page_step_y    = page_step_y,
 	}
 
+	breaks := active_breaks(s)
+	m_weights := active_measure_weights(s)
+	sys_widths := active_sys_widths(s)
+
 	sys_start := 0
 	cur_page := 0
 	cur_y := first_staff_y
@@ -821,7 +828,7 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 	for sys_start < total_measures && layout.system_count < MAX_SYSTEMS {
 		sys_end := sys_start + 1
 		for sys_end < total_measures {
-			brk := sys_end < len(s.breaks) ? s.breaks[sys_end] : .Auto
+			brk := sys_end < len(breaks) ? breaks[sys_end] : .Auto
 			if brk == .Force_Next {
 				break
 			}
@@ -843,8 +850,8 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 		bars_in_sys := max(1, sys_end - sys_start)
 		sys_idx := layout.system_count
 		sys_ratio: f32 = 1.0
-		if sys_idx < len(s.sys_widths) && s.sys_widths[sys_idx] > 0.0 {
-			sys_ratio = clamp(s.sys_widths[sys_idx], 0.05, 1.0)
+		if sys_idx < len(sys_widths) && sys_widths[sys_idx] > 0.0 {
+			sys_ratio = clamp(sys_widths[sys_idx], 0.05, 1.0)
 		}
 		min_sys_w := min(staff_w, header_w + f32(bars_in_sys) * space * 4.5)
 		sys_staff_w := clamp(staff_w * sys_ratio, min_sys_w, staff_w)
@@ -853,7 +860,7 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 
 		weight_sum: f32 = 0.0
 		for m in sys_start ..< sys_end {
-			w_m := (m < len(s.measure_weights) && s.measure_weights[m] > 0.0) ? s.measure_weights[m] : 1.0
+			w_m := (m < len(m_weights) && m_weights[m] > 0.0) ? m_weights[m] : 1.0
 			weight_sum += w_m
 		}
 		if weight_sum <= 0.0 {
@@ -864,7 +871,7 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 		clamped_sum: f32 = 0.0
 		free_sum: f32 = 0.0
 		for m in sys_start ..< min(sys_end, MAX_MEASURES) {
-			w_m := (m < len(s.measure_weights) && s.measure_weights[m] > 0.0) ? s.measure_weights[m] : 1.0
+			w_m := (m < len(m_weights) && m_weights[m] > 0.0) ? m_weights[m] : 1.0
 			raw_w := avail_music_w * (w_m / weight_sum)
 			if raw_w < min_bar_w {
 				layout.measure_w[m] = min_bar_w
@@ -931,7 +938,9 @@ min_measure_width :: proc(
 	)
 	max_sig: f32 = 0.0
 	disp_transposed := !s.concert_pitch
-	for &part in s.parts {
+	p_lo, p_hi := visible_part_range(s)
+	for p_idx in p_lo ..< p_hi {
+		part := &s.parts[p_idx]
 		for &staff in part.staves {
 			nx, _ := staff_measure_notes_bounds(
 				&staff,
@@ -1016,7 +1025,9 @@ playhead_world_geometry :: proc(
 	)
 	notes_x0 := bar_x + left_inset
 	disp_transposed := !s.concert_pitch
-	for &part in s.parts {
+	p_lo, p_hi := visible_part_range(s)
+	for p_idx in p_lo ..< p_hi {
+		part := &s.parts[p_idx]
 		for &staff in part.staves {
 			nx, _ := staff_measure_notes_bounds(
 				&staff,
@@ -1493,8 +1504,10 @@ compute_measure_division_xs :: proc(
 
 	nom_notes_x0 := bar_x
 	nom_right := bar_x + bar_w
+	p_lo, p_hi := visible_part_range(s)
 	flat_s := 0
-	for &part, p_idx in s.parts {
+	for p_idx in p_lo ..< p_hi {
+		part := &s.parts[p_idx]
 		for _, st_idx in part.staves {
 			if flat_s >= lo_s && flat_s <= hi_s {
 				mf := compute_staff_measure_frame(s, layout, atlas, p_idx, st_idx, sys_idx, m_idx)
@@ -1523,7 +1536,8 @@ compute_measure_division_xs :: proc(
 
 		cur_flat := 0
 		staff_y := sys.y
-		for &part, p_idx in s.parts {
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
 			for &staff, st_idx in part.staves {
 				if cur_flat >= lo_s && cur_flat <= hi_s {
 					mf := compute_staff_measure_frame(s, layout, atlas, p_idx, st_idx, sys_idx, m_idx)

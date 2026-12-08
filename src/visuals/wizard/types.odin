@@ -13,79 +13,9 @@ WIZ_VISIBLE_FILE_ROWS :: 9
 @(rodata)
 WIZ_TS_PRESETS := [6]theory.Rational{{4, 4}, {3, 4}, {2, 4}, {6, 8}, {2, 2}, {12, 8}}
 
-Instrument_Preset :: enum {
-	Flute,
-	Piccolo,
-	Oboe,
-	English_Horn,
-	Clarinet_Bb,
-	Bass_Clarinet,
-	Bassoon,
-	Alto_Sax,
-	Tenor_Sax,
-	Trumpet_Bb,
-	Horn_F,
-	Trombone,
-	Tuba,
-	Violin,
-	Viola,
-	Violoncello,
-	Double_Bass,
-	Pizzicato_Strings,
-	Piano,
-	Harpsichord,
-	Acoustic_Guitar,
-	Concert_Harp,
-	Marimba,
-	Soprano,
-	Alto,
-	Tenor,
-	Bass,
-}
-
-Instrument_Preset_Spec :: struct {
-	name:      string,
-	clef:      theory.Clef,
-	is_grand:  bool,
-	transpose: theory.Transposition_Preset,
-	sound:     theory.Sound_Kind,
-}
-
-@(rodata)
-WIZ_INSTRUMENT_PRESETS := [Instrument_Preset]Instrument_Preset_Spec {
-	// Woodwinds
-	.Flute             = {"Flute", .Treble, false, .Concert, .Flute},
-	.Piccolo           = {"Piccolo", .Treble, false, .Octave_Up, .Flute},
-	.Oboe              = {"Oboe", .Treble, false, .Concert, .Oboe},
-	.English_Horn      = {"English Horn", .Treble, false, .F_Horn, .Oboe},
-	.Clarinet_Bb       = {"Clarinet in Bb", .Treble, false, .Bb_Treble, .Clarinet},
-	.Bass_Clarinet     = {"Bass Clarinet", .Treble, false, .Bb_Tenor, .Clarinet},
-	.Bassoon           = {"Bassoon", .Tenor, false, .Concert, .Oboe},
-	.Alto_Sax          = {"Alto Saxophone", .Treble, false, .Eb_Alto, .Clarinet},
-	.Tenor_Sax         = {"Tenor Saxophone", .Treble, false, .Bb_Tenor, .Clarinet},
-	// Brass
-	.Trumpet_Bb        = {"Trumpet in Bb", .Treble, false, .Bb_Treble, .Brass},
-	.Horn_F            = {"Horn in F", .Treble, false, .F_Horn, .Brass},
-	.Trombone          = {"Trombone", .Bass, false, .Concert, .Brass},
-	.Tuba              = {"Tuba", .Bass, false, .Concert, .Brass},
-	// Strings
-	.Violin            = {"Violin", .Treble, false, .Concert, .Strings},
-	.Viola             = {"Viola", .Alto, false, .Concert, .Strings},
-	.Violoncello       = {"Violoncello", .Bass, false, .Concert, .Strings},
-	.Double_Bass       = {"Double Bass", .Bass, false, .Octave_Down, .Strings},
-	.Pizzicato_Strings = {"Pizzicato Strings", .Treble, false, .Concert, .Pizzicato},
-	// Keyboards, Plucked & Mallets
-	.Piano             = {"Piano", .Treble, true, .Concert, .Piano},
-	.Harpsichord       = {"Harpsichord", .Treble, true, .Concert, .Harpsichord},
-	.Acoustic_Guitar   = {"Acoustic Guitar", .Treble, false, .Octave_Down, .Guitar},
-	.Concert_Harp      = {"Concert Harp", .Treble, true, .Concert, .Harp},
-	.Marimba           = {"Marimba", .Treble, false, .Concert, .Mallet},
-	// Choir Voices
-	.Soprano           = {"Soprano", .Treble, false, .Concert, .Choir},
-	.Alto              = {"Alto", .Treble, false, .Concert, .Choir},
-	.Tenor             = {"Tenor", .Treble_8vb, false, .Concert, .Choir},
-	.Bass              = {"Bass", .Bass, false, .Concert, .Choir},
-}
+Instrument_Preset      :: theory.Instrument_Preset
+Instrument_Preset_Spec :: theory.Instrument_Preset_Spec
+WIZ_INSTRUMENT_PRESETS := theory.INSTRUMENT_PRESETS
 
 Wizard_Field :: enum {
 	None,

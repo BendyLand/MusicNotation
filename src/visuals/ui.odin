@@ -35,6 +35,7 @@ draw_ui :: proc(
 	artic_picker_open: bool = false,
 	can_undo: bool = false,
 	can_redo: bool = false,
+	parts_picker_open: bool = false,
 ) {
 	atlas := &fonts.music
 	text_atlas := &fonts.text
@@ -250,7 +251,7 @@ draw_ui :: proc(
 			can_push = sel.start_measure > sys.start_measure
 			can_pull = sel.start_measure > 0 && sel.start_measure == sys.start_measure
 			sys_locked = score.is_system_range_locked(
-				s.breaks[:],
+				score.active_breaks(s),
 				sys.start_measure,
 				sys.end_measure,
 				layout.total_measures,
@@ -290,48 +291,54 @@ draw_ui :: proc(
 		divider_col,
 	)
 
-	// Concert Pitch / Transposed View toggle button
-	transposed_view := !s.concert_pitch
-	layer.draw_rect(
-		l,
-		BTN_TRANSPOSE_X,
-		BTN_ROW1_Y,
-		BTN_SIZE,
-		BTN_SIZE,
-		transposed_view ? bg_active : bg_idle,
-	)
-	if transposed_view {
-		b_em: f32 = 13.5
-		flat_em := icon_space * 3.8
-		bw := layer.measure_text(text_atlas, "B", b_em)
-		fw := layer.glyph_advance(atlas, theory.SMUFL_ACCIDENTAL_FLAT, flat_em)
-		total_w := bw + 0.5 + fw
-		tx := BTN_TRANSPOSE_X + (BTN_SIZE - total_w) * 0.5
-		ty := layer.text_baseline_in_rect(text_atlas, BTN_ROW1_Y, BTN_SIZE, b_em)
-		layer.draw_text(l, text_atlas, "B", tx, ty, b_em, fg_active)
-		layer.draw_glyph(
+	// Parts View / Manage Parts dropdown button
+	iso_idx, is_iso := score.isolated_part_index(s)
+	parts_active := is_iso || parts_picker_open
+	parts_bg := parts_active ? bg_active : bg_idle
+	parts_col := parts_active ? fg_active : fg_idle
+	layer.draw_rect(l, BTN_PARTS_X, BTN_ROW1_Y, BTN_PARTS_W, BTN_SIZE, parts_bg)
+	if is_iso {
+		layer.draw_rect_outline(
 			l,
-			atlas,
-			theory.SMUFL_ACCIDENTAL_FLAT,
-			tx + bw + 0.5,
-			ty - 2.5,
-			flat_em,
-			fg_active,
+			BTN_PARTS_X,
+			BTN_ROW1_Y,
+			BTN_PARTS_W,
+			BTN_SIZE,
+			1.0,
+			{0.44, 0.72, 1.0, 0.92},
 		)
+	}
+	part_abbr_buf: [32]u8
+	parts_lbl: string
+	if is_iso {
+		p_name := s.parts[iso_idx].name
+		parts_lbl =
+			len(p_name) > 0 ? theory.abbreviate_part_name(p_name, part_abbr_buf[:]) : "Part"
+	}
+	else if len(s.parts) > 1 {
+		parts_lbl = "Score"
 	}
 	else {
-		layer.draw_text_centered(
-			l,
-			text_atlas,
-			"C",
-			{BTN_TRANSPOSE_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE},
-			13.5,
-			fg_idle,
-		)
+		parts_lbl = "+ Part"
 	}
+	layer.draw_text_clipped(
+		l,
+		text_atlas,
+		parts_lbl,
+		BTN_PARTS_X + 7.0,
+		layer.text_baseline_in_rect(text_atlas, BTN_ROW1_Y, BTN_SIZE, 10.5),
+		BTN_PARTS_W - 19.0,
+		10.5,
+		parts_col,
+	)
+	ptri_x := BTN_PARTS_X + BTN_PARTS_W - 8.5
+	ptri_y := BTN_ROW1_Y + 12.5
+	layer.draw_rect(l, ptri_x - 1.5, ptri_y, 5.0, 1.2, parts_col)
+	layer.draw_rect(l, ptri_x - 0.5, ptri_y + 1.2, 3.0, 1.2, parts_col)
+	layer.draw_rect(l, ptri_x + 0.5, ptri_y + 2.4, 1.0, 1.2, parts_col)
 	layer.draw_rect(
 		l,
-		BTN_TRANSPOSE_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_PARTS_X + BTN_PARTS_W + BTN_DIVIDER_DX,
 		BTN_ROW1_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -608,11 +615,59 @@ draw_ui :: proc(
 	layer.draw_rect(l, tri_x - 1.5, tri_y, 5.0, 1.2, bar_col)
 	layer.draw_rect(l, tri_x - 0.5, tri_y + 1.2, 3.0, 1.2, bar_col)
 	layer.draw_rect(l, tri_x + 0.5, tri_y + 2.4, 1.0, 1.2, bar_col)
+	layer.draw_rect(
+		l,
+		BTN_BARLINE_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_ROW2_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
+
+	// Concert Pitch / Transposed View toggle button
+	transposed_view := !s.concert_pitch
+	layer.draw_rect(
+		l,
+		BTN_TRANSPOSE_X,
+		BTN_ROW2_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		transposed_view ? bg_active : bg_idle,
+	)
+	if transposed_view {
+		b_em: f32 = 13.5
+		flat_em := icon_space * 3.8
+		bw := layer.measure_text(text_atlas, "B", b_em)
+		fw := layer.glyph_advance(atlas, theory.SMUFL_ACCIDENTAL_FLAT, flat_em)
+		total_w := bw + 0.5 + fw
+		tx := BTN_TRANSPOSE_X + (BTN_SIZE - total_w) * 0.5
+		ty := layer.text_baseline_in_rect(text_atlas, BTN_ROW2_Y, BTN_SIZE, b_em)
+		layer.draw_text(l, text_atlas, "B", tx, ty, b_em, fg_active)
+		layer.draw_glyph(
+			l,
+			atlas,
+			theory.SMUFL_ACCIDENTAL_FLAT,
+			tx + bw + 0.5,
+			ty - 2.5,
+			flat_em,
+			fg_active,
+		)
+	}
+	else {
+		layer.draw_text_centered(
+			l,
+			text_atlas,
+			"C",
+			{BTN_TRANSPOSE_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE},
+			13.5,
+			fg_idle,
+		)
+	}
 
 	// Bottom status bar
 	status_y := win_h - layer.STATUS_H
 	layer.draw_rect(l, 0, status_y, win_w, layer.STATUS_H, {0.14, 0.15, 0.17, 0.96})
-	status_buf: [224]u8
+	status_buf: [256]u8
 	tool_names := [score.Edit_Mode]string {
 		.Select       = "Select",
 		.Note_Entry   = "Note Entry",
@@ -623,7 +678,13 @@ draw_ui :: proc(
 		.Articulation = "Articulations",
 	}
 	mode_str := is_playing ? "Playing" : tool_names[tool.mode]
-	pitch_str := s.concert_pitch ? "Concert" : "Transposed"
+	base_pitch_str := s.concert_pitch ? "Concert" : "Transposed"
+	view_tag_buf: [64]u8
+	pitch_str := base_pitch_str
+	if is_iso {
+		iso_name := len(s.parts[iso_idx].name) > 0 ? s.parts[iso_idx].name : "Part"
+		pitch_str = fmt.bprintf(view_tag_buf[:], "Part: %s, %s", iso_name, base_pitch_str)
+	}
 	status_str: string
 	if playhead.active {
 		status_str = fmt.bprintf(
@@ -789,7 +850,7 @@ draw_ui :: proc(
 	else {
 		status_str = fmt.bprintf(
 			status_buf[:],
-			"%s [%s]  |  %d Bars, %d Pages  |  M: Reposition  |  Space: Play  |  C: Pitch  |  Ctrl+N: Wizard",
+			"%s [%s]  |  %d Bars, %d Pages  |  V: Parts  |  M: Reposition  |  Space: Play  |  C: Pitch",
 			mode_str,
 			pitch_str,
 			total_bars,
@@ -953,6 +1014,11 @@ draw_scene :: proc(
 		drag.popup.active &&
 		drag.popup.mode == .Articulation_Picker &&
 		drag.popup.anchor_in_screen
+	parts_picker_open :=
+		!wiz_open &&
+		drag.popup.active &&
+		drag.popup.mode == .Parts_Picker &&
+		drag.popup.anchor_in_screen
 	draw_ui(
 		ui_layer,
 		s,
@@ -969,6 +1035,7 @@ draw_scene :: proc(
 		artic_picker_open,
 		can_undo,
 		can_redo,
+		parts_picker_open,
 	)
 
 	pushed_popup := false

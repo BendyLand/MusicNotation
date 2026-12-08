@@ -8,7 +8,11 @@ import "theory"
 import win "window"
 
 @(private = "file")
-POPUP_CARD_W            :: f32(276.0)
+POPUP_CARD_W              :: f32(276.0)
+@(private = "file")
+POPUP_CARD_W_PARTS        :: f32(276.0)
+@(private = "file")
+POPUP_SUB_W_ADD_PART      :: f32(220.0)
 @(private = "file")
 POPUP_CARD_H_BASE       :: f32(122.0)
 @(private = "file")
@@ -74,10 +78,19 @@ Popup_Rects :: struct {
 	btn_inc_y:  layer.Rect,
 	style_btns: [len(theory.Barline_Style)]layer.Rect,
 	dyn_btns:   [len(DYNAMIC_PICKER_KINDS)]layer.Rect,
-	artic_btns: [len(ARTICULATION_PICKER_KINDS)]layer.Rect,
-	btn_apply:  layer.Rect,
-	btn_reset:  layer.Rect,
-	btn_cancel: layer.Rect,
+	artic_btns:        [len(ARTICULATION_PICKER_KINDS)]layer.Rect,
+	part_full_btn:     layer.Rect,
+	part_row_btns:     [PARTS_VISIBLE_ROWS]layer.Rect,
+	part_rem_btns:     [PARTS_VISIBLE_ROWS]layer.Rect,
+	part_scroll_track: layer.Rect,
+	btn_add_part:      layer.Rect,
+	parts_sep_y:       f32,
+	add_sub_card:      layer.Rect,
+	add_preset_btns:   [ADD_PRESET_VISIBLE_ROWS]layer.Rect,
+	add_scroll_track:  layer.Rect,
+	btn_apply:         layer.Rect,
+	btn_reset:         layer.Rect,
+	btn_cancel:        layer.Rect,
 }
 
 @(private = "file")
@@ -104,8 +117,16 @@ compute_popup_rects :: proc(
 ) -> Popup_Rects {
 	is_dyn := popup.mode == .Dynamic_Picker
 	is_artic := popup.mode == .Articulation_Picker
+	is_parts := popup.mode == .Parts_Picker
+	card_w := is_parts ? POPUP_CARD_W_PARTS : POPUP_CARD_W
 	card_h: f32
-	if is_dyn {
+	if is_parts {
+		vis_rows := popup.part_count > 1 ? min(popup.part_count, PARTS_VISIBLE_ROWS) : 1
+		list_y0_rel: f32 = popup.part_count > 1 ? 78.0 : 48.0
+		list_bot_rel := list_y0_rel + f32(vis_rows) * 29.0 - 3.0
+		card_h = (list_bot_rel + 8.0) + 8.0 + 26.0 + 10.0
+	}
+	else if is_dyn {
 		card_h = popup.has_sel_actions ? POPUP_CARD_H_DYN_SEL : POPUP_CARD_H_DYN_PICKER
 	}
 	else if is_artic {
@@ -125,9 +146,9 @@ compute_popup_rects :: proc(
 	}
 
 	from_toolbar := popup.anchor_in_screen
-	cx := anchor_screen.x - POPUP_CARD_W * 0.5
+	cx := anchor_screen.x - card_w * 0.5
 	if from_toolbar && anchor_screen.x > win_w * 0.65 {
-		cx = anchor_screen.x - POPUP_CARD_W
+		cx = anchor_screen.x - card_w
 	}
 	cy := from_toolbar ? anchor_screen.y : (anchor_screen.y + 12.0)
 	min_cy := from_toolbar ? (BTN_ROW1_Y + BTN_SIZE + 4.0) : (layer.TOOLBAR_H + 4.0)
@@ -135,23 +156,93 @@ compute_popup_rects :: proc(
 	if !from_toolbar && cy > max_y {
 		cy = anchor_screen.y - card_h - 12.0
 	}
-	cx = clamp(cx, 8.0, max(8.0, win_w - POPUP_CARD_W - 8.0))
+	cx = clamp(cx, 8.0, max(8.0, win_w - card_w - 8.0))
 	cy = clamp(cy, min_cy, max_y)
 
 	action_y := popup.has_styles ? (cy + 172.0) : (popup.has_y ? (cy + 134.0) : (cy + 84.0))
 	rects := Popup_Rects {
-		card       = {cx, cy, POPUP_CARD_W, card_h},
-		input      = {cx + 10.0, cy + 50.0, POPUP_CARD_W - 72.0, 26.0},
-		btn_dec    = {cx + POPUP_CARD_W - 58.0, cy + 50.0, 22.0, 26.0},
-		btn_inc    = {cx + POPUP_CARD_W - 32.0, cy + 50.0, 22.0, 26.0},
-		input_y    = {cx + 10.0, cy + 98.0, POPUP_CARD_W - 72.0, 26.0},
-		btn_dec_y  = {cx + POPUP_CARD_W - 58.0, cy + 98.0, 22.0, 26.0},
-		btn_inc_y  = {cx + POPUP_CARD_W - 32.0, cy + 98.0, 22.0, 26.0},
+		card       = {cx, cy, card_w, card_h},
+		input      = {cx + 10.0, cy + 50.0, card_w - 72.0, 26.0},
+		btn_dec    = {cx + card_w - 58.0, cy + 50.0, 22.0, 26.0},
+		btn_inc    = {cx + card_w - 32.0, cy + 50.0, 22.0, 26.0},
+		input_y    = {cx + 10.0, cy + 98.0, card_w - 72.0, 26.0},
+		btn_dec_y  = {cx + card_w - 58.0, cy + 98.0, 22.0, 26.0},
+		btn_inc_y  = {cx + card_w - 32.0, cy + 98.0, 22.0, 26.0},
 		btn_apply  = {cx + 10.0, action_y, 82.0, 26.0},
 		btn_reset  = {cx + 98.0, action_y, 80.0, 26.0},
 		btn_cancel = {cx + 184.0, action_y, 82.0, 26.0},
 	}
-	if is_dyn {
+	if is_parts {
+		vis_rows := popup.part_count > 1 ? min(popup.part_count, PARTS_VISIBLE_ROWS) : 1
+		has_scroll := popup.part_count > PARTS_VISIBLE_ROWS
+		scroll_pad: f32 = has_scroll ? 8.0 : 0.0
+		list_y0: f32
+		if popup.part_count > 1 {
+			rects.part_full_btn = {cx + 10.0, cy + 48.0, card_w - 20.0, 26.0}
+			list_y0 = cy + 78.0
+			rem_w: f32 = 24.0
+			row_w := card_w - 20.0 - scroll_pad - rem_w - 4.0
+			for slot in 0 ..< vis_rows {
+				ry := list_y0 + f32(slot) * 29.0
+				rects.part_row_btns[slot] = {cx + 10.0, ry, row_w, 26.0}
+				rects.part_rem_btns[slot] = {cx + 10.0 + row_w + 4.0, ry, rem_w, 26.0}
+			}
+			if has_scroll {
+				rects.part_scroll_track = {
+					cx + card_w - 14.0,
+					list_y0,
+					4.0,
+					f32(vis_rows) * 29.0 - 3.0,
+				}
+			}
+		}
+		else {
+			list_y0 = cy + 48.0
+			rects.part_row_btns[0] = {cx + 10.0, list_y0, card_w - 20.0, 26.0}
+		}
+		list_bot := list_y0 + f32(vis_rows) * 29.0 - 3.0
+		sep_y := list_bot + 8.0
+		ctrl_y := sep_y + 8.0
+		rects.parts_sep_y = sep_y
+		rects.btn_add_part = {cx + 10.0, ctrl_y, card_w - 20.0, 26.0}
+
+		if popup.add_dropdown_open {
+			sub_w := POPUP_SUB_W_ADD_PART
+			preset_vis := min(len(theory.Instrument_Preset), ADD_PRESET_VISIBLE_ROWS)
+			sub_list_y0_rel: f32 = 34.0
+			sub_row_h: f32 = 24.0
+			sub_row_step: f32 = 26.0
+			sub_list_h := f32(preset_vis) * sub_row_step - 2.0
+			sub_h := sub_list_y0_rel + sub_list_h + 10.0
+
+			sub_x := cx + card_w + 4.0
+			if sub_x + sub_w > win_w - 8.0 {
+				sub_x = cx - sub_w - 4.0
+			}
+			if sub_x < 8.0 {
+				sub_x = clamp(cx + 16.0, 8.0, max(8.0, win_w - sub_w - 8.0))
+			}
+			sub_max_y := max(min_cy, win_h - layer.STATUS_H - sub_h - 6.0)
+			sub_y := clamp(ctrl_y - sub_list_y0_rel, min_cy, sub_max_y)
+
+			rects.add_sub_card = {sub_x, sub_y, sub_w, sub_h}
+			for slot in 0 ..< preset_vis {
+				rects.add_preset_btns[slot] = {
+					sub_x + 8.0,
+					sub_y + sub_list_y0_rel + f32(slot) * sub_row_step,
+					sub_w - 24.0,
+					sub_row_h,
+				}
+			}
+			rects.add_scroll_track = {
+				sub_x + sub_w - 12.0,
+				sub_y + sub_list_y0_rel,
+				4.0,
+				sub_list_h,
+			}
+		}
+	}
+	else if is_dyn {
 		cols :: 5
 		btn_w: f32 = 48.0
 		btn_h: f32 = 34.0
@@ -365,6 +456,119 @@ popup_open_articulation_picker :: proc(
 	popup.title_len = tlen
 }
 
+popup_open_parts_picker :: proc(
+	popup: ^Layout_Popup,
+	anchor_pos: [2]f32,
+	anchor_in_screen: bool,
+	default_preset: theory.Instrument_Preset,
+) {
+	popup^ = Layout_Popup {
+		active             = true,
+		mode               = .Parts_Picker,
+		anchor_pos         = anchor_pos,
+		anchor_in_screen   = anchor_in_screen,
+		style_only         = true,
+		active_part_view   = -1,
+		hovered_style      = -1,
+		hovered_part_row   = -2,
+		hovered_remove_idx = -1,
+		add_preset         = default_preset,
+		hovered_add_preset = -1,
+	}
+}
+
+popup_clamp_parts_scroll :: proc(popup: ^Layout_Popup) {
+	max_scroll := max(0, popup.part_count - PARTS_VISIBLE_ROWS)
+	popup.part_scroll = clamp(popup.part_scroll, 0, max_scroll)
+}
+
+popup_scroll_parts_to_row :: proc(popup: ^Layout_Popup, row: int) {
+	if row < 0 || row >= popup.part_count || popup.part_count <= PARTS_VISIBLE_ROWS {
+		popup_clamp_parts_scroll(popup)
+		return
+	}
+	if row < popup.part_scroll {
+		popup.part_scroll = row
+	}
+	else if row >= popup.part_scroll + PARTS_VISIBLE_ROWS {
+		popup.part_scroll = row - PARTS_VISIBLE_ROWS + 1
+	}
+	popup_clamp_parts_scroll(popup)
+}
+
+@(private = "file")
+popup_clamp_add_scroll :: proc(popup: ^Layout_Popup) {
+	max_scroll := max(0, len(theory.Instrument_Preset) - ADD_PRESET_VISIBLE_ROWS)
+	popup.add_scroll = clamp(popup.add_scroll, 0, max_scroll)
+}
+
+@(private = "file")
+popup_scroll_add_to_preset :: proc(popup: ^Layout_Popup, idx: int) {
+	if idx < 0 || idx >= len(theory.Instrument_Preset) {
+		popup_clamp_add_scroll(popup)
+		return
+	}
+	if idx < popup.add_scroll {
+		popup.add_scroll = idx
+	}
+	else if idx >= popup.add_scroll + ADD_PRESET_VISIBLE_ROWS {
+		popup.add_scroll = idx - ADD_PRESET_VISIBLE_ROWS + 1
+	}
+	popup_clamp_add_scroll(popup)
+}
+
+@(private = "file")
+popup_open_add_submenu :: proc(popup: ^Layout_Popup) {
+	if popup.part_count >= PARTS_POPUP_MAX {
+		return
+	}
+	popup.add_dropdown_open = true
+	popup.hovered_add_preset = int(popup.add_preset)
+	popup_scroll_add_to_preset(popup, popup.hovered_add_preset)
+}
+
+@(private = "file")
+preset_family_label :: proc(preset: theory.Instrument_Preset) -> string {
+	switch preset {
+	case .Flute ..= .Tenor_Sax:
+		return "Woodwinds"
+	case .Trumpet_Bb ..= .Tuba:
+		return "Brass"
+	case .Violin ..= .Pizzicato_Strings:
+		return "Strings"
+	case .Piano ..= .Marimba:
+		return "Keys & Plucked"
+	case .Soprano ..= .Bass:
+		return "Voices"
+	}
+	return ""
+}
+
+@(private = "file")
+preset_short_tag :: proc(preset: theory.Instrument_Preset) -> string {
+	spec := theory.instrument_preset_spec(preset)
+	if spec.is_grand {
+		return "Grand"
+	}
+	tr_tag := theory.TRANSPOSITION_TAGS[spec.transpose]
+	if len(tr_tag) > 0 {
+		return tr_tag
+	}
+	switch spec.clef {
+	case .Treble:
+		return "Treble"
+	case .Treble_8vb:
+		return "8vb"
+	case .Alto:
+		return "Alto"
+	case .Tenor:
+		return "Tenor"
+	case .Bass:
+		return "Bass"
+	}
+	return ""
+}
+
 popup_close :: proc(popup: ^Layout_Popup) {
 	popup^ = {}
 }
@@ -503,6 +707,180 @@ popup_handle_event :: proc(
 		return {handled = true, action = changed ? .Redraw : .None}
 
 	case win.Event_Key_Down:
+		if popup.mode == .Parts_Picker {
+			preset_cnt :: len(theory.Instrument_Preset)
+			if popup.add_dropdown_open {
+				cur_p :=
+					(popup.hovered_add_preset >= 0 && popup.hovered_add_preset < preset_cnt) ? popup.hovered_add_preset : int(popup.add_preset)
+				#partial switch e.key {
+				case .Escape, .Left:
+					popup.add_dropdown_open = false
+					popup.hovered_add_preset = -1
+					return {handled = true, action = .Redraw}
+				case .V:
+					popup_close(popup)
+					return {handled = true, action = .Cancel}
+				case .Up:
+					next_p := (cur_p - 1) %% preset_cnt
+					popup.hovered_add_preset = next_p
+					popup.add_preset = theory.Instrument_Preset(next_p)
+					popup_scroll_add_to_preset(popup, next_p)
+					return {handled = true, action = .Redraw}
+				case .Down:
+					next_p := (cur_p + 1) %% preset_cnt
+					popup.hovered_add_preset = next_p
+					popup.add_preset = theory.Instrument_Preset(next_p)
+					popup_scroll_add_to_preset(popup, next_p)
+					return {handled = true, action = .Redraw}
+				case .Home:
+					popup.hovered_add_preset = 0
+					popup.add_preset = theory.Instrument_Preset(0)
+					popup_scroll_add_to_preset(popup, 0)
+					return {handled = true, action = .Redraw}
+				case .End:
+					last_p := preset_cnt - 1
+					popup.hovered_add_preset = last_p
+					popup.add_preset = theory.Instrument_Preset(last_p)
+					popup_scroll_add_to_preset(popup, last_p)
+					return {handled = true, action = .Redraw}
+				case .Enter:
+					if popup.part_count < PARTS_POPUP_MAX {
+						chosen := theory.Instrument_Preset(cur_p)
+						popup.add_preset = chosen
+						popup.add_dropdown_open = false
+						popup.hovered_add_preset = -1
+						return {
+							handled         = true,
+							action          = .Add_Part,
+							add_part_preset = chosen,
+						}
+					}
+				}
+				return {handled = true}
+			}
+
+			#partial switch e.key {
+			case .Escape:
+				if popup.drag_part_pressed {
+					popup.drag_part_pressed = false
+					popup.drag_part_moved = false
+					return {handled = true, action = .Redraw}
+				}
+				popup_close(popup)
+				return {handled = true, action = .Cancel}
+			case .V:
+				popup_close(popup)
+				return {handled = true, action = .Cancel}
+			case .Right, .Equals:
+				if popup.part_count < PARTS_POPUP_MAX {
+					popup_open_add_submenu(popup)
+					return {handled = true, action = .Redraw}
+				}
+			case .Up:
+				if popup.part_count > 1 {
+					if e.shift {
+						src_p :=
+							(popup.hovered_part_row >= 0 && popup.hovered_part_row < popup.part_count) ? popup.hovered_part_row : popup.active_part_view
+						if src_p > 0 && src_p < popup.part_count {
+							dst_p := src_p - 1
+							popup.hovered_part_row = dst_p
+							popup.hovered_add_btn = false
+							popup_scroll_parts_to_row(popup, dst_p)
+							return {
+								handled       = true,
+								action        = .Move_Part,
+								move_part_src = src_p,
+								move_part_dst = dst_p,
+							}
+						}
+						return {handled = true}
+					}
+					has_add_row := popup.part_count < PARTS_POPUP_MAX
+					max_row := has_add_row ? popup.part_count : (popup.part_count - 1)
+					cur :=
+						(popup.hovered_part_row >= -1 && popup.hovered_part_row <= max_row) ? popup.hovered_part_row : popup.active_part_view
+					total_items := max_row + 2
+					next := ((cur + 1 - 1) %% total_items) - 1
+					popup.hovered_part_row = next
+					popup.hovered_add_btn = has_add_row && next == popup.part_count
+					if next >= 0 && next < popup.part_count {
+						popup_scroll_parts_to_row(popup, next)
+					}
+					return {handled = true, action = .Redraw}
+				}
+				else if popup.part_count < PARTS_POPUP_MAX {
+					popup.hovered_add_btn = true
+					return {handled = true, action = .Redraw}
+				}
+			case .Down:
+				if popup.part_count > 1 {
+					if e.shift {
+						src_p :=
+							(popup.hovered_part_row >= 0 && popup.hovered_part_row < popup.part_count) ? popup.hovered_part_row : popup.active_part_view
+						if src_p >= 0 && src_p + 1 < popup.part_count {
+							dst_p := src_p + 1
+							popup.hovered_part_row = dst_p
+							popup.hovered_add_btn = false
+							popup_scroll_parts_to_row(popup, dst_p)
+							return {
+								handled       = true,
+								action        = .Move_Part,
+								move_part_src = src_p,
+								move_part_dst = dst_p,
+							}
+						}
+						return {handled = true}
+					}
+					has_add_row := popup.part_count < PARTS_POPUP_MAX
+					max_row := has_add_row ? popup.part_count : (popup.part_count - 1)
+					cur :=
+						(popup.hovered_part_row >= -1 && popup.hovered_part_row <= max_row) ? popup.hovered_part_row : popup.active_part_view
+					total_items := max_row + 2
+					next := ((cur + 1 + 1) %% total_items) - 1
+					popup.hovered_part_row = next
+					popup.hovered_add_btn = has_add_row && next == popup.part_count
+					if next >= 0 && next < popup.part_count {
+						popup_scroll_parts_to_row(popup, next)
+					}
+					return {handled = true, action = .Redraw}
+				}
+				else if popup.part_count < PARTS_POPUP_MAX {
+					popup.hovered_add_btn = true
+					return {handled = true, action = .Redraw}
+				}
+			case .Enter:
+				if popup.part_count <= 1 ||
+				   (popup.hovered_part_row == popup.part_count && popup.part_count < PARTS_POPUP_MAX) {
+					if popup.part_count < PARTS_POPUP_MAX {
+						popup_open_add_submenu(popup)
+						return {handled = true, action = .Redraw}
+					}
+				}
+				else if popup.part_count > 1 {
+					chosen :=
+						(popup.hovered_part_row >= -1 && popup.hovered_part_row < popup.part_count) ? popup.hovered_part_row : popup.active_part_view
+					popup_close(popup)
+					return {
+						handled            = true,
+						action             = .Select_Part_View,
+						selected_part_view = chosen,
+					}
+				}
+			case .Backspace, .Delete:
+				if popup.part_count > 1 {
+					rem_idx :=
+						(popup.hovered_part_row >= 0 && popup.hovered_part_row < popup.part_count) ? popup.hovered_part_row : popup.active_part_view
+					if rem_idx >= 0 && rem_idx < popup.part_count {
+						return {
+							handled         = true,
+							action          = .Remove_Part,
+							remove_part_idx = rem_idx,
+						}
+					}
+				}
+			}
+			return {handled = true}
+		}
 		if popup.mode == .Articulation_Picker {
 			art_cnt :: len(ARTICULATION_PICKER_KINDS)
 			cur_idx := 3 // default Accent
@@ -754,8 +1132,98 @@ popup_handle_event :: proc(
 		mx := f32(e.x)
 		my := f32(e.y)
 		rects := compute_popup_rects(anchor_screen, win_w, win_h, popup)
+		if popup.mode == .Parts_Picker &&
+		   popup.add_dropdown_open &&
+		   layer.rect_contains(rects.add_sub_card, mx, my) {
+			if e.button != .Left {
+				return {handled = true}
+			}
+			preset_cnt :: len(theory.Instrument_Preset)
+			preset_vis := min(preset_cnt, ADD_PRESET_VISIBLE_ROWS)
+			for slot in 0 ..< preset_vis {
+				p_i := popup.add_scroll + slot
+				if p_i >= preset_cnt {
+					break
+				}
+				if layer.rect_contains(rects.add_preset_btns[slot], mx, my) {
+					if popup.part_count < PARTS_POPUP_MAX {
+						chosen := theory.Instrument_Preset(p_i)
+						popup.add_preset = chosen
+						popup.add_dropdown_open = false
+						popup.hovered_add_preset = -1
+						return {
+							handled         = true,
+							action          = .Add_Part,
+							add_part_preset = chosen,
+						}
+					}
+					return {handled = true}
+				}
+			}
+			tr := rects.add_scroll_track
+			if mx >= tr.x - 4.0 && mx <= tr.x + tr.w + 6.0 && my >= tr.y && my <= tr.y + tr.h {
+				max_sc := max(0, preset_cnt - ADD_PRESET_VISIBLE_ROWS)
+				rel_t := clamp((my - tr.y) / max(1.0, tr.h), 0.0, 1.0)
+				popup.add_scroll = int(rel_t * f32(max_sc) + 0.5)
+				popup_clamp_add_scroll(popup)
+				return {handled = true, action = .Redraw}
+			}
+			return {handled = true}
+		}
 		if layer.rect_contains(rects.card, mx, my) {
 			if e.button != .Left {
+				return {handled = true}
+			}
+			if popup.mode == .Parts_Picker {
+				if popup.part_count > 1 {
+					if layer.rect_contains(rects.part_full_btn, mx, my) {
+						popup_close(popup)
+						return {
+							handled            = true,
+							action             = .Select_Part_View,
+							selected_part_view = -1,
+						}
+					}
+					vis_rows := min(popup.part_count, PARTS_VISIBLE_ROWS)
+					for slot in 0 ..< vis_rows {
+						p_idx := popup.part_scroll + slot
+						if p_idx >= popup.part_count {
+							break
+						}
+						if layer.rect_contains(rects.part_row_btns[slot], mx, my) {
+							popup.add_dropdown_open = false
+							popup.hovered_add_preset = -1
+							popup.drag_part_pressed = true
+							popup.drag_part_moved = false
+							popup.drag_part_src = p_idx
+							popup.drag_part_dst = p_idx
+							popup.drag_press_y = my
+							popup.drag_cur_y = my
+							popup.drag_grab_dy = my - rects.part_row_btns[slot].y
+							popup.hovered_part_row = p_idx
+							return {handled = true, action = .Redraw}
+						}
+						if layer.rect_contains(rects.part_rem_btns[slot], mx, my) {
+							return {
+								handled         = true,
+								action          = .Remove_Part,
+								remove_part_idx = p_idx,
+							}
+						}
+					}
+				}
+				if layer.rect_contains(rects.btn_add_part, mx, my) {
+					if popup.part_count < PARTS_POPUP_MAX {
+						if popup.add_dropdown_open {
+							popup.add_dropdown_open = false
+							popup.hovered_add_preset = -1
+						}
+						else {
+							popup_open_add_submenu(popup)
+						}
+						return {handled = true, action = .Redraw}
+					}
+				}
 				return {handled = true}
 			}
 			if popup.mode == .Articulation_Picker {
@@ -958,6 +1426,99 @@ popup_handle_event :: proc(
 			}
 			return {handled = true}
 		}
+		if popup.mode == .Parts_Picker {
+			mx := f32(e.x)
+			my := f32(e.y)
+			if popup.drag_part_pressed && popup.part_count > 1 {
+				popup.drag_cur_y = my
+				if !popup.drag_part_moved && abs(my - popup.drag_press_y) > 4.0 {
+					popup.drag_part_moved = true
+				}
+				if popup.drag_part_moved {
+					vis_rows := min(popup.part_count, PARTS_VISIBLE_ROWS)
+					list_y0 := rects.part_row_btns[0].y
+					list_bot := list_y0 + f32(vis_rows) * 29.0 - 3.0
+					if popup.part_count > PARTS_VISIBLE_ROWS {
+						if my < list_y0 && popup.part_scroll > 0 {
+							popup.part_scroll -= 1
+						}
+						else if my > list_bot &&
+						        popup.part_scroll < popup.part_count - PARTS_VISIBLE_ROWS {
+							popup.part_scroll += 1
+						}
+					}
+					pill_cy := (my - popup.drag_grab_dy) + 13.0
+					rel_slot := pill_cy < list_y0 ? 0 : int((pill_cy - list_y0) / 29.0)
+					rel_slot = clamp(rel_slot, 0, vis_rows - 1)
+					popup.drag_part_dst = clamp(
+						popup.part_scroll + rel_slot,
+						0,
+						popup.part_count - 1,
+					)
+					popup.hovered_part_row = popup.drag_part_dst
+					popup.hovered_remove_idx = -1
+					return {handled = true, action = .Redraw}
+				}
+				return {handled = true}
+			}
+			next_row := -2
+			next_rem := -1
+			next_add_btn := false
+			next_add_preset := -1
+			if popup.add_dropdown_open && layer.rect_contains(rects.add_sub_card, mx, my) {
+				preset_cnt :: len(theory.Instrument_Preset)
+				preset_vis := min(preset_cnt, ADD_PRESET_VISIBLE_ROWS)
+				for slot in 0 ..< preset_vis {
+					p_i := popup.add_scroll + slot
+					if p_i >= preset_cnt {
+						break
+					}
+					if layer.rect_contains(rects.add_preset_btns[slot], mx, my) {
+						next_add_preset = p_i
+						break
+					}
+				}
+			}
+			else if layer.rect_contains(rects.card, mx, my) {
+				if popup.part_count > 1 {
+					if layer.rect_contains(rects.part_full_btn, mx, my) {
+						next_row = -1
+					}
+					else {
+						vis_rows := min(popup.part_count, PARTS_VISIBLE_ROWS)
+						for slot in 0 ..< vis_rows {
+							p_idx := popup.part_scroll + slot
+							if p_idx >= popup.part_count {
+								break
+							}
+							if layer.rect_contains(rects.part_row_btns[slot], mx, my) {
+								next_row = p_idx
+								break
+							}
+							if layer.rect_contains(rects.part_rem_btns[slot], mx, my) {
+								next_rem = p_idx
+								break
+							}
+						}
+					}
+				}
+				if layer.rect_contains(rects.btn_add_part, mx, my) {
+					next_add_btn = true
+					next_row = popup.part_count
+				}
+			}
+			if next_row != popup.hovered_part_row ||
+			   next_rem != popup.hovered_remove_idx ||
+			   next_add_btn != popup.hovered_add_btn ||
+			   next_add_preset != popup.hovered_add_preset {
+				popup.hovered_part_row = next_row
+				popup.hovered_remove_idx = next_rem
+				popup.hovered_add_btn = next_add_btn
+				popup.hovered_add_preset = next_add_preset
+				return {handled = true, action = .Redraw}
+			}
+			return {}
+		}
 		if popup.mode == .Articulation_Picker {
 			mx := f32(e.x)
 			my := f32(e.y)
@@ -1014,11 +1575,81 @@ popup_handle_event :: proc(
 		return {}
 
 	case win.Event_Mouse_Up:
+		if e.button == .Left && popup.mode == .Parts_Picker && popup.drag_part_pressed {
+			mx := f32(e.x)
+			my := f32(e.y)
+			rects := compute_popup_rects(anchor_screen, win_w, win_h, popup)
+			was_moved := popup.drag_part_moved
+			src := popup.drag_part_src
+			dst := popup.drag_part_dst
+			popup.drag_part_pressed = false
+			popup.drag_part_moved = false
+			if was_moved {
+				if src != dst &&
+				   src >= 0 &&
+				   src < popup.part_count &&
+				   dst >= 0 &&
+				   dst < popup.part_count {
+					popup.hovered_part_row = dst
+					return {
+						handled       = true,
+						action        = .Move_Part,
+						move_part_src = src,
+						move_part_dst = dst,
+					}
+				}
+				return {handled = true, action = .Redraw}
+			}
+			slot := src - popup.part_scroll
+			vis_rows := min(popup.part_count, PARTS_VISIBLE_ROWS)
+			if slot >= 0 &&
+			   slot < vis_rows &&
+			   src >= 0 &&
+			   src < popup.part_count &&
+			   layer.rect_contains(rects.part_row_btns[slot], mx, my) {
+				popup_close(popup)
+				return {
+					handled            = true,
+					action             = .Select_Part_View,
+					selected_part_view = src,
+				}
+			}
+			return {handled = true, action = .Redraw}
+		}
 		if e.button == .Left && popup.selecting_text {
 			popup.selecting_text = false
 			return {handled = true}
 		}
 		return {}
+
+	case win.Event_Mouse_Wheel:
+		if popup.mode == .Parts_Picker {
+			if e.dy != 0 {
+				rects := compute_popup_rects(anchor_screen, win_w, win_h, popup)
+				mouse := win.mouse_pos()
+				if popup.add_dropdown_open &&
+				   (layer.rect_contains(rects.add_sub_card, mouse.x, mouse.y) ||
+					   !layer.rect_contains(rects.card, mouse.x, mouse.y)) {
+					prev_sc := popup.add_scroll
+					popup.add_scroll += e.dy > 0 ? -1 : 1
+					popup_clamp_add_scroll(popup)
+					return {
+						handled = true,
+						action  = popup.add_scroll != prev_sc ? .Redraw : .None,
+					}
+				}
+				if popup.part_count > PARTS_VISIBLE_ROWS {
+					prev_scroll := popup.part_scroll
+					popup.part_scroll += e.dy > 0 ? -1 : 1
+					popup_clamp_parts_scroll(popup)
+					return {
+						handled = true,
+						action  = popup.part_scroll != prev_scroll ? .Redraw : .None,
+					}
+				}
+			}
+			return {handled = true}
+		}
 	}
 
 	return {}
@@ -1119,6 +1750,406 @@ draw_style_picker_grid :: proc(
 	}
 }
 
+@(private = "file")
+preview_part_at_order :: proc(order_pos, src, dst: int) -> int {
+	if order_pos == dst {
+		return src
+	}
+	if src < dst {
+		if order_pos >= src && order_pos < dst {
+			return order_pos + 1
+		}
+		return order_pos
+	}
+	if order_pos > dst && order_pos <= src {
+		return order_pos - 1
+	}
+	return order_pos
+}
+
+@(private = "file")
+draw_part_drag_grip :: proc(l: ^layer.Layer, rr: layer.Rect, col: [4]f32) {
+	gx0 := rr.x + 5.5
+	gx1 := rr.x + 8.8
+	gy_mid := rr.y + rr.h * 0.5
+	for row_i in -1 ..= 1 {
+		gy := gy_mid + f32(row_i) * 4.2 - 0.8
+		layer.draw_rect(l, gx0, gy, 1.6, 1.6, col)
+		layer.draw_rect(l, gx1, gy, 1.6, 1.6, col)
+	}
+}
+
+@(private = "file")
+draw_part_row_pill :: proc(
+	l: ^layer.Layer,
+	text_atlas: ^layer.Glyph_Atlas,
+	popup: ^Layout_Popup,
+	rr: layer.Rect,
+	orig_p_idx: int,
+	display_num: int,
+	row_sel: bool,
+	row_hov: bool,
+	elevated: bool,
+) {
+	if elevated {
+		layer.draw_rect(l, rr.x + 2.0, rr.y + 3.0, rr.w, rr.h, {0.0, 0.0, 0.0, 0.45})
+	}
+	row_bg :=
+		elevated ? [4]f32{0.25, 0.48, 0.84, 0.98} : (row_sel ? [4]f32{0.22, 0.46, 0.82, 1.0} : (row_hov ? [4]f32{0.26, 0.30, 0.36, 1.0} : [4]f32{0.19, 0.21, 0.25, 1.0}))
+	row_bord :=
+		(elevated || row_hov) ? [4]f32{0.96, 0.74, 0.24, 1.0} : (row_sel ? [4]f32{0.44, 0.70, 1.0, 1.0} : [4]f32{0.29, 0.32, 0.37, 1.0})
+	layer.draw_rect(l, rr, row_bg)
+	layer.draw_rect_outline(l, rr, (elevated || row_hov) ? 1.4 : 1.0, row_bord)
+
+	grip_col :=
+		(elevated || row_sel || row_hov) ? [4]f32{0.92, 0.96, 1.0, 0.80} : [4]f32{0.54, 0.59, 0.68, 0.72}
+	draw_part_drag_grip(l, rr, grip_col)
+
+	p_name := string(popup.part_names[orig_p_idx][:popup.part_name_lens[orig_p_idx]])
+	p_tag := string(popup.part_tags[orig_p_idx][:popup.part_tag_lens[orig_p_idx]])
+	tag_w: f32 = len(p_tag) > 0 ? (layer.measure_text(text_atlas, p_tag, 10.0) + 12.0) : 0.0
+	lbl_buf: [56]u8
+	lbl_str := fmt.bprintf(lbl_buf[:], "%d. %s", display_num, p_name)
+	layer.draw_text_clipped(
+		l,
+		text_atlas,
+		lbl_str,
+		rr.x + 14.5,
+		layer.text_baseline_in_rect(text_atlas, rr, 11.2),
+		max(20.0, rr.w - 22.5 - tag_w),
+		11.2,
+		(elevated || row_sel || row_hov) ? [4]f32{0.99, 0.99, 1.0, 1.0} : [4]f32{0.88, 0.91, 0.96, 1.0},
+	)
+	if len(p_tag) > 0 {
+		tw := layer.measure_text(text_atlas, p_tag, 10.0)
+		layer.draw_text(
+			l,
+			text_atlas,
+			p_tag,
+			rr.x + rr.w - tw - 7.0,
+			layer.text_baseline_in_rect(text_atlas, rr, 10.0),
+			10.0,
+			(elevated || row_sel) ? [4]f32{0.88, 0.94, 1.0, 0.96} : [4]f32{0.62, 0.67, 0.74, 1.0},
+		)
+	}
+}
+
+@(private = "file")
+draw_parts_picker :: proc(
+	l: ^layer.Layer,
+	text_atlas: ^layer.Glyph_Atlas,
+	popup: ^Layout_Popup,
+	rects: ^Popup_Rects,
+) {
+	c := rects.card
+	sub_str: string
+	sub_buf: [64]u8
+	if popup.part_count <= 1 {
+		sub_str = "1 Part in Score (Add a part to enable part views)"
+	}
+	else if popup.active_part_view >= 0 && popup.active_part_view < popup.part_count {
+		sub_str = "Isolated Part View (Independent Layout & PDF)"
+	}
+	else {
+		sub_str = fmt.bprintf(sub_buf[:], "Full Score View (%d Parts)", popup.part_count)
+	}
+	layer.draw_text(
+		l,
+		text_atlas,
+		sub_str,
+		c.x + 10.0,
+		c.y + 38.0,
+		10.5,
+		{0.68, 0.74, 0.82, 1.0},
+	)
+
+	if popup.part_count > 1 {
+		fr := rects.part_full_btn
+		full_sel := popup.active_part_view < 0
+		full_hov := popup.hovered_part_row == -1
+		full_bg :=
+			full_sel ? [4]f32{0.22, 0.46, 0.82, 1.0} : (full_hov ? [4]f32{0.26, 0.30, 0.36, 1.0} : [4]f32{0.19, 0.21, 0.25, 1.0})
+		full_bord :=
+			full_hov ? [4]f32{0.96, 0.74, 0.24, 1.0} : (full_sel ? [4]f32{0.44, 0.70, 1.0, 1.0} : [4]f32{0.29, 0.32, 0.37, 1.0})
+		layer.draw_rect(l, fr, full_bg)
+		layer.draw_rect_outline(l, fr, full_hov ? 1.4 : 1.0, full_bord)
+		full_by := layer.text_baseline_in_rect(text_atlas, fr, 11.5)
+		layer.draw_text(
+			l,
+			text_atlas,
+			"Full Score",
+			fr.x + 8.0,
+			full_by,
+			11.5,
+			(full_sel || full_hov) ? [4]f32{0.99, 0.99, 1.0, 1.0} : [4]f32{0.90, 0.92, 0.96, 1.0},
+		)
+		cnt_buf: [24]u8
+		cnt_str := fmt.bprintf(cnt_buf[:], "All %d Parts", popup.part_count)
+		cnt_w := layer.measure_text(text_atlas, cnt_str, 10.0)
+		layer.draw_text(
+			l,
+			text_atlas,
+			cnt_str,
+			fr.x + fr.w - cnt_w - 8.0,
+			layer.text_baseline_in_rect(text_atlas, fr, 10.0),
+			10.0,
+			full_sel ? [4]f32{0.86, 0.93, 1.0, 0.95} : [4]f32{0.62, 0.67, 0.74, 1.0},
+		)
+
+		vis_rows := min(popup.part_count, PARTS_VISIBLE_ROWS)
+		is_dragging :=
+			popup.drag_part_pressed &&
+			popup.drag_part_moved &&
+			popup.drag_part_src >= 0 &&
+			popup.drag_part_src < popup.part_count &&
+			popup.drag_part_dst >= 0 &&
+			popup.drag_part_dst < popup.part_count
+
+		for slot in 0 ..< vis_rows {
+			order_pos := popup.part_scroll + slot
+			if order_pos >= popup.part_count {
+				break
+			}
+			rr := rects.part_row_btns[slot]
+			xr := rects.part_rem_btns[slot]
+
+			if is_dragging && order_pos == popup.drag_part_dst {
+				layer.draw_rect(l, rr, {0.11, 0.14, 0.20, 1.0})
+				layer.draw_rect_outline(l, rr, 1.3, {0.38, 0.68, 1.0, 0.92})
+				layer.draw_rect(l, xr, {0.16, 0.17, 0.20, 0.65})
+				layer.draw_rect_outline(l, xr, 1.0, {0.24, 0.27, 0.32, 0.65})
+				continue
+			}
+
+			orig_p :=
+				is_dragging ? preview_part_at_order(order_pos, popup.drag_part_src, popup.drag_part_dst) : order_pos
+			row_sel := popup.active_part_view == orig_p
+			row_hov := !is_dragging && (popup.hovered_part_row == order_pos || (popup.drag_part_pressed && popup.drag_part_src == order_pos))
+			draw_part_row_pill(
+				l,
+				text_atlas,
+				popup,
+				rr,
+				orig_p,
+				order_pos + 1,
+				row_sel,
+				row_hov,
+				false,
+			)
+
+			rem_hov := !is_dragging && popup.hovered_remove_idx == order_pos
+			rem_bg := rem_hov ? [4]f32{0.74, 0.22, 0.22, 1.0} : [4]f32{0.20, 0.21, 0.25, 1.0}
+			rem_bord := rem_hov ? [4]f32{0.96, 0.44, 0.42, 1.0} : [4]f32{0.29, 0.32, 0.37, 1.0}
+			rem_fg := rem_hov ? [4]f32{1.0, 0.98, 0.98, 1.0} : [4]f32{0.74, 0.77, 0.82, 1.0}
+			layer.draw_rect(l, xr, rem_bg)
+			layer.draw_rect_outline(l, xr, 1.0, rem_bord)
+			xcx := xr.x + xr.w * 0.5
+			xcy := xr.y + xr.h * 0.5
+			layer.draw_line(l, xcx - 3.5, xcy - 3.5, xcx + 3.5, xcy + 3.5, 1.5, rem_fg)
+			layer.draw_line(l, xcx - 3.5, xcy + 3.5, xcx + 3.5, xcy - 3.5, 1.5, rem_fg)
+		}
+
+		if is_dragging {
+			list_y0 := rects.part_row_btns[0].y
+			list_bot := list_y0 + f32(vis_rows) * 29.0 - 3.0
+			float_y := clamp(popup.drag_cur_y - popup.drag_grab_dy, list_y0 - 6.0, list_bot - 20.0)
+			float_r := layer.Rect {
+				x = rects.part_row_btns[0].x + 2.0,
+				y = float_y,
+				w = rects.part_row_btns[0].w,
+				h = rects.part_row_btns[0].h,
+			}
+			draw_part_row_pill(
+				l,
+				text_atlas,
+				popup,
+				float_r,
+				popup.drag_part_src,
+				popup.drag_part_dst + 1,
+				popup.active_part_view == popup.drag_part_src,
+				true,
+				true,
+			)
+		}
+
+		if popup.part_count > PARTS_VISIBLE_ROWS {
+			tr := rects.part_scroll_track
+			layer.draw_rect(l, tr, {0.10, 0.11, 0.14, 1.0})
+			thumb_h := max(14.0, tr.h * (f32(PARTS_VISIBLE_ROWS) / f32(popup.part_count)))
+			max_sc := max(1, popup.part_count - PARTS_VISIBLE_ROWS)
+			thumb_t := clamp(f32(popup.part_scroll) / f32(max_sc), 0.0, 1.0)
+			layer.draw_rect(
+				l,
+				tr.x,
+				tr.y + thumb_t * (tr.h - thumb_h),
+				tr.w,
+				thumb_h,
+				{0.36, 0.58, 0.90, 0.85},
+			)
+		}
+	}
+	else {
+		rr := rects.part_row_btns[0]
+		layer.draw_rect(l, rr, {0.18, 0.22, 0.28, 1.0})
+		layer.draw_rect_outline(l, rr, 1.0, {0.32, 0.44, 0.64, 1.0})
+		p_name :=
+			popup.part_count == 1 ? string(popup.part_names[0][:popup.part_name_lens[0]]) : "Part 1"
+		p_tag :=
+			popup.part_count == 1 ? string(popup.part_tags[0][:popup.part_tag_lens[0]]) : ""
+		lbl_buf: [56]u8
+		lbl_str := fmt.bprintf(lbl_buf[:], "1. %s", p_name)
+		layer.draw_text_clipped(
+			l,
+			text_atlas,
+			lbl_str,
+			rr.x + 8.0,
+			layer.text_baseline_in_rect(text_atlas, rr, 11.2),
+			rr.w - 64.0,
+			11.2,
+			{0.94, 0.96, 1.0, 1.0},
+		)
+		if len(p_tag) > 0 {
+			tw := layer.measure_text(text_atlas, p_tag, 10.0)
+			layer.draw_text(
+				l,
+				text_atlas,
+				p_tag,
+				rr.x + rr.w - tw - 8.0,
+				layer.text_baseline_in_rect(text_atlas, rr, 10.0),
+				10.0,
+				{0.68, 0.76, 0.88, 1.0},
+			)
+		}
+	}
+
+	layer.draw_rect(l, c.x + 10.0, rects.parts_sep_y, c.w - 20.0, 1.0, {0.25, 0.28, 0.33, 1.0})
+
+	can_add := popup.part_count < PARTS_POPUP_MAX
+	ab := rects.btn_add_part
+	add_open := popup.add_dropdown_open && can_add
+	add_hov := can_add && (popup.hovered_add_btn || popup.hovered_part_row == popup.part_count)
+	add_bg :=
+		add_open ? [4]f32{0.22, 0.46, 0.82, 1.0} : (add_hov ? [4]f32{0.25, 0.30, 0.38, 1.0} : [4]f32{0.19, 0.22, 0.27, 1.0})
+	add_bord :=
+		add_hov ? [4]f32{0.96, 0.74, 0.24, 1.0} : (add_open ? [4]f32{0.44, 0.70, 1.0, 1.0} : [4]f32{0.31, 0.36, 0.44, 1.0})
+	add_fg :=
+		!can_add ? [4]f32{0.48, 0.50, 0.55, 1.0} : ((add_open || add_hov) ? [4]f32{0.99, 0.99, 1.0, 1.0} : [4]f32{0.90, 0.94, 0.99, 1.0})
+	layer.draw_rect(l, ab, add_bg)
+	layer.draw_rect_outline(l, ab, add_hov ? 1.4 : 1.0, add_bord)
+	layer.draw_text(
+		l,
+		text_atlas,
+		can_add ? "+ Add Part" : "Max Parts Reached (16)",
+		ab.x + 8.0,
+		layer.text_baseline_in_rect(text_atlas, ab, 11.5),
+		11.5,
+		add_fg,
+	)
+	if can_add {
+		// Nested dropdown right-pointing submenu chevron
+		ax := ab.x + ab.w - 12.0
+		ay := ab.y + ab.h * 0.5
+		layer.draw_rect(l, ax, ay - 3.5, 1.3, 7.0, add_fg)
+		layer.draw_rect(l, ax + 1.3, ay - 2.3, 1.3, 4.6, add_fg)
+		layer.draw_rect(l, ax + 2.6, ay - 1.1, 1.3, 2.2, add_fg)
+	}
+
+	if add_open {
+		sc := rects.add_sub_card
+		layer.draw_rect(l, sc.x + 3.0, sc.y + 4.0, sc.w, sc.h, {0.0, 0.0, 0.0, 0.46})
+		layer.draw_rect(l, sc, {0.14, 0.15, 0.18, 0.99})
+		layer.draw_rect_outline(l, sc, 1.2, {0.30, 0.58, 0.96, 0.95})
+
+		layer.draw_text(
+			l,
+			text_atlas,
+			"Select Instrument",
+			sc.x + 9.0,
+			sc.y + 20.0,
+			11.5,
+			{0.95, 0.97, 1.0, 1.0},
+		)
+
+		preset_cnt :: len(theory.Instrument_Preset)
+		shown_p :=
+			(popup.hovered_add_preset >= 0 && popup.hovered_add_preset < preset_cnt) ? theory.Instrument_Preset(popup.hovered_add_preset) : popup.add_preset
+		fam_str := preset_family_label(shown_p)
+		if len(fam_str) > 0 {
+			fw := layer.measure_text(text_atlas, fam_str, 10.0)
+			layer.draw_text(
+				l,
+				text_atlas,
+				fam_str,
+				sc.x + sc.w - fw - 9.0,
+				sc.y + 20.0,
+				10.0,
+				{0.64, 0.74, 0.88, 1.0},
+			)
+		}
+		layer.draw_rect(l, sc.x + 8.0, sc.y + 27.0, sc.w - 16.0, 1.0, {0.24, 0.27, 0.32, 1.0})
+
+		preset_vis := min(preset_cnt, ADD_PRESET_VISIBLE_ROWS)
+		for slot in 0 ..< preset_vis {
+			p_i := popup.add_scroll + slot
+			if p_i >= preset_cnt {
+				break
+			}
+			preset := theory.Instrument_Preset(p_i)
+			spec := theory.instrument_preset_spec(preset)
+			pr := rects.add_preset_btns[slot]
+			p_hov := popup.hovered_add_preset == p_i
+			p_sel := !p_hov && popup.hovered_add_preset < 0 && popup.add_preset == preset
+			p_bg :=
+				p_hov ? [4]f32{0.22, 0.46, 0.82, 1.0} : (p_sel ? [4]f32{0.20, 0.28, 0.38, 1.0} : [4]f32{0.18, 0.20, 0.24, 1.0})
+			p_bord :=
+				p_hov ? [4]f32{0.96, 0.74, 0.24, 1.0} : (p_sel ? [4]f32{0.38, 0.60, 0.90, 1.0} : [4]f32{0.26, 0.29, 0.34, 1.0})
+			layer.draw_rect(l, pr, p_bg)
+			layer.draw_rect_outline(l, pr, p_hov ? 1.3 : 1.0, p_bord)
+
+			ptag := preset_short_tag(preset)
+			ptag_w: f32 = len(ptag) > 0 ? (layer.measure_text(text_atlas, ptag, 9.5) + 10.0) : 0.0
+			layer.draw_text_clipped(
+				l,
+				text_atlas,
+				spec.name,
+				pr.x + 7.0,
+				layer.text_baseline_in_rect(text_atlas, pr, 11.0),
+				max(20.0, pr.w - 14.0 - ptag_w),
+				11.0,
+				(p_hov || p_sel) ? [4]f32{0.99, 0.99, 1.0, 1.0} : [4]f32{0.88, 0.91, 0.96, 1.0},
+			)
+			if len(ptag) > 0 {
+				tw := layer.measure_text(text_atlas, ptag, 9.5)
+				layer.draw_text(
+					l,
+					text_atlas,
+					ptag,
+					pr.x + pr.w - tw - 6.0,
+					layer.text_baseline_in_rect(text_atlas, pr, 9.5),
+					9.5,
+					p_hov ? [4]f32{0.88, 0.94, 1.0, 0.96} : [4]f32{0.60, 0.66, 0.74, 1.0},
+				)
+			}
+		}
+
+		if preset_cnt > ADD_PRESET_VISIBLE_ROWS {
+			tr := rects.add_scroll_track
+			layer.draw_rect(l, tr, {0.10, 0.11, 0.14, 1.0})
+			thumb_h := max(14.0, tr.h * (f32(ADD_PRESET_VISIBLE_ROWS) / f32(preset_cnt)))
+			max_sc := max(1, preset_cnt - ADD_PRESET_VISIBLE_ROWS)
+			thumb_t := clamp(f32(popup.add_scroll) / f32(max_sc), 0.0, 1.0)
+			layer.draw_rect(
+				l,
+				tr.x,
+				tr.y + thumb_t * (tr.h - thumb_h),
+				tr.w,
+				thumb_h,
+				{0.36, 0.58, 0.90, 0.85},
+			)
+		}
+	}
+}
+
 draw_layout_popup :: proc(
 	l: ^layer.Layer,
 	popup: ^Layout_Popup,
@@ -1147,6 +2178,11 @@ draw_layout_popup :: proc(
 		12.0,
 		{0.95, 0.97, 1.0, 1.0},
 	)
+
+	if popup.mode == .Parts_Picker {
+		draw_parts_picker(l, text_atlas, popup, &rects)
+		return
+	}
 
 	if popup.mode == .Articulation_Picker {
 		shown_art := popup.cur_articulation != .None ? popup.cur_articulation : .Accent

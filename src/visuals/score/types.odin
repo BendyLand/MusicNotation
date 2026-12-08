@@ -5,6 +5,7 @@ import "../theory"
 
 FORMAT_VERSION          :: 2
 DEFAULT_BARS_PER_SYSTEM :: 4
+MAX_PARTS               :: 16
 MAX_SYSTEMS             :: 64
 MAX_MEASURES            :: 256
 MAX_VOICE_ENTRIES       :: 128
@@ -298,10 +299,13 @@ Staff :: struct {
 }
 
 Part :: struct {
-	name:      string,
-	sound:     theory.Sound_Kind,
-	transpose: theory.Transposition,
-	staves:    [dynamic]Staff,
+	name:            string,
+	sound:           theory.Sound_Kind,
+	transpose:       theory.Transposition,
+	staves:          [dynamic]Staff,
+	breaks:          [dynamic]Measure_Break,
+	measure_weights: [dynamic]f32,
+	sys_widths:      [dynamic]f32,
 }
 
 Score :: struct {
@@ -318,6 +322,8 @@ Score :: struct {
 	measure_weights: [dynamic]f32,
 	sys_widths:      [dynamic]f32,
 	concert_pitch:   bool,
+	isolate_part:    bool,
+	active_part:     int,
 }
 
 History_Entry :: struct {

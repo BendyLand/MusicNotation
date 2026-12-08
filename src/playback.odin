@@ -289,13 +289,15 @@ bake_score_playback :: proc(
 	}
 
 	start_bar := clamp(start_measure, 0, total_bars - 1)
-	part_count := len(s.parts)
+	p_lo, p_hi := score.visible_part_range(s)
+	vis_count := max(1, p_hi - p_lo)
 	next_line_id: int = 1
 
-	for &part, p_idx in s.parts {
-		inst := resolve_part_instrument(part)
-		// Seat multi-part ensembles gently across the stereo stage [-0.38, +0.38]; solo stays centered (0.0).
-		part_pan := part_count > 1 ? (-0.38 + 0.76 * (f32(p_idx) / f32(part_count - 1))) : f32(0.0)
+	for p_idx in p_lo ..< p_hi {
+		part := &s.parts[p_idx]
+		inst := resolve_part_instrument(part^)
+		// Seat multi-part ensembles gently across the stereo stage [-0.38, +0.38]; solo or isolated part stays centered (0.0).
+		part_pan := vis_count > 1 ? (-0.38 + 0.76 * (f32(p_idx - p_lo) / f32(vis_count - 1))) : f32(0.0)
 		for &staff, st_idx in part.staves {
 			if start_bar >= len(staff.measures) {
 				continue

@@ -27,14 +27,19 @@ clone_score :: proc(src: ^Score) -> Score {
 		measure_weights = clone_slice_to_dynamic(src.measure_weights[:]),
 		sys_widths      = clone_slice_to_dynamic(src.sys_widths[:]),
 		concert_pitch   = src.concert_pitch,
+		isolate_part    = src.isolate_part,
+		active_part     = src.active_part,
 	}
 	if len(src.parts) > 0 {
 		dst.parts = make([dynamic]Part, len(src.parts))
 		for &sp, p_i in src.parts {
 			dp := Part {
-				name      = len(sp.name) > 0 ? strings.clone(sp.name) : "",
-				sound     = sp.sound,
-				transpose = sp.transpose,
+				name            = len(sp.name) > 0 ? strings.clone(sp.name) : "",
+				sound           = sp.sound,
+				transpose       = sp.transpose,
+				breaks          = clone_slice_to_dynamic(sp.breaks[:]),
+				measure_weights = clone_slice_to_dynamic(sp.measure_weights[:]),
+				sys_widths      = clone_slice_to_dynamic(sp.sys_widths[:]),
 			}
 			if len(sp.staves) > 0 {
 				dp.staves = make([dynamic]Staff, len(sp.staves))
@@ -236,13 +241,26 @@ apply_history_entry :: proc(
 	tool: ^Editor_Tool,
 ) {
 	keep_concert := s.concert_pitch
+	keep_iso := s.isolate_part
+	keep_active := s.active_part
 	keep_path := len(s.file_path) > 0 ? strings.clone(s.file_path) : ""
 	restored := clone_score(&entry.snapshot)
 	restored.concert_pitch = keep_concert
+	if keep_iso && len(restored.parts) > 1 && keep_active >= 0 && keep_active < len(restored.parts) {
+		restored.isolate_part = true
+		restored.active_part = keep_active
+	}
+	else {
+		restored.isolate_part = false
+		restored.active_part = 0
+	}
 	if len(keep_path) > 0 {
 		delete(restored.file_path)
 		restored.file_path = keep_path
 	}
+	same_view :=
+		restored.isolate_part == entry.snapshot.isolate_part &&
+		(!restored.isolate_part || restored.active_part == entry.snapshot.active_part)
 	destroy_score(s)
 	s^ = restored
 
@@ -256,7 +274,8 @@ apply_history_entry :: proc(
 			entry.sel_note.entry_idx,
 			entry.sel_note.note_idx,
 		)
-		if entry.sel_note.active && n_ok {
+		_, vis_ok := staff_flat_index(s, entry.sel_note.part_idx, entry.sel_note.staff_idx)
+		if entry.sel_note.active && n_ok && vis_ok {
 			tool.mode = .Note_Select
 			tool.sel_note = entry.sel_note
 			sel^ = {}
@@ -270,7 +289,7 @@ apply_history_entry :: proc(
 	else {
 		tool.mode = entry.mode
 		tool.sel_note = {}
-		sel^ = (tool.mode == .Select) ? clamp_restored_selection(s, entry.sel) : Selection{}
+		sel^ = (tool.mode == .Select && same_view) ? clamp_restored_selection(s, entry.sel) : Selection{}
 	}
 }
 
