@@ -64,7 +64,7 @@ locate_measure_at_world :: proc(
 ) {
 	for s_i in 0 ..< layout.system_count {
 		sys := layout.systems[s_i]
-		if world_pos.x < sys.music_x0 || world_pos.x > s.page.margin_left + sys.staff_w {
+		if world_pos.x < sys.music_x0 || world_pos.x > sys.x + sys.staff_w {
 			continue
 		}
 		m_hit := -1
@@ -112,7 +112,7 @@ hit_test_measure :: proc(
 	hit_measure := -1
 	for s_i in 0 ..< layout.system_count {
 		sys := layout.systems[s_i]
-		if world_pos.x < sys.music_x0 || world_pos.x > s.page.margin_left + sys.staff_w {
+		if world_pos.x < sys.music_x0 || world_pos.x > sys.x + sys.staff_w {
 			continue
 		}
 		m_hit := -1
@@ -218,7 +218,7 @@ select_measures_in_rect :: proc(
 		sys_rect := layer.Rect {
 			x = sys.music_x0,
 			y = sys.y - pad_above,
-			w = max(0.0, (s.page.margin_left + sys.staff_w) - sys.music_x0),
+			w = max(0.0, (sys.x + sys.staff_w) - sys.music_x0),
 			h = layout.system_h + pad_above + pad_below,
 		}
 		if !layer.rects_overlap(world_r, sys_rect) {
@@ -336,7 +336,7 @@ resolve_note_target :: proc(
 		return {}
 	}
 	sys := layout.systems[sys_idx]
-	if world_pos.x > s.page.margin_left + sys.staff_w {
+	if world_pos.x > sys.x + sys.staff_w {
 		return {}
 	}
 	staff := &s.parts[part_idx].staves[staff_idx]
@@ -636,7 +636,7 @@ hit_test_layout_box :: proc(
 		   world_pos.y > sys.y + layout.system_h + space * 10.5 {
 			continue
 		}
-		sys_right_x := s.page.margin_left + sys.staff_w
+		sys_right_x := sys.x + sys.staff_w
 		staff_y := sys.y
 		p_lo, p_hi := visible_part_range(s)
 		for p_idx in p_lo ..< p_hi {
@@ -674,7 +674,7 @@ hit_test_layout_box :: proc(
 									dynamic_idx = d_idx,
 									x           = dg.x0,
 									y           = dg.handle_y,
-									min_x       = s.page.margin_left,
+									min_x       = sys.x,
 									max_x       = sys_right_x,
 									min_y       = dg.min_y + space * 1.18,
 									max_y       = dg.max_y + space * 1.18,
@@ -690,7 +690,7 @@ hit_test_layout_box :: proc(
 								dist_sq := dx * dx + dy * dy
 								if dist_sq < best_dist_sq {
 									best_dist_sq = dist_sq
-									hi_x := dg.ends_on_sys ? max(s.page.margin_left, dg.x1 - space * 1.4) : (sys_right_x - space * 1.4)
+									hi_x := dg.ends_on_sys ? max(sys.x, dg.x1 - space * 1.4) : (sys_right_x - space * 1.4)
 									best_target = Layout_Target {
 										kind        = .Dynamic_Start,
 										sys_idx     = sys_idx,
@@ -700,8 +700,8 @@ hit_test_layout_box :: proc(
 										dynamic_idx = d_idx,
 										x           = dg.x0,
 										y           = dg.handle_y,
-										min_x       = s.page.margin_left,
-										max_x       = max(s.page.margin_left, hi_x),
+										min_x       = sys.x,
+										max_x       = max(sys.x, hi_x),
 										min_y       = dg.min_y,
 										max_y       = dg.max_y,
 									}
@@ -827,7 +827,7 @@ hit_test_layout_box :: proc(
 
 		bhy := barline_handle_y(sys.y, space)
 		if abs(world_pos.y - bhy) <= box_tol {
-			sys_right_x := s.page.margin_left + sys.staff_w
+			sys_right_x := sys.x + sys.staff_w
 			if sys_idx == 0 {
 				open_style, has_open := system_opening_barline(s, 0)
 				_, _, open_cx := barline_geometry(
@@ -1043,7 +1043,7 @@ resolve_layout_target :: proc(
 		   world_pos.y > sys.y + layout.system_h + space * 10.5 {
 			continue
 		}
-		sys_right_x := s.page.margin_left + sys.staff_w
+		sys_right_x := sys.x + sys.staff_w
 		staff_y := sys.y
 		p_lo, p_hi := visible_part_range(s)
 		for p_idx in p_lo ..< p_hi {
@@ -1080,7 +1080,7 @@ resolve_layout_target :: proc(
 									dynamic_idx = d_idx,
 									x           = world_pos.x,
 									y           = world_pos.y,
-									min_x       = s.page.margin_left + (world_pos.x - dg.x0),
+									min_x       = sys.x + (world_pos.x - dg.x0),
 									max_x       = sys_right_x + (world_pos.x - dg.x0),
 									min_y       = dg.min_y + (world_pos.y - dg.cy),
 									max_y       = dg.max_y + (world_pos.y - dg.cy),
@@ -1096,7 +1096,7 @@ resolve_layout_target :: proc(
 							dist_sq := dy * dy
 							if dist_sq < best_dyn_dist_sq {
 								best_dyn_dist_sq = dist_sq
-								left_room := dg.x0 - s.page.margin_left
+								left_room := dg.x0 - sys.x
 								right_room := (sys_right_x + space * 0.5) - dg.x1
 								best_dyn = Layout_Target {
 									kind        = .Dynamic_Body,
@@ -1132,7 +1132,7 @@ resolve_layout_target :: proc(
 		   world_pos.y > sys.y + layout.system_h + space * 1.0 {
 			continue
 		}
-		sys_right_x := s.page.margin_left + sys.staff_w
+		sys_right_x := sys.x + sys.staff_w
 		best_m := -1
 		best_dx := max(f32)
 		best_bx: f32 = 0.0
@@ -1198,7 +1198,7 @@ layout_target_metrics :: proc(
 			_, _, open_cx := barline_geometry(
 				has_open ? open_style : .Single_Thin,
 				sys.music_x0 + space * 0.25,
-				s.page.margin_left + sys.staff_w,
+				sys.x + sys.staff_w,
 				space,
 				false,
 				true,
@@ -1217,7 +1217,8 @@ layout_target_metrics :: proc(
 		bar_x, bar_w := measure_x_and_w(layout, target.measure_idx)
 		lo_x, hi_x := barline_drag_bounds(s, layout, atlas, target.sys_idx, target.measure_idx)
 		bars_in_sys := f32(max(1, sys.end_measure - sys.start_measure))
-		def_w := max(space * 4.0, (layout.staff_w - sys.header_w) / bars_in_sys)
+		def_w :=
+			layout.view_mode == .Scroll ? layout.base_bar_w : max(space * 4.0, (layout.staff_w - sys.header_w) / bars_in_sys)
 		return Layout_Target_Metrics {
 			cur_val     = bar_w,
 			default_val = def_w,
@@ -1344,12 +1345,12 @@ layout_target_metrics :: proc(
 		if !dg.visible {
 			return {}, false
 		}
-		sys_right_x := s.page.margin_left + sys.staff_w
+		sys_right_x := sys.x + sys.staff_w
 		is_end := target.kind == .Dynamic_End
 		cur_dx_pt := (is_end ? dm_ptr.end_dx : dm_ptr.start_dx) * space
 		cur_dy_pt := dm_ptr.dy * space
 		base_x := is_end ? dg.base_x1 : dg.base_x0
-		min_dx := s.page.margin_left - base_x
+		min_dx := sys.x - base_x
 		max_dx := (sys_right_x + space * 0.5) - base_x
 		if target.kind == .Dynamic_Start && dg.ends_on_sys {
 			max_dx = max(min_dx, (dg.x1 - space * 1.4) - base_x)

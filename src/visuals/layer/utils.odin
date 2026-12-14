@@ -111,11 +111,95 @@ stem_geometry :: proc(
 	return stem_up, stem_x, stem_top, stem_bot, stem_thick
 }
 
+fit_camera_to_canvas :: proc(
+	focus_w, focus_h, canvas_w, canvas_h, win_w, win_h: f32,
+) -> Camera {
+	pad: f32 = 24.0
+	avail_w := max(f32(120.0), win_w - pad * 2.0)
+	avail_h := max(f32(120.0), win_h - TOOLBAR_H - STATUS_H - pad * 2.0)
+	safe_fw := max(f32(1.0), focus_w)
+	safe_fh := max(f32(1.0), focus_h)
+	zoom := clamp(min(avail_w / safe_fw, avail_h / safe_fh), 0.25, 2.0)
+	x_lo, _, _ := canvas_axis_scroll_bounds(canvas_w, 0.0, win_w, win_w, pad, zoom)
+	y_lo, _, _ := canvas_axis_scroll_bounds(
+		canvas_h,
+		TOOLBAR_H,
+		win_h - STATUS_H,
+		win_h,
+		pad,
+		zoom,
+	)
+	return Camera{pos = {x_lo, y_lo}, zoom = zoom}
+}
+
 fit_camera_to_page :: proc(page: Page_Setup, win_w, win_h: f32) -> Camera {
-	avail_w := max(f32(120.0), win_w - 48.0)
-	avail_h := max(f32(120.0), win_h - TOOLBAR_H - STATUS_H - 48.0)
-	zoom := clamp(min(avail_w / page.width_pt, avail_h / page.height_pt), 0.25, 2.0)
-	return Camera{pos = {page.width_pt * 0.5, page.height_pt * 0.5}, zoom = zoom}
+	return fit_camera_to_canvas(
+		page.width_pt,
+		page.height_pt,
+		page.width_pt,
+		page.height_pt,
+		win_w,
+		win_h,
+	)
+}
+
+canvas_axis_scroll_bounds :: proc(
+	canvas_span, view_start, view_end, win_span, pad_px, zoom: f32,
+) -> (
+	lo, hi: f32,
+	scrollable: bool,
+) {
+	safe_zoom := max(f32(0.05), zoom)
+	inner_start := view_start + pad_px
+	inner_end := max(inner_start, view_end - pad_px)
+	inner_span := inner_end - inner_start
+	content_px := canvas_span * safe_zoom
+	if content_px <= inner_span + 0.5 {
+		inner_mid := (view_start + view_end) * 0.5
+		center := canvas_span * 0.5 - (inner_mid - win_span * 0.5) / safe_zoom
+		return center, center, false
+	}
+	lo = (win_span * 0.5 - inner_start) / safe_zoom
+	hi = canvas_span + (win_span * 0.5 - inner_end) / safe_zoom
+	if hi < lo {
+		mid := (lo + hi) * 0.5
+		return mid, mid, false
+	}
+	return lo, hi, hi > lo + 0.001
+}
+
+step_scroll_clamped :: proc(cur, delta, lo, hi: f32) -> f32 {
+	if delta < 0.0 {
+		return max(min(lo, cur), cur + delta)
+	}
+	if delta > 0.0 {
+		return min(max(hi, cur), cur + delta)
+	}
+	return cur
+}
+
+compute_scrollbar_thumb :: proc(
+	track_pos, track_span, cam_val, lo, hi, view_px, total_px: f32,
+) -> (
+	thumb_pos, thumb_span: f32,
+) {
+	ratio := clamp(view_px / max(1.0, total_px), 0.03, 1.0)
+	min_thumb := min(f32(28.0), track_span)
+	thumb_span = clamp(track_span * ratio, min_thumb, track_span)
+	t: f32 = hi > lo + 0.0001 ? clamp((cam_val - lo) / (hi - lo), 0.0, 1.0) : 0.0
+	thumb_pos = track_pos + t * max(0.0, track_span - thumb_span)
+	return thumb_pos, thumb_span
+}
+
+scrollbar_pos_to_cam :: proc(
+	mouse_coord, grab_offset, track_pos, track_span, thumb_span, lo, hi: f32,
+) -> f32 {
+	travel := track_span - thumb_span
+	if travel <= 0.5 || hi <= lo {
+		return lo
+	}
+	t := clamp((mouse_coord - grab_offset - track_pos) / travel, 0.0, 1.0)
+	return lo + t * (hi - lo)
 }
 
 default_page_setup :: proc() -> Page_Setup {

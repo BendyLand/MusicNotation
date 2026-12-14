@@ -27,6 +27,7 @@ clone_score :: proc(src: ^Score) -> Score {
 		measure_weights = clone_slice_to_dynamic(src.measure_weights[:]),
 		sys_widths      = clone_slice_to_dynamic(src.sys_widths[:]),
 		concert_pitch   = src.concert_pitch,
+		view_mode       = src.view_mode,
 		isolate_part    = src.isolate_part,
 		active_part     = src.active_part,
 	}
@@ -241,11 +242,13 @@ apply_history_entry :: proc(
 	tool: ^Editor_Tool,
 ) {
 	keep_concert := s.concert_pitch
+	keep_view := s.view_mode
 	keep_iso := s.isolate_part
 	keep_active := s.active_part
 	keep_path := len(s.file_path) > 0 ? strings.clone(s.file_path) : ""
 	restored := clone_score(&entry.snapshot)
 	restored.concert_pitch = keep_concert
+	restored.view_mode = keep_view
 	if keep_iso && len(restored.parts) > 1 && keep_active >= 0 && keep_active < len(restored.parts) {
 		restored.isolate_part = true
 		restored.active_part = keep_active

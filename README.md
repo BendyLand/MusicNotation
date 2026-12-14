@@ -31,8 +31,10 @@ lash run
 | :--- | :--- |
 | **Left Click / Drag** | Select measure (Select mode) / Place note or click placed note to select & edit it (Note Entry) / Erase placed notes (Eraser mode) / Drag barlines, note handles, & dynamic markings (Reposition mode) |
 | **Right / Double Click (Handle Box)** | Open numeric X/Y coordinate & barline style popup in Reposition mode |
-| **Right Drag** | Pan canvas |
-| **Mouse Wheel** | Zoom in / out (`0` to reset camera) |
+| **Right Drag / Scrollbar Drag** | Pan canvas freely or scroll along active horizontal/vertical scrollbar |
+| **Mouse Wheel** | Scroll score vertically (Vertical Pages) or horizontally (Horizontal Pages / Scroll View); hold `Ctrl` for opposing axis |
+| **`Shift + Mouse Wheel`** | Zoom in / out around cursor (`0` to reset camera, `Home` / `End` to jump to start / end) |
+| **`W` / Toolbar View Buttons** | Switch between Vertical Pages, Horizontal Pages, and continuous Scroll View |
 | **`Tab`** | Toggle Select and Note Entry modes (`Shift + Tab` or `M` for Reposition mode) |
 | **`E` / Toolbar Eraser Button** | Toggle Eraser mode (click or drag placed notes to remove them) |
 | **`Up` / `Down` (Selected Note)** | Step selected note pitch up or down on the staff (`Shift + Up/Down` for octave; `Left/Right` to walk notes) |
@@ -46,7 +48,7 @@ lash run
 | **`Backspace` / `Delete`** | Remove selected note, pop last entry (Note Entry), clear measure (Select), or reset hovered barline/note/dynamic offset (Reposition) |
 | **`Ctrl + S`** | Save score to `demo.toml` |
 | **`Ctrl + E` / `Ctrl + P`** | Export page to `score.pdf` |
-| **Hold `Ctrl`** | Inspect hovered render layer |
+| **Hold `Ctrl` (Hover Toolbar)** | Show toolbar button help label |
 | **`Escape`** | Exit Note Entry / Clear selection / Quit |
 
 ## License

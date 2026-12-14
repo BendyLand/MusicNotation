@@ -781,7 +781,11 @@ system_header_width :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas, start_m: int) 
 	return max_w > 0.0 ? max_w : fallback_w
 }
 
-compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layout {
+compute_score_layout_mode :: proc(
+	s: ^Score,
+	atlas: ^layer.Glyph_Atlas,
+	view_mode: View_Mode,
+) -> Score_Layout {
 	page := s.page
 	staff_w := page.width_pt - page.margin_left - page.margin_right
 	space := page.staff_space_pt
@@ -793,7 +797,6 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 	system_h := f32(total_staves - 1) * staff_step_y + staff_h
 	system_gap := space * 8.5
 	system_step_y := system_h + system_gap
-	page_step_y := page.height_pt + layer.PAGE_GAP_PT
 
 	total_measures := max(1, measure_count(s))
 	_, is_iso := isolated_part_index(s)
@@ -801,8 +804,20 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 	top_offset: f32 = has_headers ? 60.0 : 48.0
 	first_staff_y := page.margin_top + top_offset
 
+	open_header_w := system_header_width(s, atlas, 0)
+	base_bar_w := max(
+		space * 10.0,
+		(staff_w - open_header_w) / f32(DEFAULT_BARS_PER_SYSTEM),
+	)
+
+	is_horiz := view_mode == .Page_Horizontal
+	page_step_x: f32 = is_horiz ? (page.width_pt + layer.PAGE_GAP_PT) : 0.0
+	page_step_y: f32 = (view_mode == .Page_Vertical) ? (page.height_pt + layer.PAGE_GAP_PT) : 0.0
+
 	layout := Score_Layout {
+		view_mode      = view_mode,
 		staff_w        = staff_w,
+		base_bar_w     = base_bar_w,
 		space          = space,
 		line_thick     = line_thick,
 		staff_h        = staff_h,
@@ -813,11 +828,69 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 		total_staves   = total_staves,
 		total_measures = total_measures,
 		page_count     = 1,
+		sheet_w        = page.width_pt,
+		sheet_h        = page.height_pt,
+		page_step_x    = page_step_x,
 		page_step_y    = page_step_y,
+		canvas_w       = page.width_pt,
+		canvas_h       = page.height_pt,
+	}
+
+	m_weights := active_measure_weights(s)
+
+	if view_mode == .Scroll {
+		sys_x := page.margin_left
+		music_x0 := sys_x + open_header_w
+		m_limit := min(total_measures, MAX_MEASURES)
+		cur_bar_x := music_x0
+		for m in 0 ..< m_limit {
+			w_m := (m < len(m_weights) && m_weights[m] > 0.0) ? m_weights[m] : 1.0
+			bw := max(space * 4.5, base_bar_w * w_m)
+			layout.measure_x[m] = cur_bar_x
+			layout.measure_w[m] = bw
+			cur_bar_x += bw
+		}
+		total_music_w := max(space * 4.5, cur_bar_x - music_x0)
+		sys_staff_w := open_header_w + total_music_w
+		layout.systems[0] = System_Layout {
+			page_idx      = 0,
+			start_measure = 0,
+			end_measure   = total_measures,
+			page_x        = 0.0,
+			x             = sys_x,
+			y             = first_staff_y,
+			header_w      = open_header_w,
+			music_x0      = music_x0,
+			staff_w       = sys_staff_w,
+			measure_w     = total_music_w / f32(max(1, total_measures)),
+		}
+		layout.system_count = 1
+
+		cur_bar_x = music_x0
+		for m in 0 ..< m_limit {
+			min_m := min_measure_width(s, &layout, atlas, 0, m)
+			if layout.measure_w[m] < min_m {
+				layout.measure_w[m] = min_m
+			}
+			layout.measure_x[m] = cur_bar_x
+			cur_bar_x += layout.measure_w[m]
+		}
+		total_music_w = max(space * 4.5, cur_bar_x - music_x0)
+		sys_staff_w = open_header_w + total_music_w
+		layout.systems[0].staff_w = sys_staff_w
+		layout.systems[0].measure_w = total_music_w / f32(max(1, total_measures))
+
+		layout.sheet_w = page.margin_left + sys_staff_w + page.margin_right
+		layout.sheet_h = max(
+			space * 32.0,
+			first_staff_y + system_h + max(page.margin_bottom, space * 6.0),
+		)
+		layout.canvas_w = layout.sheet_w
+		layout.canvas_h = layout.sheet_h
+		return layout
 	}
 
 	breaks := active_breaks(s)
-	m_weights := active_measure_weights(s)
 	sys_widths := active_sys_widths(s)
 
 	sys_start := 0
@@ -838,15 +911,19 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 			sys_end += 1
 		}
 
-		page_bottom := f32(cur_page) * page_step_y + page.height_pt - page.margin_bottom
+		page_y := f32(cur_page) * page_step_y
+		page_bottom := page_y + page.height_pt - page.margin_bottom
 		if sys_on_page > 0 && cur_y + system_h > page_bottom {
 			cur_page += 1
-			cur_y = f32(cur_page) * page_step_y + page.margin_top
+			page_y = f32(cur_page) * page_step_y
+			cur_y = page_y + page.margin_top
 			sys_on_page = 0
 		}
 
+		page_x := f32(cur_page) * page_step_x
+		sys_x := page_x + page.margin_left
 		header_w := system_header_width(s, atlas, sys_start)
-		music_x0 := page.margin_left + header_w
+		music_x0 := sys_x + header_w
 		bars_in_sys := max(1, sys_end - sys_start)
 		sys_idx := layout.system_count
 		sys_ratio: f32 = 1.0
@@ -902,6 +979,8 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 			page_idx      = cur_page,
 			start_measure = sys_start,
 			end_measure   = sys_end,
+			page_x        = page_x,
+			x             = sys_x,
 			y             = cur_y,
 			header_w      = header_w,
 			music_x0      = music_x0,
@@ -915,7 +994,30 @@ compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layo
 	}
 
 	layout.page_count = max(1, cur_page + 1)
+	layout.canvas_w = page.width_pt + f32(layout.page_count - 1) * page_step_x
+	layout.canvas_h = page.height_pt + f32(layout.page_count - 1) * page_step_y
 	return layout
+}
+
+compute_score_layout :: proc(s: ^Score, atlas: ^layer.Glyph_Atlas) -> Score_Layout {
+	return compute_score_layout_mode(s, atlas, s.view_mode)
+}
+
+fit_score_camera :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	win_w, win_h: f32,
+) -> layer.Camera {
+	focus_w := s.page.width_pt
+	focus_h := layout.view_mode == .Scroll ? layout.sheet_h : s.page.height_pt
+	return layer.fit_camera_to_canvas(
+		focus_w,
+		focus_h,
+		layout.canvas_w,
+		layout.canvas_h,
+		win_w,
+		win_h,
+	)
 }
 
 min_measure_width :: proc(
@@ -978,6 +1080,12 @@ barline_drag_bounds :: proc(
 	right_bar_x := bar_x + bar_w
 	min_cur := min_measure_width(s, layout, atlas, sys_idx, m_idx)
 
+	if layout.view_mode == .Scroll {
+		lo_x = min(right_bar_x, bar_x + min_cur)
+		hi_x = max(right_bar_x, bar_x + max(min_cur, layout.base_bar_w * 6.0))
+		return lo_x, hi_x
+	}
+
 	if m_idx + 1 < sys.end_measure {
 		_, next_w := measure_x_and_w(layout, m_idx + 1)
 		pair_right_x := right_bar_x + next_w
@@ -992,7 +1100,7 @@ barline_drag_bounds :: proc(
 	}
 
 	lo_x = min(right_bar_x, bar_x + min_cur)
-	hi_x = max(right_bar_x, s.page.margin_left + layout.staff_w)
+	hi_x = max(right_bar_x, sys.x + layout.staff_w)
 	return lo_x, hi_x
 }
 
@@ -1330,7 +1438,7 @@ compute_dynamic_system_geometry :: proc(
 
 	starts_on_sys := dm.start_measure >= sys.start_measure
 	ends_on_sys := dm.end_measure < sys.end_measure
-	sys_right_x := s.page.margin_left + sys.staff_w
+	sys_right_x := sys.x + sys.staff_w
 
 	base_x0: f32
 	if starts_on_sys {

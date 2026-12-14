@@ -6,91 +6,6 @@ import "score"
 import "theory"
 import win "window"
 
-@(private = "file")
-toolbar_hit_test :: proc(mx, my: f32) -> Toolbar_Hit {
-	hit :: proc(mx, bx: f32) -> bool {
-		return mx >= bx && mx <= bx + BTN_SIZE
-	}
-	if my >= BTN_ROW1_Y && my <= BTN_ROW1_Y + BTN_SIZE {
-		if hit(mx, BTN_NEW_X) {
-			return {action = .New_Score}
-		}
-		if hit(mx, BTN_UNDO_X) {
-			return {action = .Undo}
-		}
-		if hit(mx, BTN_REDO_X) {
-			return {action = .Redo}
-		}
-		if hit(mx, BTN_PLAY_X) {
-			return {action = .Toggle_Playback}
-		}
-		if hit(mx, BTN_SELECT_X) {
-			return {action = .Select_Mode}
-		}
-		if hit(mx, BTN_LAYOUT_X) {
-			return {action = .Toggle_Layout_Mode}
-		}
-		if hit(mx, BTN_ERASER_X) {
-			return {action = .Toggle_Erase_Mode}
-		}
-		if hit(mx, BTN_ADD_BAR_X) {
-			return {action = .Add_Measure}
-		}
-		if hit(mx, BTN_REM_BAR_X) {
-			return {action = .Remove_Measure}
-		}
-		if hit(mx, BTN_PUSH_DOWN_X) {
-			return {action = .Push_Measure_Down}
-		}
-		if hit(mx, BTN_PULL_UP_X) {
-			return {action = .Pull_Measure_Up}
-		}
-		if hit(mx, BTN_LOCK_SYS_X) {
-			return {action = .Toggle_System_Lock}
-		}
-		if mx >= BTN_PARTS_X && mx <= BTN_PARTS_X + BTN_PARTS_W {
-			return {action = .Open_Parts_Picker}
-		}
-		if hit(mx, BTN_EXPORT_X) {
-			return {action = .Export_Pdf}
-		}
-		return {}
-	}
-	if my >= BTN_ROW2_Y && my <= BTN_ROW2_Y + BTN_SIZE {
-		for kind in theory.Note_Kind {
-			if hit(mx, BTN_NOTES_X0 + f32(int(kind)) * BTN_STEP_X) {
-				return {action = .Select_Note_Duration, duration = kind}
-			}
-		}
-		if hit(mx, BTN_REST_X) {
-			return {action = .Toggle_Rest}
-		}
-		if hit(mx, BTN_DOT_X) {
-			return {action = .Toggle_Dot}
-		}
-		acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
-		for mode, i in acc_modes {
-			if hit(mx, BTN_ACC_X0 + f32(i) * BTN_STEP_X) {
-				return {action = .Click_Accidental, accidental = mode}
-			}
-		}
-		if hit(mx, BTN_ARTIC_X) {
-			return {action = .Open_Articulation_Picker}
-		}
-		if hit(mx, BTN_DYNAMICS_X) {
-			return {action = .Open_Dynamics_Picker}
-		}
-		if hit(mx, BTN_BARLINE_X) {
-			return {action = .Open_Barline_Picker}
-		}
-		if hit(mx, BTN_TRANSPOSE_X) {
-			return {action = .Toggle_Concert_Pitch}
-		}
-		return {}
-	}
-	return {}
-}
-
 reset_editor_interaction :: proc(s: ^score.Score, drag: ^Drag_State) {
 	score.cancel_layout_drag(s, &drag.layout)
 	score.cancel_dynamic_drag(&drag.dyn_drag)
@@ -100,6 +15,40 @@ reset_editor_interaction :: proc(s: ^score.Score, drag: ^Drag_State) {
 	drag.left_down = false
 	drag.marquee = false
 	drag.erasing = false
+	drag.scroll_drag = .None
+	drag.scroll_grab_off = 0.0
+}
+
+@(private = "file")
+switch_score_view_mode :: proc(
+	s: ^score.Score,
+	fonts: ^layer.Fonts,
+	cam: ^layer.Camera,
+	sel: ^score.Selection,
+	tool: ^score.Editor_Tool,
+	drag: ^Drag_State,
+	next_view: score.View_Mode,
+	win_w, win_h: f32,
+) -> bool {
+	if s.view_mode == next_view {
+		return false
+	}
+	old_layout := score.compute_score_layout(s, &fonts.music)
+	old_cam := cam^
+	reset_editor_interaction(s, drag)
+	score.set_view_mode(s, next_view)
+	new_layout := score.compute_score_layout(s, &fonts.music)
+	cam^ = refit_camera_for_view_switch(
+		s,
+		&old_layout,
+		&new_layout,
+		old_cam,
+		sel^,
+		tool^,
+		win_w,
+		win_h,
+	)
+	return true
 }
 
 @(private = "file")
@@ -773,7 +722,8 @@ handle_editor_event_core :: proc(
 						tool.sel_note = {}
 						tool.mode = .Note_Entry
 					}
-					cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
+					part_layout := score.compute_score_layout(s, &fonts.music)
+					cam^ = score.fit_score_camera(s, &part_layout, win_w, win_h)
 					if is_playing {
 						res.stop_playback = true
 					}
@@ -803,7 +753,8 @@ handle_editor_event_core :: proc(
 					}
 					_, now_iso := score.isolated_part_index(s)
 					if was_iso != now_iso {
-						cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
+						part_layout := score.compute_score_layout(s, &fonts.music)
+						cam^ = score.fit_score_camera(s, &part_layout, win_w, win_h)
 					}
 					if is_playing {
 						res.stop_playback = true
@@ -990,6 +941,45 @@ handle_editor_event_core :: proc(
 			if !e.repeat && open_parts_picker_menu(drag, s) {
 				res.redraw = true
 			}
+		case .W:
+			if !e.repeat {
+				next_view: score.View_Mode
+				switch s.view_mode {
+				case .Page_Vertical:
+					next_view = .Page_Horizontal
+				case .Page_Horizontal:
+					next_view = .Scroll
+				case .Scroll:
+					next_view = .Page_Vertical
+				}
+				if switch_score_view_mode(
+					s,
+					fonts,
+					cam,
+					sel,
+					tool,
+					drag,
+					next_view,
+					win_w,
+					win_h,
+				) {
+					skip_history^ = true
+					res.score_dirty = true
+					res.redraw = true
+				}
+			}
+		case .Home:
+			layout := score.compute_score_layout(s, &fonts.music)
+			if jump_camera_to_score_edge(cam, &layout, false, win_w, win_h) {
+				skip_history^ = true
+				res.redraw = true
+			}
+		case .End:
+			layout := score.compute_score_layout(s, &fonts.music)
+			if jump_camera_to_score_edge(cam, &layout, true, win_w, win_h) {
+				skip_history^ = true
+				res.redraw = true
+			}
 		case .Enter:
 			if tool.mode == .Note_Select {
 				set_editor_mode(s, tool, sel, drag, .Note_Entry)
@@ -1164,7 +1154,8 @@ handle_editor_event_core :: proc(
 				}
 			}
 		case .Num_0:
-			cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
+			layout := score.compute_score_layout(s, &fonts.music)
+			cam^ = score.fit_score_camera(s, &layout, win_w, win_h)
 			res.redraw = true
 		case .Num_1 ..= .Num_6:
 			tool.duration = theory.Note_Kind(int(e.key) - int(win.Key.Num_1))
@@ -1249,7 +1240,7 @@ handle_editor_event_core :: proc(
 		}
 		else if e.button == .Left {
 			if my <= layer.TOOLBAR_H {
-				thit := toolbar_hit_test(mx, my)
+				thit, _ := toolbar_hit_test(mx, my)
 				switch thit.action {
 				case .None:
 				case .New_Score:
@@ -1377,6 +1368,22 @@ handle_editor_event_core :: proc(
 					if open_parts_picker_menu(drag, s) {
 						res.redraw = true
 					}
+				case .Set_View_Mode:
+					if switch_score_view_mode(
+						s,
+						fonts,
+						cam,
+						sel,
+						tool,
+						drag,
+						thit.view_mode,
+						win_w,
+						win_h,
+					) {
+						skip_history^ = true
+						res.score_dirty = true
+						res.redraw = true
+					}
 				case .Toggle_Concert_Pitch:
 					if score.toggle_concert_pitch(s) {
 						skip_history^ = true
@@ -1389,6 +1396,48 @@ handle_editor_event_core :: proc(
 			}
 			else if my < win_h - layer.STATUS_H {
 				layout := score.compute_score_layout(s, &fonts.music)
+				sb := compute_canvas_scrollbars(&layout, cam^, win_w, win_h)
+				if sb_axis, on_thumb := hit_test_canvas_scrollbar(sb, mx, my); sb_axis != .None {
+					score.cancel_layout_drag(s, &drag.layout)
+					score.cancel_dynamic_drag(&drag.dyn_drag)
+					drag.left_down = false
+					drag.marquee = false
+					drag.erasing = false
+					drag.scroll_drag = sb_axis
+					if sb_axis == .Horizontal {
+						drag.scroll_grab_off =
+							on_thumb ? (mx - sb.h_thumb.x) : (sb.h_thumb.w * 0.5)
+						if !on_thumb {
+							cam.pos.x = layer.scrollbar_pos_to_cam(
+								mx,
+								drag.scroll_grab_off,
+								sb.h_track.x,
+								sb.h_track.w,
+								sb.h_thumb.w,
+								sb.h_lo,
+								sb.h_hi,
+							)
+						}
+					}
+					else {
+						drag.scroll_grab_off =
+							on_thumb ? (my - sb.v_thumb.y) : (sb.v_thumb.h * 0.5)
+						if !on_thumb {
+							cam.pos.y = layer.scrollbar_pos_to_cam(
+								my,
+								drag.scroll_grab_off,
+								sb.v_track.y,
+								sb.v_track.h,
+								sb.v_thumb.h,
+								sb.v_lo,
+								sb.v_hi,
+							)
+						}
+					}
+					skip_history^ = true
+					res.redraw = true
+					return res
+				}
 				world := layer.screen_to_world(cam^, win_w, win_h, {mx, my})
 				if tool.mode == .Select {
 					drag.left_down = true
@@ -1564,17 +1613,46 @@ handle_editor_event_core :: proc(
 				}
 				res.redraw = true
 			}
-			if drag.marquee {
+			if drag.marquee || drag.scroll_drag != .None {
 				res.redraw = true
 			}
 			drag.left_down = false
 			drag.marquee = false
 			drag.erasing = false
+			drag.scroll_drag = .None
+			drag.scroll_grab_off = 0.0
 		}
 
 	case win.Event_Mouse_Move:
 		if drag.panning {
 			cam.pos -= {f32(e.dx), f32(e.dy)} / cam.zoom
+			res.redraw = true
+		}
+		else if drag.scroll_drag != .None {
+			layout := score.compute_score_layout(s, &fonts.music)
+			sb := compute_canvas_scrollbars(&layout, cam^, win_w, win_h)
+			if drag.scroll_drag == .Horizontal && sb.has_h {
+				cam.pos.x = layer.scrollbar_pos_to_cam(
+					f32(e.x),
+					drag.scroll_grab_off,
+					sb.h_track.x,
+					sb.h_track.w,
+					sb.h_thumb.w,
+					sb.h_lo,
+					sb.h_hi,
+				)
+			}
+			else if drag.scroll_drag == .Vertical && sb.has_v {
+				cam.pos.y = layer.scrollbar_pos_to_cam(
+					f32(e.y),
+					drag.scroll_grab_off,
+					sb.v_track.y,
+					sb.v_track.h,
+					sb.v_thumb.h,
+					sb.v_lo,
+					sb.v_hi,
+				)
+			}
 			res.redraw = true
 		}
 		else {
@@ -1664,15 +1742,28 @@ handle_editor_event_core :: proc(
 			   tool.mode == .Layout ||
 			   tool.mode == .Dynamics ||
 			   tool.mode == .Articulation ||
-			   win.ctrl_held() {
+			   (win.ctrl_held() &&
+				   (f32(e.y) <= layer.TOOLBAR_H + 8.0 ||
+					   f32(e.y - e.dy) <= layer.TOOLBAR_H + 8.0)) ||
+			   f32(e.x) >= win_w - 32.0 ||
+			   f32(e.y) >= win_h - layer.STATUS_H - 32.0 {
 				res.redraw = true
 			}
 		}
 
 	case win.Event_Mouse_Wheel:
-		if e.dy != 0 {
-			factor: f32 = e.dy > 0 ? 1.1 : (1.0 / 1.1)
-			cam.zoom = clamp(cam.zoom * factor, 0.25, 8.0)
+		layout := score.compute_score_layout(s, &fonts.music)
+		if apply_canvas_wheel(
+			cam,
+			&layout,
+			e.dx,
+			e.dy,
+			win.ctrl_held(),
+			win.shift_held(),
+			win.mouse_pos(),
+			win_w,
+			win_h,
+		) {
 			res.redraw = true
 		}
 	}

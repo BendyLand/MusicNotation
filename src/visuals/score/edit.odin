@@ -299,6 +299,9 @@ selection_barline_preview :: proc(s: ^Score, sel: Selection) -> theory.Barline_S
 }
 
 push_measure_next_line :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
+	if layout.view_mode == .Scroll {
+		return false
+	}
 	total := measure_count(s)
 	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
 	if !ok {
@@ -315,6 +318,9 @@ push_measure_next_line :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> 
 }
 
 pull_measure_prev_line :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
+	if layout.view_mode == .Scroll {
+		return false
+	}
 	total := measure_count(s)
 	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
 	if !ok {
@@ -331,6 +337,9 @@ pull_measure_prev_line :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> 
 }
 
 lock_system :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
+	if layout.view_mode == .Scroll {
+		return false
+	}
 	total := measure_count(s)
 	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
 	if !ok || total <= 1 {
@@ -352,6 +361,9 @@ lock_system :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
 }
 
 unlock_system :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
+	if layout.view_mode == .Scroll {
+		return false
+	}
 	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
 	if !ok {
 		return false
@@ -370,6 +382,9 @@ unlock_system :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
 }
 
 toggle_system_lock :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool {
+	if layout.view_mode == .Scroll {
+		return false
+	}
 	total := measure_count(s)
 	sys_idx, ok := find_system_index_for_measure(layout, m_idx)
 	if !ok {
@@ -888,6 +903,15 @@ apply_barline_drag :: proc(
 	}
 	ensure_active_weights_len(s, layout.total_measures)
 	m_weights := active_measure_weights_ptr(s)
+	if layout.view_mode == .Scroll {
+		if measure_idx < 0 || measure_idx >= len(m_weights^) {
+			return false
+		}
+		bx, _ := measure_x_and_w(layout, measure_idx)
+		new_w := max(layout.space * 2.0, clamped_x - bx)
+		m_weights[measure_idx] = clamp(new_w / max(1.0, layout.base_bar_w), 0.05, 16.0)
+		return true
+	}
 	sys_widths := active_sys_widths_ptr(s)
 
 	cur_w: [MAX_MEASURES]f32
@@ -907,7 +931,7 @@ apply_barline_drag :: proc(
 		bx, _ := measure_x_and_w(layout, measure_idx)
 		cur_w[measure_idx] = max(layout.space * 2.0, clamped_x - bx)
 		new_sys_w := clamp(
-			clamped_x - s.page.margin_left,
+			clamped_x - sys.x,
 			sys.header_w + f32(sys.end_measure - sys.start_measure) * layout.space * 4.0,
 			layout.staff_w,
 		)
@@ -1183,6 +1207,15 @@ reset_layout_target :: proc(
 			changed = true
 		}
 		m_weights := active_measure_weights_ptr(s)
+		if layout.view_mode == .Scroll {
+			if target.measure_idx >= 0 &&
+			   target.measure_idx < len(m_weights^) &&
+			   abs(m_weights[target.measure_idx] - 1.0) >= 0.0005 {
+				m_weights[target.measure_idx] = 1.0
+				changed = true
+			}
+			return changed
+		}
 		sys_widths := active_sys_widths_ptr(s)
 		for m in sys.start_measure ..< min(sys.end_measure, len(m_weights^)) {
 			if abs(m_weights[m] - 1.0) >= 0.0005 {

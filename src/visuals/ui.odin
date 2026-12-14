@@ -245,7 +245,8 @@ draw_ui :: proc(
 	can_push := false
 	can_pull := false
 	sys_locked := false
-	if sel.active {
+	paged_view := s.view_mode != .Scroll
+	if sel.active && paged_view {
 		if sys_idx, ok := score.find_system_index_for_measure(layout, sel.start_measure); ok {
 			sys := layout.systems[sys_idx]
 			can_push = sel.start_measure > sys.start_measure
@@ -277,8 +278,8 @@ draw_ui :: proc(
 	layer.draw_rect(l, pu_cx - 2.5, BTN_ROW1_Y + 11.0, 5.0, 1.5, pu_col)
 	layer.draw_rect(l, pu_cx - 1.0, BTN_ROW1_Y + 9.5, 2.0, 1.5, pu_col)
 
-	lock_bg := (sel.active && sys_locked) ? bg_active : bg_idle
-	lock_col := !sel.active ? fg_dim : (sys_locked ? fg_active : fg_idle)
+	lock_bg := (sel.active && paged_view && sys_locked) ? bg_active : bg_idle
+	lock_col := (!sel.active || !paged_view) ? fg_dim : (sys_locked ? fg_active : fg_idle)
 	layer.draw_rect(l, BTN_LOCK_SYS_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, lock_bg)
 	layer.draw_rect_outline(l, BTN_LOCK_SYS_X + 10.0, BTN_ROW1_Y + 7.0, 8.0, 6.5, 1.5, lock_col)
 	layer.draw_rect(l, BTN_LOCK_SYS_X + 8.0, BTN_ROW1_Y + 12.5, 12.0, 8.5, lock_col)
@@ -339,6 +340,72 @@ draw_ui :: proc(
 	layer.draw_rect(
 		l,
 		BTN_PARTS_X + BTN_PARTS_W + BTN_DIVIDER_DX,
+		BTN_ROW1_Y + 4.0,
+		1.0,
+		BTN_SIZE - 8.0,
+		divider_col,
+	)
+
+	// Score View Mode buttons: Vertical Pages, Horizontal Pages, Continuous Scroll View
+	pv_active := s.view_mode == .Page_Vertical
+	pv_col := pv_active ? fg_active : fg_idle
+	layer.draw_rect(
+		l,
+		BTN_VIEW_PAGE_V_X,
+		BTN_ROW1_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		pv_active ? bg_active : bg_idle,
+	)
+	pv_x := BTN_VIEW_PAGE_V_X + 7.5
+	layer.draw_rect_outline(l, pv_x, BTN_ROW1_Y + 4.5, 13.0, 8.5, 1.3, pv_col)
+	layer.draw_rect(l, pv_x + 2.5, BTN_ROW1_Y + 8.1, 8.0, 1.1, {pv_col.r, pv_col.g, pv_col.b, pv_col.a * 0.55})
+	layer.draw_rect_outline(l, pv_x, BTN_ROW1_Y + 15.0, 13.0, 8.5, 1.3, pv_col)
+	layer.draw_rect(l, pv_x + 2.5, BTN_ROW1_Y + 18.6, 8.0, 1.1, {pv_col.r, pv_col.g, pv_col.b, pv_col.a * 0.55})
+
+	ph_active := s.view_mode == .Page_Horizontal
+	ph_col := ph_active ? fg_active : fg_idle
+	layer.draw_rect(
+		l,
+		BTN_VIEW_PAGE_H_X,
+		BTN_ROW1_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		ph_active ? bg_active : bg_idle,
+	)
+	ph_y := BTN_ROW1_Y + 7.0
+	layer.draw_rect_outline(l, BTN_VIEW_PAGE_H_X + 4.0, ph_y, 9.0, 14.0, 1.3, ph_col)
+	layer.draw_rect(l, BTN_VIEW_PAGE_H_X + 6.0, ph_y + 4.8, 5.0, 1.1, {ph_col.r, ph_col.g, ph_col.b, ph_col.a * 0.55})
+	layer.draw_rect(l, BTN_VIEW_PAGE_H_X + 6.0, ph_y + 8.0, 5.0, 1.1, {ph_col.r, ph_col.g, ph_col.b, ph_col.a * 0.55})
+	layer.draw_rect_outline(l, BTN_VIEW_PAGE_H_X + 15.0, ph_y, 9.0, 14.0, 1.3, ph_col)
+	layer.draw_rect(l, BTN_VIEW_PAGE_H_X + 17.0, ph_y + 4.8, 5.0, 1.1, {ph_col.r, ph_col.g, ph_col.b, ph_col.a * 0.55})
+	layer.draw_rect(l, BTN_VIEW_PAGE_H_X + 17.0, ph_y + 8.0, 5.0, 1.1, {ph_col.r, ph_col.g, ph_col.b, ph_col.a * 0.55})
+
+	sc_active := s.view_mode == .Scroll
+	sc_col := sc_active ? fg_active : fg_idle
+	layer.draw_rect(
+		l,
+		BTN_VIEW_SCROLL_X,
+		BTN_ROW1_Y,
+		BTN_SIZE,
+		BTN_SIZE,
+		sc_active ? bg_active : bg_idle,
+	)
+	sx0 := BTN_VIEW_SCROLL_X + 4.5
+	sy0 := BTN_ROW1_Y + 7.5
+	sw_i: f32 = 19.0
+	for st_l in 0 ..< 3 {
+		layer.draw_rect(l, sx0, sy0 + f32(st_l) * 3.5, sw_i, 1.1, sc_col)
+	}
+	layer.draw_rect(l, sx0, sy0, 1.2, 8.1, sc_col)
+	layer.draw_rect(l, sx0 + 9.0, sy0, 1.1, 8.1, {sc_col.r, sc_col.g, sc_col.b, sc_col.a * 0.72})
+	layer.draw_rect(l, sx0 + sw_i - 1.2, sy0, 1.2, 8.1, sc_col)
+	// Scrollbar cue under ribbon icon
+	layer.draw_rect(l, sx0, BTN_ROW1_Y + 19.5, sw_i, 2.0, {sc_col.r, sc_col.g, sc_col.b, sc_col.a * 0.30})
+	layer.draw_rect(l, sx0 + 3.0, BTN_ROW1_Y + 19.5, 8.5, 2.0, sc_col)
+	layer.draw_rect(
+		l,
+		BTN_VIEW_SCROLL_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_ROW1_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -848,17 +915,99 @@ draw_ui :: proc(
 		}
 	}
 	else {
-		status_str = fmt.bprintf(
-			status_buf[:],
-			"%s [%s]  |  %d Bars, %d Pages  |  V: Parts  |  M: Reposition  |  Space: Play  |  C: Pitch",
-			mode_str,
-			pitch_str,
-			total_bars,
-			layout.page_count,
-		)
+		if s.view_mode == .Scroll {
+			status_str = fmt.bprintf(
+				status_buf[:],
+				"%s [%s]  |  %d Bars, Scroll View  |  W: View  |  V: Parts  |  M: Reposition  |  Space: Play  |  C: Pitch",
+				mode_str,
+				pitch_str,
+				total_bars,
+			)
+		}
+		else if s.view_mode == .Page_Horizontal {
+			status_str = fmt.bprintf(
+				status_buf[:],
+				"%s [%s]  |  %d Bars, %d Pages (Horiz)  |  W: View  |  V: Parts  |  M: Reposition  |  Space: Play  |  C: Pitch",
+				mode_str,
+				pitch_str,
+				total_bars,
+				layout.page_count,
+			)
+		}
+		else {
+			status_str = fmt.bprintf(
+				status_buf[:],
+				"%s [%s]  |  %d Bars, %d Pages  |  W: View  |  V: Parts  |  M: Reposition  |  Space: Play  |  C: Pitch",
+				mode_str,
+				pitch_str,
+				total_bars,
+				layout.page_count,
+			)
+		}
 	}
 	by := layer.text_baseline_in_rect(text_atlas, status_y, layer.STATUS_H, 12.0)
 	layer.draw_text(l, text_atlas, status_str, 10.0, by, 12.0, {0.72, 0.75, 0.80, 1.0})
+}
+
+@(private = "file")
+draw_canvas_scrollbars :: proc(
+	l: ^layer.Layer,
+	sb: Canvas_Scrollbars,
+	drag_axis, hover_axis: Scrollbar_Axis,
+) {
+	track_col := [4]f32{0.10, 0.11, 0.14, 0.72}
+	idle_thumb := [4]f32{0.42, 0.60, 0.86, 0.78}
+	hov_thumb := [4]f32{0.50, 0.70, 0.96, 0.92}
+	act_thumb := [4]f32{0.28, 0.58, 0.98, 1.0}
+
+	if sb.has_h {
+		layer.draw_rect(l, sb.h_track, track_col)
+		col :=
+			drag_axis == .Horizontal ? act_thumb : (hover_axis == .Horizontal ? hov_thumb : idle_thumb)
+		layer.draw_rect(l, sb.h_thumb, col)
+	}
+	if sb.has_v {
+		layer.draw_rect(l, sb.v_track, track_col)
+		col :=
+			drag_axis == .Vertical ? act_thumb : (hover_axis == .Vertical ? hov_thumb : idle_thumb)
+		layer.draw_rect(l, sb.v_thumb, col)
+	}
+}
+
+@(private = "file")
+draw_toolbar_tooltip :: proc(
+	l: ^layer.Layer,
+	text_atlas: ^layer.Glyph_Atlas,
+	label: string,
+	btn_rect: layer.Rect,
+	win_w, win_h: f32,
+) {
+	if len(label) == 0 {
+		return
+	}
+	em_size: f32 = 11.5
+	pad_x: f32 = 8.0
+	box_h: f32 = 23.0
+	tw := layer.measure_text(text_atlas, label, em_size)
+	box_w := tw + pad_x * 2.0
+	cx := btn_rect.x + btn_rect.w * 0.5
+	bx := clamp(cx - box_w * 0.5, 6.0, max(6.0, win_w - box_w - 6.0))
+	by := clamp(btn_rect.y + btn_rect.h + 5.0, 4.0, max(4.0, win_h - box_h - 4.0))
+
+	layer.draw_rect_outline(l, btn_rect, 1.2, {0.46, 0.74, 1.0, 0.92})
+	layer.draw_rect(l, bx + 2.0, by + 3.0, box_w, box_h, {0.0, 0.0, 0.0, 0.38})
+	box := layer.Rect{bx, by, box_w, box_h}
+	layer.draw_rect(l, box, {0.10, 0.11, 0.14, 0.97})
+	layer.draw_rect_outline(l, box, 1.0, {0.36, 0.60, 0.96, 0.88})
+	layer.draw_text(
+		l,
+		text_atlas,
+		label,
+		bx + pad_x,
+		layer.text_baseline_in_rect(text_atlas, box, em_size),
+		em_size,
+		{0.94, 0.96, 0.99, 1.0},
+	)
 }
 
 draw_scene :: proc(
@@ -880,12 +1029,24 @@ draw_scene :: proc(
 	win_h := f32(scene.window.win_h)
 	mouse := win.mouse_pos()
 	wiz_open := wiz != nil && wiz.active
-	inspecting := win.ctrl_held() && !wiz_open
 
 	// Compute Score_Layout ONCE for the entire frame and pass down to all consumers
 	layout := score.compute_score_layout(s, &fonts.music)
+	sb := compute_canvas_scrollbars(&layout, cam, win_w, win_h)
+	hov_sb_axis := Scrollbar_Axis.None
+	if !wiz_open && !drag.popup.active && !drag.panning {
+		hov_sb_axis, _ = hit_test_canvas_scrollbar(sb, mouse.x, mouse.y)
+	}
+	on_scrollbar := drag.scroll_drag != .None || hov_sb_axis != .None
 
-	layer.draw_page(win.scene_layer(scene, layer.LAYER_PAGE), s.page, layout.page_count)
+	layer.draw_pages(
+		win.scene_layer(scene, layer.LAYER_PAGE),
+		layout.sheet_w,
+		layout.sheet_h,
+		layout.page_step_x,
+		layout.page_step_y,
+		layout.page_count,
+	)
 	score.draw_score(win.scene_layer(scene, layer.LAYER_SCORE), s, &layout, fonts)
 
 	overlay := win.scene_layer(scene, layer.LAYER_OVERLAY)
@@ -894,7 +1055,7 @@ draw_scene :: proc(
 	if !wiz_open && tool.mode == .Layout {
 		hovered := score.Layout_Target{}
 		if !drag.panning &&
-		   !inspecting &&
+		   !on_scrollbar &&
 		   !drag.layout.active &&
 		   !drag.popup.active &&
 		   mouse.y > layer.TOOLBAR_H &&
@@ -916,14 +1077,18 @@ draw_scene :: proc(
 	else if !wiz_open && tool.mode == .Note_Select && tool.sel_note.active {
 		score.draw_selected_note_overlay(overlay, s, &layout, &fonts.music, tool.sel_note)
 	}
-	else if !wiz_open && tool.mode == .Erase && !drag.panning && !inspecting && !drag.popup.active {
+	else if !wiz_open &&
+	        tool.mode == .Erase &&
+	        !drag.panning &&
+	        !on_scrollbar &&
+	        !drag.popup.active {
 		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
 			etarget := score.resolve_erase_target(s, &layout, &fonts.music, world_mouse)
 			score.draw_erase_cursor(overlay, s, &layout, &fonts.music, etarget)
 		}
 	}
-	else if !wiz_open && tool.mode == .Note_Entry && !drag.panning && !inspecting {
+	else if !wiz_open && tool.mode == .Note_Entry && !drag.panning && !on_scrollbar {
 		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
 			target := score.resolve_note_target(
@@ -946,7 +1111,11 @@ draw_scene :: proc(
 			)
 		}
 	}
-	else if !wiz_open && tool.mode == .Dynamics && !drag.panning && !inspecting && !drag.popup.active {
+	else if !wiz_open &&
+	        tool.mode == .Dynamics &&
+	        !drag.panning &&
+	        !on_scrollbar &&
+	        !drag.popup.active {
 		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
 			act_dyn := tool.dyn_kind != .None ? tool.dyn_kind : .MF
@@ -972,7 +1141,7 @@ draw_scene :: proc(
 	else if !wiz_open &&
 	        tool.mode == .Articulation &&
 	        !drag.panning &&
-	        !inspecting &&
+	        !on_scrollbar &&
 	        !drag.popup.active {
 		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
@@ -990,6 +1159,9 @@ draw_scene :: proc(
 	}
 
 	ui_layer := win.scene_layer(scene, layer.LAYER_UI)
+	if !wiz_open {
+		draw_canvas_scrollbars(ui_layer, sb, drag.scroll_drag, hov_sb_axis)
+	}
 	if !wiz_open && drag.marquee {
 		draw_marquee(
 			ui_layer,
@@ -1062,17 +1234,19 @@ draw_scene :: proc(
 		pushed_wizard = true
 	}
 
-	pushed_inspector := false
-	if inspecting {
-		hovered := win.scene_hit_test(scene, cam, mouse)
-		win.scene_push(scene, .Screen)
-		layer.draw_layer_badge(win.scene_peek(scene), hovered, mouse, win_w, win_h)
-		pushed_inspector = true
+	pushed_tooltip := false
+	if !wiz_open && win.ctrl_held() && mouse.y >= 0.0 && mouse.y <= layer.TOOLBAR_H {
+		thit, btn_rect := toolbar_hit_test(mouse.x, mouse.y)
+		if label := toolbar_hit_label(thit, is_playing); len(label) > 0 {
+			win.scene_push(scene, .Screen)
+			draw_toolbar_tooltip(win.scene_peek(scene), &fonts.text, label, btn_rect, win_w, win_h)
+			pushed_tooltip = true
+		}
 	}
 
 	win.scene_end(scene, cam)
 
-	if pushed_inspector {
+	if pushed_tooltip {
 		win.scene_pop(scene)
 	}
 	if pushed_wizard {

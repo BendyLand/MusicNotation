@@ -371,13 +371,21 @@ draw_rect_outline :: proc {
 	draw_rect_outline_bounds,
 }
 
-draw_page :: proc(l: ^Layer, page: Page_Setup, page_count: int) {
-	page_step_y := page.height_pt + PAGE_GAP_PT
-	for p in 0 ..< max(1, page_count) {
-		py := f32(p) * page_step_y
-		draw_rect(l, 6, py + 8, page.width_pt, page.height_pt, {0.0, 0.0, 0.0, 0.28})
-		draw_rect(l, 0, py, page.width_pt, page.height_pt, {0.98, 0.97, 0.94, 1.0})
+draw_pages :: proc(
+	l: ^Layer,
+	sheet_w, sheet_h, step_x, step_y: f32,
+	sheet_count: int,
+) {
+	for p in 0 ..< max(1, sheet_count) {
+		px := f32(p) * step_x
+		py := f32(p) * step_y
+		draw_rect(l, px + 6.0, py + 8.0, sheet_w, sheet_h, {0.0, 0.0, 0.0, 0.28})
+		draw_rect(l, px, py, sheet_w, sheet_h, {0.98, 0.97, 0.94, 1.0})
 	}
+}
+
+draw_page :: proc(l: ^Layer, page: Page_Setup, page_count: int) {
+	draw_pages(l, page.width_pt, page.height_pt, 0.0, page.height_pt + PAGE_GAP_PT, page_count)
 }
 
 draw_int :: proc(l: ^Layer, value: int, x, y, pixel_size: f32, color: [4]f32) {
@@ -613,20 +621,6 @@ draw_text_centered :: proc(
 	tx := r.x + (r.w - tw) * 0.5
 	ty := text_baseline_in_rect(atlas, r, em_size)
 	draw_text(l, atlas, text, tx, ty, em_size, color)
-}
-
-draw_layer_badge :: proc(l: ^Layer, layer_idx: int, mouse: [2]f32, win_w, win_h: f32) {
-	pixel_size: f32 = 3.0
-	pad_x: f32 = 8.0
-	pad_y: f32 = 6.0
-	num_w, num_h := measure_int(layer_idx, pixel_size)
-	box_w := num_w + pad_x * 2.0
-	box_h := num_h + pad_y * 2.0
-	x := clamp(mouse.x + 14.0, 4.0, max(4.0, win_w - box_w - 4.0))
-	y := clamp(mouse.y + 14.0, 4.0, max(4.0, win_h - box_h - 4.0))
-	draw_rect(l, x - 1.0, y - 1.0, box_w + 2.0, box_h + 2.0, {0.35, 0.60, 1.0, 0.85})
-	draw_rect(l, x, y, box_w, box_h, {0.10, 0.11, 0.14, 0.94})
-	draw_int(l, layer_idx, x + pad_x, y + pad_y, pixel_size, {0.95, 0.96, 0.98, 1.0})
 }
 
 draw_time_num :: proc(

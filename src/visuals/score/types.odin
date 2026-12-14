@@ -23,6 +23,12 @@ Measure_Break :: enum {
 	Lock_Prev,
 }
 
+View_Mode :: enum {
+	Page_Vertical,
+	Page_Horizontal,
+	Scroll,
+}
+
 Edit_Mode :: enum {
 	Select,
 	Note_Entry,
@@ -57,6 +63,8 @@ System_Layout :: struct {
 	page_idx:      int,
 	start_measure: int,
 	end_measure:   int, // exclusive
+	page_x:        f32,
+	x:             f32,
 	y:             f32,
 	header_w:      f32,
 	music_x0:      f32,
@@ -65,7 +73,9 @@ System_Layout :: struct {
 }
 
 Score_Layout :: struct {
+	view_mode:      View_Mode,
 	staff_w:        f32,
+	base_bar_w:     f32,
 	space:          f32,
 	line_thick:     f32,
 	staff_h:        f32,
@@ -76,7 +86,12 @@ Score_Layout :: struct {
 	total_staves:   int,
 	total_measures: int,
 	page_count:     int,
+	sheet_w:        f32,
+	sheet_h:        f32,
+	page_step_x:    f32,
 	page_step_y:    f32,
+	canvas_w:       f32,
+	canvas_h:       f32,
 	systems:        [MAX_SYSTEMS]System_Layout,
 	system_count:   int,
 	measure_x:      [MAX_MEASURES]f32,
@@ -322,6 +337,7 @@ Score :: struct {
 	measure_weights: [dynamic]f32,
 	sys_widths:      [dynamic]f32,
 	concert_pitch:   bool,
+	view_mode:       View_Mode,
 	isolate_part:    bool,
 	active_part:     int,
 }

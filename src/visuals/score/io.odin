@@ -381,8 +381,18 @@ save :: proc(s: ^Score, path: string) -> bool {
 			break
 		}
 	}
-	if has_breaks || has_start_barline || has_barlines || has_widths || has_sys_widths || s.concert_pitch {
+	has_view_mode := s.view_mode != .Page_Vertical
+	if has_breaks ||
+	   has_start_barline ||
+	   has_barlines ||
+	   has_widths ||
+	   has_sys_widths ||
+	   s.concert_pitch ||
+	   has_view_mode {
 		strings.write_string(&b, "\n[layout]\n")
+		if has_view_mode {
+			fmt.sbprintfln(&b, "view = \"%s\"", view_mode_to_string(s.view_mode))
+		}
 		if s.concert_pitch {
 			strings.write_string(&b, "concert_pitch = true\n")
 		}
@@ -590,6 +600,12 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 		}
 	}
 	if layout_tbl, has_layout := toml.get_table(root, "layout"); has_layout {
+		view_str := toml.get_or(layout_tbl, "view", "")
+		if len(view_str) > 0 {
+			if vm, ok_vm := string_to_view_mode(view_str); ok_vm {
+				s.view_mode = vm
+			}
+		}
 		s.concert_pitch = toml.get_or(layout_tbl, "concert_pitch", false)
 		start_bar_str := toml.get_or(layout_tbl, "start_barline", "")
 		if len(start_bar_str) > 0 {

@@ -14,22 +14,29 @@ BTN_DIVIDER_DX     :: (BTN_GROUP_GAP - 1.0) * 0.5
 PARTS_VISIBLE_ROWS      :: 6
 ADD_PRESET_VISIBLE_ROWS :: 9
 PARTS_POPUP_MAX         :: score.MAX_PARTS
+SCROLLBAR_THICK         :: f32(8.0)
+SCROLLBAR_MARGIN        :: f32(3.0)
+SCROLLBAR_HIT_PAD       :: f32(4.0)
+SCROLL_WHEEL_PX         :: f32(84.0)
 
-// Row 1 (14 controls): Document, Undo/Redo, Playback, Edit Tools, Measures, System Layout, Parts View & Export
-BTN_NEW_X       :: f32(8.0)
-BTN_UNDO_X      :: BTN_NEW_X + BTN_SIZE + BTN_GROUP_GAP
-BTN_REDO_X      :: BTN_UNDO_X + BTN_STEP_X
-BTN_PLAY_X      :: BTN_REDO_X + BTN_SIZE + BTN_GROUP_GAP
-BTN_SELECT_X    :: BTN_PLAY_X + BTN_SIZE + BTN_GROUP_GAP
-BTN_LAYOUT_X    :: BTN_SELECT_X + BTN_STEP_X
-BTN_ERASER_X    :: BTN_LAYOUT_X + BTN_STEP_X
-BTN_ADD_BAR_X   :: BTN_ERASER_X + BTN_SIZE + BTN_GROUP_GAP
-BTN_REM_BAR_X   :: BTN_ADD_BAR_X + BTN_STEP_X
-BTN_PUSH_DOWN_X :: BTN_REM_BAR_X + BTN_SIZE + BTN_GROUP_GAP
-BTN_PULL_UP_X   :: BTN_PUSH_DOWN_X + BTN_STEP_X
-BTN_LOCK_SYS_X  :: BTN_PULL_UP_X + BTN_STEP_X
-BTN_PARTS_X     :: BTN_LOCK_SYS_X + BTN_SIZE + BTN_GROUP_GAP
-BTN_EXPORT_X    :: BTN_PARTS_X + BTN_PARTS_W + BTN_GROUP_GAP
+// Row 1 (17 controls): Document, Undo/Redo, Playback, Edit Tools, Measures, System Layout, Parts View, Score View & Export
+BTN_NEW_X         :: f32(8.0)
+BTN_UNDO_X        :: BTN_NEW_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_REDO_X        :: BTN_UNDO_X + BTN_STEP_X
+BTN_PLAY_X        :: BTN_REDO_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_SELECT_X      :: BTN_PLAY_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_LAYOUT_X      :: BTN_SELECT_X + BTN_STEP_X
+BTN_ERASER_X      :: BTN_LAYOUT_X + BTN_STEP_X
+BTN_ADD_BAR_X     :: BTN_ERASER_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_REM_BAR_X     :: BTN_ADD_BAR_X + BTN_STEP_X
+BTN_PUSH_DOWN_X   :: BTN_REM_BAR_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_PULL_UP_X     :: BTN_PUSH_DOWN_X + BTN_STEP_X
+BTN_LOCK_SYS_X    :: BTN_PULL_UP_X + BTN_STEP_X
+BTN_PARTS_X       :: BTN_LOCK_SYS_X + BTN_SIZE + BTN_GROUP_GAP
+BTN_VIEW_PAGE_V_X :: BTN_PARTS_X + BTN_PARTS_W + BTN_GROUP_GAP
+BTN_VIEW_PAGE_H_X :: BTN_VIEW_PAGE_V_X + BTN_STEP_X
+BTN_VIEW_SCROLL_X :: BTN_VIEW_PAGE_H_X + BTN_STEP_X
+BTN_EXPORT_X      :: BTN_VIEW_SCROLL_X + BTN_SIZE + BTN_GROUP_GAP
 
 // Row 2 (15 controls): Note Durations, Rest, Augmentation Dot, Accidentals, Articulations, Dynamics, Barline & Pitch
 BTN_NOTES_X0    :: f32(8.0)
@@ -63,6 +70,7 @@ Toolbar_Action :: enum {
 	Toggle_System_Lock,
 	Open_Barline_Picker,
 	Open_Parts_Picker,
+	Set_View_Mode,
 	Toggle_Concert_Pitch,
 	Export_Pdf,
 }
@@ -71,6 +79,26 @@ Toolbar_Hit :: struct {
 	action:     Toolbar_Action,
 	duration:   theory.Note_Kind,
 	accidental: theory.Accidental_Override,
+	view_mode:  score.View_Mode,
+}
+
+Scrollbar_Axis :: enum {
+	None,
+	Horizontal,
+	Vertical,
+}
+
+Canvas_Scrollbars :: struct {
+	has_h:   bool,
+	has_v:   bool,
+	h_track: layer.Rect,
+	h_thumb: layer.Rect,
+	v_track: layer.Rect,
+	v_thumb: layer.Rect,
+	h_lo:    f32,
+	h_hi:    f32,
+	v_lo:    f32,
+	v_hi:    f32,
 }
 
 Popup_Mode :: enum {
@@ -216,4 +244,6 @@ Drag_State :: struct {
 	popup_style_target: Popup_Style_Target,
 	popup:              Layout_Popup,
 	last_add_preset:    theory.Instrument_Preset,
+	scroll_drag:        Scrollbar_Axis,
+	scroll_grab_off:    f32,
 }

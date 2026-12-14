@@ -361,6 +361,8 @@ wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 					key = .D
 				case .V:
 					key = .V
+				case .W:
+					key = .W
 				case .X:
 					key = .X
 				case .Y:
@@ -448,7 +450,13 @@ wait_events :: proc(w: ^Window, timeout_ms: i32 = -1) -> ([]Event, bool) {
 				},
 			)
 		case .MOUSEWHEEL:
-			append(&w.events, Event_Mouse_Wheel{dy = ev.wheel.y})
+			wx := ev.wheel.x
+			wy := ev.wheel.y
+			if ev.wheel.direction == u32(sdl.MouseWheelDirection.FLIPPED) {
+				wx = -wx
+				wy = -wy
+			}
+			append(&w.events, Event_Mouse_Wheel{dx = wx, dy = wy})
 		case .WINDOWEVENT:
 			#partial switch ev.window.event {
 			case .SHOWN,

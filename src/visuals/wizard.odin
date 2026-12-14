@@ -94,6 +94,7 @@ from_wizard :: proc(wiz: ^wizard.Wizard_State) -> score.Score {
 @(private = "file")
 open_wizard_file :: proc(
 	s: ^score.Score,
+	fonts: ^layer.Fonts,
 	cam: ^layer.Camera,
 	sel: ^score.Selection,
 	drag: ^Drag_State,
@@ -112,7 +113,8 @@ open_wizard_file :: proc(
 	s^ = loaded_score
 	sel^ = {}
 	drag^ = {}
-	cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
+	layout := score.compute_score_layout(s, &fonts.music)
+	cam^ = score.fit_score_camera(s, &layout, win_w, win_h)
 	wiz.active = false
 	wiz.focus = .None
 	wiz.selecting_text = false
@@ -122,6 +124,7 @@ open_wizard_file :: proc(
 @(private = "file")
 apply_wizard_result :: proc(
 	s: ^score.Score,
+	fonts: ^layer.Fonts,
 	cam: ^layer.Camera,
 	sel: ^score.Selection,
 	drag: ^Drag_State,
@@ -132,7 +135,8 @@ apply_wizard_result :: proc(
 	s^ = from_wizard(wiz)
 	sel^ = {}
 	drag^ = {}
-	cam^ = layer.fit_camera_to_page(s.page, win_w, win_h)
+	layout := score.compute_score_layout(s, &fonts.music)
+	cam^ = score.fit_score_camera(s, &layout, win_w, win_h)
 	wiz.active = false
 	wiz.focus = .None
 	wiz.selecting_text = false
@@ -171,11 +175,11 @@ handle_wizard_event :: proc(
 			}
 			return {quit = true}
 		case .Finish:
-			apply_wizard_result(s, cam, sel, drag, wiz, win_w, win_h)
+			apply_wizard_result(s, fonts, cam, sel, drag, wiz, win_w, win_h)
 			score.history_clear(hist)
 			return {redraw = true, score_dirty = true}
 		case .Open_File:
-			opened := open_wizard_file(s, cam, sel, drag, wiz, win_w, win_h)
+			opened := open_wizard_file(s, fonts, cam, sel, drag, wiz, win_w, win_h)
 			if opened {
 				score.history_clear(hist)
 			}
@@ -196,11 +200,11 @@ handle_wizard_event :: proc(
 					return {redraw = true}
 				}
 			case .Finish:
-				apply_wizard_result(s, cam, sel, drag, wiz, win_w, win_h)
+				apply_wizard_result(s, fonts, cam, sel, drag, wiz, win_w, win_h)
 				score.history_clear(hist)
 				return {redraw = true, score_dirty = true}
 			case .Open_File:
-				opened := open_wizard_file(s, cam, sel, drag, wiz, win_w, win_h)
+				opened := open_wizard_file(s, fonts, cam, sel, drag, wiz, win_w, win_h)
 				if opened {
 					score.history_clear(hist)
 				}

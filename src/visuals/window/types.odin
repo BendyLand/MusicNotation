@@ -35,6 +35,7 @@ Key :: enum {
 	C,
 	D,
 	V,
+	W,
 	X,
 	Y,
 	Z,
@@ -72,7 +73,7 @@ Event_Mouse_Move :: struct {
 }
 
 Event_Mouse_Wheel :: struct {
-	dy: i32,
+	dx, dy: i32,
 }
 
 Event_Key_Down :: struct {

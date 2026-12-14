@@ -68,7 +68,7 @@ draw_dynamic_mark_on_system :: proc(
 		dash_start_x := dg.x0
 		if dg.starts_on_sys {
 			tw := layer.measure_text(italic_atlas, label, italic_em)
-			tx := max(s.page.margin_left, min(dg.x0, sys.music_x0) == dg.x0 ? dg.x0 : (dg.x0 - space * 0.35))
+			tx := max(sys.x, min(dg.x0, sys.music_x0) == dg.x0 ? dg.x0 : (dg.x0 - space * 0.35))
 			layer.draw_text(l, italic_atlas, label, tx, dg.cy + space * 0.35, italic_em, color)
 			dash_start_x = tx + tw + space * 0.55
 		}
@@ -151,47 +151,49 @@ draw_overlay :: proc(
 	sel: Selection,
 	atlas: ^layer.Glyph_Atlas = nil,
 ) {
-	breaks := active_breaks(s)
-	locked_sys: [MAX_SYSTEMS]bool
-	for sys_idx in 0 ..< layout.system_count {
-		sys := layout.systems[sys_idx]
-		if is_system_range_locked(breaks, sys.start_measure, sys.end_measure, layout.total_measures) {
-			locked_sys[sys_idx] = true
-			lx := s.page.margin_left + sys.staff_w + 8.0
-			ly := sys.y + 2.0
-			col := [4]f32{0.92, 0.66, 0.20, 0.92}
-			layer.draw_rect_outline(l, lx + 1.5, ly, 6.0, 4.5, 1.4, col)
-			layer.draw_rect(l, lx, ly + 3.5, 9.0, 5.5, col)
-		}
-	}
-	for sys_idx in 0 ..< layout.system_count {
-		sys := layout.systems[sys_idx]
-		for m_idx in sys.start_measure ..< min(len(breaks), sys.end_measure) {
-			if m_idx <= 0 {
-				continue
-			}
-			brk := breaks[m_idx]
-			if brk == .Auto {
-				continue
-			}
-			if locked_sys[sys_idx] {
-				continue
-			}
-			if brk == .Force_Next && sys_idx > 0 && locked_sys[sys_idx - 1] {
-				continue
-			}
-			bx, _ := measure_x_and_w(layout, m_idx)
-			by := sys.y - layout.space * 2.2
-			if brk == .Force_Next {
-				col := [4]f32{0.22, 0.54, 0.96, 0.90}
-				layer.draw_rect(l, bx, by, 8.0, 2.0, col)
-				layer.draw_rect(l, bx + 6.0, by, 2.0, 6.5, col)
-				layer.draw_rect(l, bx + 4.0, by + 4.5, 6.0, 1.5, col)
-			}
-			else if brk == .Lock_Prev {
+	if layout.view_mode != .Scroll {
+		breaks := active_breaks(s)
+		locked_sys: [MAX_SYSTEMS]bool
+		for sys_idx in 0 ..< layout.system_count {
+			sys := layout.systems[sys_idx]
+			if is_system_range_locked(breaks, sys.start_measure, sys.end_measure, layout.total_measures) {
+				locked_sys[sys_idx] = true
+				lx := sys.x + sys.staff_w + 8.0
+				ly := sys.y + 2.0
 				col := [4]f32{0.92, 0.66, 0.20, 0.92}
-				layer.draw_rect(l, bx - 4.5, by + 2.5, 9.0, 4.5, col)
-				layer.draw_rect_outline(l, bx - 3.0, by - 1.0, 6.0, 4.5, 1.4, col)
+				layer.draw_rect_outline(l, lx + 1.5, ly, 6.0, 4.5, 1.4, col)
+				layer.draw_rect(l, lx, ly + 3.5, 9.0, 5.5, col)
+			}
+		}
+		for sys_idx in 0 ..< layout.system_count {
+			sys := layout.systems[sys_idx]
+			for m_idx in sys.start_measure ..< min(len(breaks), sys.end_measure) {
+				if m_idx <= 0 {
+					continue
+				}
+				brk := breaks[m_idx]
+				if brk == .Auto {
+					continue
+				}
+				if locked_sys[sys_idx] {
+					continue
+				}
+				if brk == .Force_Next && sys_idx > 0 && locked_sys[sys_idx - 1] {
+					continue
+				}
+				bx, _ := measure_x_and_w(layout, m_idx)
+				by := sys.y - layout.space * 2.2
+				if brk == .Force_Next {
+					col := [4]f32{0.22, 0.54, 0.96, 0.90}
+					layer.draw_rect(l, bx, by, 8.0, 2.0, col)
+					layer.draw_rect(l, bx + 6.0, by, 2.0, 6.5, col)
+					layer.draw_rect(l, bx + 4.0, by + 4.5, 6.0, 1.5, col)
+				}
+				else if brk == .Lock_Prev {
+					col := [4]f32{0.92, 0.66, 0.20, 0.92}
+					layer.draw_rect(l, bx - 4.5, by + 2.5, 9.0, 4.5, col)
+					layer.draw_rect_outline(l, bx - 3.0, by - 1.0, 6.0, 4.5, 1.4, col)
+				}
 			}
 		}
 	}
@@ -363,6 +365,7 @@ draw_score :: proc(
 	muted_ink := [4]f32{0.22, 0.22, 0.24, 1.0}
 	disp_transposed := !s.concert_pitch
 
+	header_span_w := layout.sheet_w > 0.0 ? min(page.width_pt, layout.sheet_w) : page.width_pt
 	if len(s.title) > 0 {
 		title_em: f32 = 20.0
 		tw := layer.measure_text(text_atlas, s.title, title_em)
@@ -370,7 +373,7 @@ draw_score :: proc(
 			l,
 			text_atlas,
 			s.title,
-			(page.width_pt - tw) * 0.5,
+			max(page.margin_left, (header_span_w - tw) * 0.5),
 			page.margin_top * 0.65,
 			title_em,
 			ink,
@@ -383,7 +386,7 @@ draw_score :: proc(
 			l,
 			text_atlas,
 			s.subtitle,
-			(page.width_pt - sw) * 0.5,
+			max(page.margin_left, (header_span_w - sw) * 0.5),
 			page.margin_top * 0.65 + 16.0,
 			sub_em,
 			muted_ink,
@@ -396,7 +399,7 @@ draw_score :: proc(
 			l,
 			text_atlas,
 			s.composer,
-			page.width_pt - page.margin_right - cw,
+			max(page.margin_left, header_span_w - page.margin_right - cw),
 			layout.first_staff_y - space * 2.2,
 			comp_em,
 			ink,
@@ -421,7 +424,7 @@ draw_score :: proc(
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
-		sys_right_x := page.margin_left + sys.staff_w
+		sys_right_x := sys.x + sys.staff_w
 		open_style, has_open := system_opening_barline(s, sys.start_measure)
 		open_x := sys.music_x0 + space * 0.25
 		staff_y := sys.y
@@ -433,10 +436,10 @@ draw_score :: proc(
 				top_center_y := staff_y + line_thick * 0.5
 				for i in 0 ..< 5 {
 					y := staff_y + f32(i) * space
-					layer.draw_rect(l, page.margin_left, y, sys.staff_w, line_thick, ink)
+					layer.draw_rect(l, sys.x, y, sys.staff_w, line_thick, ink)
 				}
 				if part_staff_count == 1 {
-					layer.draw_rect(l, page.margin_left, staff_y, bar_thick, staff_h, ink)
+					layer.draw_rect(l, sys.x, staff_y, bar_thick, staff_h, ink)
 				}
 				if has_open {
 					if part_staff_count == 1 {
@@ -499,7 +502,7 @@ draw_score :: proc(
 						ink,
 					)
 				}
-				cursor_x := page.margin_left + space * 0.8
+				cursor_x := sys.x + space * 0.8
 				layer.draw_clef(l, atlas, staff.clef, cursor_x, top_center_y, space, em_size, ink)
 				cursor_x +=
 					layer.glyph_advance(atlas, theory.clef_glyph(staff.clef), em_size) +
@@ -706,10 +709,10 @@ draw_score :: proc(
 					part_top_y + f32(part_staff_count - 1) * layout.staff_step_y + staff_h
 				if part_staff_count > 1 {
 					span_h := part_bot_y - part_top_y
-					layer.draw_rect(l, page.margin_left, part_top_y, bar_thick, span_h, ink)
+					layer.draw_rect(l, sys.x, part_top_y, bar_thick, span_h, ink)
 					layer.draw_rect(
 						l,
-						page.margin_left - space * 0.65,
+						sys.x - space * 0.65,
 						part_top_y,
 						space * 0.32,
 						span_h,
@@ -754,8 +757,9 @@ draw_score :: proc(
 					label_col := sys_idx == 0 ? ink : muted_ink
 					nw := layer.measure_text(text_atlas, label, name_em)
 					right_edge :=
-						page.margin_left - (part_staff_count > 1 ? space * 1.2 : space * 0.8)
-					nx := max(6.0, right_edge - nw)
+						sys.x - (part_staff_count > 1 ? space * 1.2 : space * 0.8)
+					min_label_x := sys.page_x + 6.0
+					nx := max(min_label_x, right_edge - nw)
 					ny := layer.text_baseline_in_rect(
 						text_atlas,
 						part_top_y,
@@ -768,7 +772,7 @@ draw_score :: proc(
 						label,
 						nx,
 						ny,
-						max(0.0, right_edge - 6.0),
+						max(0.0, right_edge - min_label_x),
 						name_em,
 						label_col,
 					)
@@ -1305,7 +1309,7 @@ draw_layout_overlay :: proc(
 	sys_widths := active_sys_widths(s)
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
-		sys_right_x := s.page.margin_left + sys.staff_w
+		sys_right_x := sys.x + sys.staff_w
 		handle_y := barline_handle_y(sys.y, space)
 		if sys_idx == 0 {
 			open_style, has_open := system_opening_barline(s, 0)
@@ -1682,7 +1686,7 @@ export_pdf :: proc(s: ^Score, fonts: ^layer.Fonts, path: string) -> bool {
 	if len(fonts.music.font_bytes) == 0 {
 		return false
 	}
-	layout := compute_score_layout(s, &fonts.music)
+	layout := compute_score_layout_mode(s, &fonts.music, .Page_Vertical)
 	cmds: [dynamic]layer.Pdf_Cmd
 	defer delete(cmds)
 

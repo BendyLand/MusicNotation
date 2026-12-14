@@ -38,27 +38,6 @@ scene_layer_count :: proc(s: ^Scene) -> int {
 	return s.window.renderer.layer_count
 }
 
-scene_hit_test :: proc(s: ^Scene, cam: layer.Camera, screen_pos: [2]f32) -> int {
-	r := &s.window.renderer
-	world_pos := layer.screen_to_world(cam, f32(s.window.win_w), f32(s.window.win_h), screen_pos)
-
-	for i := r.layer_count - 1; i >= 0; i -= 1 {
-		l := &r.layers[i]
-		if !l.visible || len(l.verts) < 3 {
-			continue
-		}
-
-		pt := l.space == .Screen ? screen_pos : world_pos
-		for v := 0; v + 2 < len(l.verts); v += 3 {
-			if layer.point_in_triangle(pt, l.verts[v].pos, l.verts[v + 1].pos, l.verts[v + 2].pos) {
-				return i
-			}
-		}
-	}
-
-	return -1
-}
-
 scene_init :: proc(w: ^Window, spaces: ..layer.Layer_Space) -> Scene {
 	s := Scene {
 		window = w,

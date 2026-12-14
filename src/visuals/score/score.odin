@@ -71,6 +71,62 @@ isolated_part_index :: proc(s: ^Score) -> (part_idx: int, ok: bool) {
 	return -1, false
 }
 
+view_mode_to_string :: proc(mode: View_Mode) -> string {
+	switch mode {
+	case .Page_Vertical:
+		return "page_vertical"
+	case .Page_Horizontal:
+		return "page_horizontal"
+	case .Scroll:
+		return "scroll"
+	}
+	return "page_vertical"
+}
+
+string_to_view_mode :: proc(str: string) -> (View_Mode, bool) {
+	switch str {
+	case "page_vertical", "vertical":
+		return .Page_Vertical, true
+	case "page_horizontal", "horizontal":
+		return .Page_Horizontal, true
+	case "scroll", "continuous":
+		return .Scroll, true
+	}
+	return .Page_Vertical, false
+}
+
+view_mode_label :: proc(mode: View_Mode) -> string {
+	switch mode {
+	case .Page_Vertical:
+		return "Pages V"
+	case .Page_Horizontal:
+		return "Pages H"
+	case .Scroll:
+		return "Scroll"
+	}
+	return "Pages V"
+}
+
+set_view_mode :: proc(s: ^Score, mode: View_Mode) -> bool {
+	if s.view_mode == mode {
+		return false
+	}
+	s.view_mode = mode
+	return true
+}
+
+cycle_view_mode :: proc(s: ^Score) -> View_Mode {
+	switch s.view_mode {
+	case .Page_Vertical:
+		s.view_mode = .Page_Horizontal
+	case .Page_Horizontal:
+		s.view_mode = .Scroll
+	case .Scroll:
+		s.view_mode = .Page_Vertical
+	}
+	return s.view_mode
+}
+
 visible_part_range :: proc(s: ^Score) -> (p_lo, p_hi: int) {
 	if p_idx, ok := isolated_part_index(s); ok {
 		return p_idx, p_idx + 1
