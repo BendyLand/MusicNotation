@@ -4,6 +4,9 @@ build:
 release:
     odin build src -o:speed -out:notation
 
+dist:
+    ./scripts/build_releases.sh
+
 debug:
     odin build src -debug -out:notation
 

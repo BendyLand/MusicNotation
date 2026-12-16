@@ -23,6 +23,10 @@ odin run src -out:notation
 
 # Or via lash
 lash run
+
+# Cross-compile optimized (-o:speed) release .tar.gz bundles into dist/ (requires Zig)
+lash dist
+# or: ./scripts/build_releases.sh v0.1.0
 ```
 
 ## Controls
