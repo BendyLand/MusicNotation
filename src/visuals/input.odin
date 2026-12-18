@@ -1114,7 +1114,13 @@ handle_editor_event_core :: proc(
 				if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 					layout := score.compute_score_layout(s, &fonts.music)
 					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
-					if score.pop_entry_at_world(s, &layout, world) {
+					_, p_idx, st_idx, _, m_idx, _, ok := score.locate_measure_at_world(
+						s,
+						&layout,
+						world,
+						layout.space * 3.0,
+					)
+					if ok && score.pop_measure_last_entry(s, p_idx, st_idx, m_idx) {
 						res.score_dirty = true
 						res.redraw = true
 					}
@@ -1125,7 +1131,8 @@ handle_editor_event_core :: proc(
 				if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 					layout := score.compute_score_layout(s, &fonts.music)
 					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
-					if score.reset_layout_at_world(s, &layout, &fonts.music, world) {
+					ltarget := score.resolve_layout_target(s, &layout, &fonts.music, world)
+					if score.reset_layout_target(s, &layout, ltarget) {
 						res.score_dirty = true
 						res.redraw = true
 					}
@@ -1136,7 +1143,13 @@ handle_editor_event_core :: proc(
 				if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 					layout := score.compute_score_layout(s, &fonts.music)
 					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
-					if score.remove_dynamic_at_world(s, &layout, &fonts.music, world) {
+					p_idx, st_idx, dyn_idx, ok := score.resolve_dynamic_at_world(
+						s,
+						&layout,
+						&fonts.music,
+						world,
+					)
+					if ok && score.remove_dynamic_at(s, p_idx, st_idx, dyn_idx) {
 						res.score_dirty = true
 						res.redraw = true
 					}
@@ -1147,7 +1160,8 @@ handle_editor_event_core :: proc(
 				if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
 					layout := score.compute_score_layout(s, &fonts.music)
 					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
-					if score.remove_articulation_at_world(s, &layout, &fonts.music, world) {
+					atarget := score.resolve_articulation_target(s, &layout, &fonts.music, world)
+					if mut, _ := score.apply_articulation_target(s, atarget, .None); mut {
 						res.score_dirty = true
 						res.redraw = true
 					}

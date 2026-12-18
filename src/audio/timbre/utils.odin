@@ -1,5 +1,6 @@
 package audio_timbre
 
+import "../../shared"
 import "core:math"
 
 // LN_001 is ln(0.001), covering 99.9% (-60 dB) of the target distance over the specified duration.
@@ -29,17 +30,11 @@ dynamic_brightness_scale :: proc "contextless" (gain: f32) -> f32 {
 }
 
 cents_to_ratio_delta :: proc "contextless" (cents: f32) -> f32 {
-	if cents <= 0.0 {
-		return 0.0
-	}
-	return math.pow_f32(2.0, cents / 1200.0) - 1.0
+	return shared.cents_to_ratio_delta(cents)
 }
 
 cents_to_freq_mul :: proc "contextless" (cents: f32) -> f32 {
-	if cents == 0.0 {
-		return 1.0
-	}
-	return math.pow_f32(2.0, cents / 1200.0)
+	return shared.cents_to_freq_mul(cents)
 }
 
 // Precomputes constant-power stereo gains mapping [-1.0, 1.0] across [0, PI / 2] (center = PI / 4).
@@ -58,7 +53,7 @@ pitch_key_track :: proc "contextless" (
 	brightness_scale: f32,
 	decay_time_scale: f32,
 ) {
-	octaves_above_c4 := max(f32(0.0), math.log2_f32(max(freq_hz, 20.0) / 261.63))
+	octaves_above_c4 := max(f32(0.0), math.log2_f32(max(freq_hz, 20.0) / shared.C4_HZ))
 	reg_atten := 1.0 / (1.0 + 0.35 * octaves_above_c4)
 
 	nyquist := sample_rate * 0.5
@@ -68,4 +63,8 @@ pitch_key_track :: proc "contextless" (
 	brightness_scale = reg_atten * nyquist_margin
 	decay_time_scale = clamp(1.0 / (1.0 + 0.18 * octaves_above_c4), 0.35, 1.0)
 	return brightness_scale, decay_time_scale
+}
+
+instrument_for_part_name :: proc "contextless" (name: string) -> Instrument {
+	return shared.instrument_for_part_name(name)
 }

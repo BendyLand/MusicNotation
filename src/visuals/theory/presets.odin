@@ -1,5 +1,6 @@
 package theory
 
+import "../../shared"
 import "core:strings"
 
 @(rodata)
@@ -68,101 +69,49 @@ transposition_tag :: proc(tr: Transposition) -> string {
 	return tr == {} ? "" : "transposed"
 }
 
-@(private = "file")
-contains_ci :: proc(s, sub: string) -> bool {
-	if len(sub) == 0 {
-		return true
-	}
-	if len(sub) > len(s) {
-		return false
-	}
-	for i in 0 ..= len(s) - len(sub) {
-		match := true
-		for j in 0 ..< len(sub) {
-			ca := s[i + j]
-			cb := sub[j]
-			if ca >= 'A' && ca <= 'Z' {
-				ca += 'a' - 'A'
-			}
-			if cb >= 'A' && cb <= 'Z' {
-				cb += 'a' - 'A'
-			}
-			if ca != cb {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
-		}
-	}
-	return false
-}
-
 default_transposition_for_name :: proc(name: string) -> Transposition {
-	if contains_ci(name, "in c") {
+	if shared.contains_ci(name, "in c") {
 		return TRANSPOSITION_PRESETS[.Concert]
 	}
-	if contains_ci(name, "bass clarinet") || contains_ci(name, "tenor sax") {
+	if shared.contains_ci(name, "bass clarinet") || shared.contains_ci(name, "tenor sax") {
 		return TRANSPOSITION_PRESETS[.Bb_Tenor]
 	}
-	if contains_ci(name, "eb clarinet") || contains_ci(name, "sopranino") {
+	if shared.contains_ci(name, "eb clarinet") || shared.contains_ci(name, "sopranino") {
 		return TRANSPOSITION_PRESETS[.Eb_Sop]
 	}
-	if contains_ci(name, "alto sax") ||
-	   contains_ci(name, "baritone sax") ||
-	   contains_ci(name, "bari sax") {
+	if shared.contains_ci(name, "alto sax") ||
+	   shared.contains_ci(name, "baritone sax") ||
+	   shared.contains_ci(name, "bari sax") {
 		return TRANSPOSITION_PRESETS[.Eb_Alto]
 	}
-	if contains_ci(name, "a clarinet") || contains_ci(name, "clarinet in a") {
+	if shared.contains_ci(name, "a clarinet") || shared.contains_ci(name, "clarinet in a") {
 		return TRANSPOSITION_PRESETS[.A_Clarinet]
 	}
-	if contains_ci(name, "trumpet") ||
-	   contains_ci(name, "cornet") ||
-	   contains_ci(name, "flugel") ||
-	   contains_ci(name, "clarinet") ||
-	   contains_ci(name, "soprano sax") {
+	if shared.contains_ci(name, "trumpet") ||
+	   shared.contains_ci(name, "cornet") ||
+	   shared.contains_ci(name, "flugel") ||
+	   shared.contains_ci(name, "clarinet") ||
+	   shared.contains_ci(name, "soprano sax") {
 		return TRANSPOSITION_PRESETS[.Bb_Treble]
 	}
-	if contains_ci(name, "horn in f") ||
-	   contains_ci(name, "french horn") ||
-	   contains_ci(name, "english horn") ||
-	   contains_ci(name, "cor anglais") {
+	if shared.contains_ci(name, "horn in f") ||
+	   shared.contains_ci(name, "french horn") ||
+	   shared.contains_ci(name, "english horn") ||
+	   shared.contains_ci(name, "cor anglais") {
 		return TRANSPOSITION_PRESETS[.F_Horn]
 	}
-	if contains_ci(name, "alto flute") {
+	if shared.contains_ci(name, "alto flute") {
 		return TRANSPOSITION_PRESETS[.G_Alto_Flute]
 	}
-	if contains_ci(name, "piccolo") {
+	if shared.contains_ci(name, "piccolo") {
 		return TRANSPOSITION_PRESETS[.Octave_Up]
 	}
-	if contains_ci(name, "guitar") ||
-	   contains_ci(name, "contrabass") ||
-	   contains_ci(name, "double bass") {
+	if shared.contains_ci(name, "guitar") ||
+	   shared.contains_ci(name, "contrabass") ||
+	   shared.contains_ci(name, "double bass") {
 		return TRANSPOSITION_PRESETS[.Octave_Down]
 	}
 	return TRANSPOSITION_PRESETS[.Concert]
-}
-
-@(private = "file")
-equal_ci :: proc(a, b: string) -> bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i in 0 ..< len(a) {
-		ca := a[i]
-		cb := b[i]
-		if ca >= 'A' && ca <= 'Z' {
-			ca += 'a' - 'A'
-		}
-		if cb >= 'A' && cb <= 'Z' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			return false
-		}
-	}
-	return true
 }
 
 @(private = "file")
@@ -203,7 +152,7 @@ is_part_numeral :: proc(tok: string) -> bool {
 	@(static, rodata)
 	romans := [8]string{"I", "II", "III", "IV", "V", "VI", "VII", "VIII"}
 	for r in romans {
-		if equal_ci(tok, r) {
+		if shared.equal_ci(tok, r) {
 			return true
 		}
 	}
@@ -274,7 +223,7 @@ abbreviate_part_name :: proc(name: string, buf: []u8) -> string {
 	for w_i < raw_count {
 		if word_count > 0 &&
 		   w_i + 1 < raw_count &&
-		   equal_ci(raw_words[w_i], "in") &&
+		   shared.equal_ci(raw_words[w_i], "in") &&
 		   is_key_token(raw_words[w_i + 1]) {
 			w_i += 2
 			continue
@@ -304,13 +253,13 @@ abbreviate_part_name :: proc(name: string, buf: []u8) -> string {
 			p^ += 1
 		}
 	}
-	if word_count == 2 && equal_ci(words[0], "french") && equal_ci(words[1], "horn") {
+	if word_count == 2 && shared.equal_ci(words[0], "french") && shared.equal_ci(words[1], "horn") {
 		push_str(buf, &pos, "Hn.")
 	}
-	else if word_count == 2 && equal_ci(words[0], "double") && equal_ci(words[1], "bass") {
+	else if word_count == 2 && shared.equal_ci(words[0], "double") && shared.equal_ci(words[1], "bass") {
 		push_str(buf, &pos, "Cb.")
 	}
-	else if word_count == 2 && equal_ci(words[0], "cor") && equal_ci(words[1], "anglais") {
+	else if word_count == 2 && shared.equal_ci(words[0], "cor") && shared.equal_ci(words[1], "anglais") {
 		push_str(buf, &pos, "E. Hn.")
 	}
 	else {
@@ -325,7 +274,7 @@ abbreviate_part_name :: proc(name: string, buf: []u8) -> string {
 		last := words[word_count - 1]
 		matched := false
 		for entry in word_abbrs {
-			if equal_ci(last, entry.full) {
+			if shared.equal_ci(last, entry.full) {
 				push_str(buf, &pos, entry.abbr)
 				matched = true
 				break

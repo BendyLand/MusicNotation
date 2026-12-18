@@ -1,6 +1,7 @@
 package main
 
 import "audio"
+import "shared"
 import "visuals/score"
 import "visuals/theory"
 
@@ -50,15 +51,6 @@ articulation_playback_profile :: proc "contextless" (
 }
 
 @(private = "file")
-sustains_with_breath_or_bow :: proc "contextless" (inst: audio.Instrument) -> bool {
-	#partial switch inst {
-	case .Brass, .Flute, .Clarinet, .Oboe, .Strings, .Choir:
-		return true
-	}
-	return false
-}
-
-@(private = "file")
 Note_Emit_Ctx :: struct {
 	s:                    ^score.Score,
 	part_idx:             int,
@@ -86,7 +78,7 @@ emit_note_event :: proc(
 	}
 
 	sr := ctx.sample_rate > 0 ? ctx.sample_rate : audio.SAMPLE_RATE
-	frames_per_whole := f64(sr) * (240.0 / f64(max(ctx.bpm, 1.0)))
+	frames_per_whole := shared.frames_per_whole(sr, ctx.bpm)
 
 	start_whole := f64(start_pos.num) / f64(start_pos.den)
 	dur_whole := f64(dur.num) / f64(dur.den)
@@ -163,7 +155,7 @@ emit_note_event :: proc(
 		return
 	}
 
-	if is_sfz && sustains_with_breath_or_bow(ctx.instrument) {
+	if is_sfz && shared.instrument_sustains(ctx.instrument) {
 		hold := min(u64(sr) / 16, dur_frames / 4)
 		decay := max(u64(16), dur_frames - hold)
 		append(
@@ -180,7 +172,7 @@ emit_note_event :: proc(
 	}
 
 	// Emit a gentle breath/bow phrasing arch on sustained wind, brass, string, and vocal notes (>= half note).
-	if sustains_with_breath_or_bow(ctx.instrument) && dur_whole >= 0.45 {
+	if shared.instrument_sustains(ctx.instrument) && dur_whole >= 0.45 {
 		rise_frames := max(u64(16), (dur_frames * 45) / 100)
 		fall_frames := max(u64(16), dur_frames - rise_frames)
 		append(
@@ -241,37 +233,7 @@ open_pending_tie :: proc(
 }
 
 resolve_part_instrument :: proc "contextless" (part: score.Part) -> audio.Instrument {
-	switch part.sound {
-	case .Auto:
-		return audio.instrument_for_part_name(part.name)
-	case .Sine:
-		return .Sine
-	case .Piano:
-		return .Piano
-	case .Harpsichord:
-		return .Harpsichord
-	case .Guitar:
-		return .Guitar
-	case .Harp:
-		return .Harp
-	case .Pizzicato:
-		return .Pizzicato
-	case .Mallet:
-		return .Mallet
-	case .Brass:
-		return .Brass
-	case .Flute:
-		return .Flute
-	case .Clarinet:
-		return .Clarinet
-	case .Oboe:
-		return .Oboe
-	case .Strings:
-		return .Strings
-	case .Choir:
-		return .Choir
-	}
-	return .Piano
+	return shared.resolve_sound_instrument(part.sound, part.name)
 }
 
 bake_score_playback :: proc(
@@ -505,7 +467,7 @@ compute_score_playhead :: proc(
 
 	sr := aud.sample_rate > 0 ? aud.sample_rate : audio.SAMPLE_RATE
 	bpm := cursor.bpm > 0.0 ? cursor.bpm : audio.DEFAULT_BPM
-	frames_per_whole := f64(sr) * (240.0 / f64(max(bpm, 1.0)))
+	frames_per_whole := shared.frames_per_whole(sr, bpm)
 	elapsed_whole := f64(audible_frame) / frames_per_whole
 
 	start_bar := clamp(cursor.start_measure, 0, total_bars - 1)

@@ -1700,21 +1700,6 @@ export_pdf :: proc(s: ^Score, fonts: ^layer.Fonts, path: string) -> bool {
 	return layer.write_pdf_document(path, s.page, layout.page_count, cmds[:])
 }
 
-score_pdf_filename :: proc(b: ^strings.Builder, s: ^Score) -> string {
-	strings.builder_reset(b)
-	build_score_filename(b, s.title, "")
-	if iso_idx, is_iso := isolated_part_index(s); is_iso {
-		part_b := strings.builder_make()
-		defer strings.builder_destroy(&part_b)
-		part_name := s.parts[iso_idx].name
-		part_stem := len(part_name) > 0 ? build_score_filename(&part_b, part_name, "") : "part"
-		strings.write_byte(b, '_')
-		strings.write_string(b, part_stem)
-	}
-	strings.write_string(b, ".pdf")
-	return strings.to_string(b^)
-}
-
 export_score_pdf :: proc(s: ^Score, fonts: ^layer.Fonts) {
 	b := strings.builder_make()
 	defer strings.builder_destroy(&b)

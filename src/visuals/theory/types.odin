@@ -1,5 +1,7 @@
 package theory
 
+import "../../shared"
+
 // SMuFL codepoints (Bravura)
 SMUFL_G_CLEF                  :: rune(0xE050)
 SMUFL_G_CLEF_8VB              :: rune(0xE052)
@@ -230,22 +232,7 @@ Transposition_Preset :: enum {
 	Octave_Down,
 }
 
-Sound_Kind :: enum u8 {
-	Auto, // Infer from part name when omitted in legacy TOML files
-	Sine,
-	Piano,
-	Harpsichord,
-	Guitar,
-	Harp,
-	Pizzicato,
-	Mallet,
-	Brass,
-	Flute,
-	Clarinet,
-	Oboe,
-	Strings,
-	Choir,
-}
+Sound_Kind :: shared.Sound_Kind
 
 Barline_Style :: enum u8 {
 	Single_Thin,

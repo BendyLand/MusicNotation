@@ -397,22 +397,6 @@ toggle_system_lock :: proc(s: ^Score, layout: ^Score_Layout, m_idx: int) -> bool
 	return lock_system(s, layout, m_idx)
 }
 
-pop_entry_at_world :: proc(s: ^Score, layout: ^Score_Layout, world_pos: [2]f32) -> bool {
-	_, part_idx, staff_idx, _, measure_idx, _, ok := locate_measure_at_world(
-		s,
-		layout,
-		world_pos,
-		layout.space * 3.0,
-	)
-	if !ok ||
-	   measure_idx < 0 ||
-	   measure_idx >= len(s.parts[part_idx].staves[staff_idx].measures) {
-		return false
-	}
-	sm := &s.parts[part_idx].staves[staff_idx].measures[measure_idx]
-	return pop_last_entry(sm)
-}
-
 @(private = "file")
 find_note_pitch_index :: proc(notes: []theory.Note, target_pitch: theory.Pitch) -> int {
 	for n, idx in notes {
@@ -1232,16 +1216,6 @@ reset_layout_target :: proc(
 	return false
 }
 
-reset_layout_at_world :: proc(
-	s: ^Score,
-	layout: ^Score_Layout,
-	atlas: ^layer.Glyph_Atlas,
-	world_pos: [2]f32,
-) -> bool {
-	target := resolve_layout_target(s, layout, atlas, world_pos)
-	return reset_layout_target(s, layout, target)
-}
-
 @(private = "file")
 upsert_staff_dynamic :: proc(
 	staff: ^Staff,
@@ -1491,62 +1465,12 @@ finish_dynamic_drag :: proc(
 	return upsert_staff_dynamic(staff, dm, !drag_copy.moved)
 }
 
-remove_dynamic_at_world :: proc(
-	s: ^Score,
-	layout: ^Score_Layout,
-	atlas: ^layer.Glyph_Atlas,
-	world_pos: [2]f32,
-) -> bool {
-	sys_idx, part_idx, staff_idx, _, measure_idx, _, hit_ok := locate_measure_at_world(
-		s,
-		layout,
-		world_pos,
-		layout.space * 5.0,
-	)
-	if !hit_ok {
+remove_dynamic_at :: proc(s: ^Score, part_idx, staff_idx, dynamic_idx: int) -> bool {
+	if _, ok := lookup_dynamic(s, part_idx, staff_idx, dynamic_idx); !ok {
 		return false
 	}
-	staff := &s.parts[part_idx].staves[staff_idx]
-	if len(staff.dynamics) == 0 {
-		return false
-	}
-	best_idx := -1
-	best_dist := max(f32)
-	for dm, i in staff.dynamics {
-		if measure_idx < dm.start_measure || measure_idx > dm.end_measure {
-			continue
-		}
-		x0 := staff_beat_to_world_x(
-			s,
-			layout,
-			atlas,
-			part_idx,
-			staff_idx,
-			sys_idx,
-			max(dm.start_measure, layout.systems[sys_idx].start_measure),
-			dm.start_measure >= layout.systems[sys_idx].start_measure ? dm.start_beat : theory.Rational{0, 1},
-			false,
-		)
-		d := abs(world_pos.x - x0)
-		if theory.dynamic_is_spanner(dm.kind) {
-			sys := layout.systems[sys_idx]
-			em := min(dm.end_measure, sys.end_measure - 1)
-			eb := dm.end_measure < sys.end_measure ? dm.end_beat : theory.measure_capacity(staff.measures[em].meta)
-			x1 := staff_beat_to_world_x(s, layout, atlas, part_idx, staff_idx, sys_idx, em, eb, true)
-			if world_pos.x >= min(x0, x1) - layout.space && world_pos.x <= max(x0, x1) + layout.space {
-				d = min(d, layout.space * 0.5)
-			}
-		}
-		if d < best_dist {
-			best_dist = d
-			best_idx = i
-		}
-	}
-	if best_idx >= 0 && best_dist <= layout.space * 3.0 {
-		ordered_remove(&staff.dynamics, best_idx)
-		return true
-	}
-	return false
+	ordered_remove(&s.parts[part_idx].staves[staff_idx].dynamics, dynamic_idx)
+	return true
 }
 
 apply_selected_note_articulation :: proc(
@@ -1610,20 +1534,6 @@ apply_articulation_target :: proc(
 	}
 	entry_ptr.articulation = next_kind
 	return true, next_kind
-}
-
-remove_articulation_at_world :: proc(
-	s: ^Score,
-	layout: ^Score_Layout,
-	atlas: ^layer.Glyph_Atlas,
-	world_pos: [2]f32,
-) -> bool {
-	target := resolve_articulation_target(s, layout, atlas, world_pos)
-	if !target.valid {
-		return false
-	}
-	mut, _ := apply_articulation_target(s, target, .None)
-	return mut
 }
 
 clear_selection_articulations :: proc(s: ^Score, sel: Selection) -> bool {

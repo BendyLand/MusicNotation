@@ -1,24 +1,13 @@
 package audio_timbre
 
-DEFAULT_GAIN  :: f32(0.14)
+import "../../shared"
+
+DEFAULT_GAIN  :: shared.DEFAULT_GAIN
 SILENCE_FLOOR :: f32(0.0001) // ~ -80 dB cutoff threshold for exponential tails
 
-// Zero value (.Sine) preserves pure-sine behavior for default-initialized Note_Event literals.
-Instrument :: enum u8 {
-	Sine,
-	Piano,
-	Harpsichord,
-	Guitar,
-	Harp,
-	Pizzicato,
-	Mallet,
-	Brass,
-	Flute,
-	Clarinet,
-	Oboe,
-	Strings,
-	Choir,
-}
+Instrument       :: shared.Instrument
+Articulation     :: shared.Articulation
+Articulation_Set :: shared.Articulation_Set
 
 Osc_Mode :: enum u8 {
 	Phase_Mod,     // 2-operator phase modulation (Sine, Piano, Mallet, Brass, Flute, Clarinet)
@@ -27,15 +16,6 @@ Osc_Mode :: enum u8 {
 	Vocal_Formant, // Warm closed-vowel formant synthesis (Choir)
 	Waveguide,     // Karplus-Strong / Thiran fractional-delay physical string resonator (Guitar, Harp, Harpsichord, Pizzicato)
 }
-
-Articulation :: enum u8 {
-	Legato,
-	Portamento,
-	Staccato,
-	Accent,
-}
-
-Articulation_Set :: bit_set[Articulation; u8]
 
 Preset :: struct {
 	mode:               Osc_Mode,

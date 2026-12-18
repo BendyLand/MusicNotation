@@ -261,3 +261,132 @@ refit_camera_for_view_switch :: proc(
 	}
 	return next_cam
 }
+
+follow_playhead_camera :: proc(
+	cam: ^layer.Camera,
+	s: ^score.Score,
+	layout: ^score.Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	ph: score.Playhead,
+	win_w, win_h: f32,
+) {
+	if !ph.active {
+		return
+	}
+	sys_idx, ph_x, ok := score.playhead_world_geometry(
+		s,
+		layout,
+		atlas,
+		ph.measure_idx,
+		ph.beat_frac,
+	)
+	if !ok {
+		return
+	}
+	sys := layout.systems[sys_idx]
+
+	pad: f32 = 24.0
+	view_top := layer.TOOLBAR_H + pad
+	view_bot := win_h - layer.STATUS_H - pad
+	if view_bot > view_top {
+		v_lo, v_hi, has_v := layer.canvas_axis_scroll_bounds(
+			layout.canvas_h,
+			layer.TOOLBAR_H,
+			win_h - layer.STATUS_H,
+			win_h,
+			pad,
+			cam.zoom,
+		)
+		canvas_cy := (view_top + view_bot) * 0.5
+		center_off_y := (canvas_cy - win_h * 0.5) / cam.zoom
+
+		if layout.view_mode == .Page_Vertical &&
+		   s.page.height_pt * cam.zoom <= (view_bot - view_top) + 1.0 {
+			page_top_w := f32(sys.page_idx) * layout.page_step_y
+			page_bot_w := page_top_w + s.page.height_pt
+			page_top_s := (page_top_w - cam.pos.y) * cam.zoom + win_h * 0.5
+			page_bot_s := (page_bot_w - cam.pos.y) * cam.zoom + win_h * 0.5
+			if page_top_s < view_top - 1.0 || page_bot_s > view_bot + 1.0 {
+				target_y := (page_top_w + page_bot_w) * 0.5 - center_off_y
+				cam.pos.y = has_v ? clamp(target_y, v_lo, v_hi) : target_y
+			}
+		}
+		else {
+			sys_top_w := sys.y - layout.space * 2.5
+			sys_bot_w := sys.y + layout.system_h + layout.space * 2.5
+			sys_top_s := (sys_top_w - cam.pos.y) * cam.zoom + win_h * 0.5
+			sys_bot_s := (sys_bot_w - cam.pos.y) * cam.zoom + win_h * 0.5
+			if sys_top_s < view_top || sys_bot_s > view_bot {
+				sys_h_s := (sys_bot_w - sys_top_w) * cam.zoom
+				top_anchor_s := view_top + 12.0
+				target_y :=
+					sys_h_s <= (view_bot - top_anchor_s) ? (sys_top_w + (win_h * 0.5 - top_anchor_s) / cam.zoom) : ((sys_top_w + sys_bot_w) * 0.5 - center_off_y)
+				cam.pos.y = has_v ? clamp(target_y, v_lo, v_hi) : target_y
+			}
+		}
+	}
+
+	view_left := pad
+	view_right := win_w - pad
+	if view_right <= view_left {
+		return
+	}
+
+	h_lo, h_hi, has_h := layer.canvas_axis_scroll_bounds(
+		layout.canvas_w,
+		0.0,
+		win_w,
+		win_w,
+		pad,
+		cam.zoom,
+	)
+	ph_x_s := (ph_x - cam.pos.x) * cam.zoom + win_w * 0.5
+	left_anchor_s := min(view_left + 16.0, (view_left + view_right) * 0.5)
+
+	if layout.view_mode == .Scroll {
+		if !has_h {
+			return
+		}
+		bar_x, bar_w := score.measure_x_and_w(layout, ph.measure_idx)
+		bar_left_s := (bar_x - cam.pos.x) * cam.zoom + win_w * 0.5
+		bar_right_s := ((bar_x + bar_w) - cam.pos.x) * cam.zoom + win_w * 0.5
+		bar_fits := bar_w * cam.zoom <= (view_right - left_anchor_s)
+
+		if bar_fits {
+			if bar_left_s < view_left || bar_right_s > view_right {
+				if ph.measure_idx == 0 {
+					cam.pos.x = h_lo
+				}
+				else {
+					ideal_x := bar_x + (win_w * 0.5 - left_anchor_s) / cam.zoom
+					cam.pos.x = clamp(ideal_x, h_lo, h_hi)
+				}
+			}
+		}
+		else if ph_x_s < view_left || ph_x_s > view_right {
+			ideal_x := ph_x + (win_w * 0.5 - left_anchor_s) / cam.zoom
+			cam.pos.x = clamp(ideal_x, h_lo, h_hi)
+		}
+	}
+	else if layout.view_mode == .Page_Horizontal {
+		page_left_w := sys.page_x
+		page_right_w := sys.page_x + s.page.width_pt
+		page_w_s := (page_right_w - page_left_w) * cam.zoom
+		if page_w_s <= (view_right - view_left) + 1.0 {
+			page_left_s := (page_left_w - cam.pos.x) * cam.zoom + win_w * 0.5
+			page_right_s := (page_right_w - cam.pos.x) * cam.zoom + win_w * 0.5
+			if page_left_s < view_left - 1.0 || page_right_s > view_right + 1.0 {
+				ideal_x := page_left_w + (win_w * 0.5 - view_left) / cam.zoom
+				cam.pos.x = has_h ? clamp(ideal_x, h_lo, h_hi) : (page_left_w + page_right_w) * 0.5
+			}
+		}
+		else if has_h && (ph_x_s < view_left || ph_x_s > view_right) {
+			ideal_x := ph_x + (win_w * 0.5 - left_anchor_s) / cam.zoom
+			cam.pos.x = clamp(ideal_x, h_lo, h_hi)
+		}
+	}
+	else if has_h && (ph_x_s < view_left || ph_x_s > view_right) {
+		ideal_x := ph_x + (win_w * 0.5 - left_anchor_s) / cam.zoom
+		cam.pos.x = clamp(ideal_x, h_lo, h_hi)
+	}
+}

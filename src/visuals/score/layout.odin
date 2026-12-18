@@ -3,141 +3,6 @@ package score
 import "../layer"
 import "../theory"
 
-// ---------------------------------------------------------------------------
-// Pure primitive-only engraving geometry helpers (zero custom struct params)
-// ---------------------------------------------------------------------------
-
-measure_u_to_x :: proc(notes_x0, usable_w, space, u: f32) -> f32 {
-	left_pad := min(space * 1.8, usable_w * 0.20)
-	right_pad := min(space * 0.5, usable_w * 0.08)
-	span := max(space * 1.0, usable_w - left_pad - right_pad)
-	x_b0 := notes_x0 + left_pad
-	x_b1 := x_b0 + span
-	x_hi := notes_x0 + usable_w
-	if u < 0.0 {
-		return x_b0 + clamp(u, -1.0, 0.0) * left_pad
-	}
-	if u <= 1.0 {
-		return x_b0 + u * span
-	}
-	return x_b1 + clamp(u - 1.0, 0.0, 1.0) * max(0.0, x_hi - x_b1)
-}
-
-measure_x_to_u :: proc(notes_x0, usable_w, space, x: f32) -> f32 {
-	left_pad := min(space * 1.8, usable_w * 0.20)
-	right_pad := min(space * 0.5, usable_w * 0.08)
-	span := max(space * 1.0, usable_w - left_pad - right_pad)
-	x_b0 := notes_x0 + left_pad
-	x_b1 := x_b0 + span
-	x_hi := notes_x0 + usable_w
-	if x < x_b0 {
-		return left_pad > 0.001 ? clamp((x - x_b0) / left_pad, -1.0, 0.0) : 0.0
-	}
-	if x <= x_b1 {
-		return span > 0.001 ? clamp((x - x_b0) / span, 0.0, 1.0) : 0.0
-	}
-	rem := x_hi - x_b1
-	return rem > 0.001 ? 1.0 + clamp((x - x_b1) / rem, 0.0, 1.0) : 1.0
-}
-
-beat_frac_to_x :: proc(notes_x0, usable_w, space, off_f, cap_f: f32) -> f32 {
-	safe_cap := max(f32(0.03125), cap_f)
-	clamped_off := clamp(off_f, 0.0, safe_cap)
-	return measure_u_to_x(notes_x0, usable_w, space, clamped_off / safe_cap)
-}
-
-neighbor_corridor_bounds :: proc(
-	left_anchor, left_clear, right_anchor, right_clear: f32,
-) -> (
-	lo_x, hi_x: f32,
-) {
-	lo_x = left_anchor + left_clear
-	hi_x = right_anchor - right_clear
-	if lo_x > hi_x {
-		avail := max(0.0, right_anchor - left_anchor)
-		total_clear := left_clear + right_clear
-		if avail > 0.5 && total_clear > 0.0 {
-			scale := (avail * 0.85) / total_clear
-			lo_x = left_anchor + left_clear * scale
-			hi_x = right_anchor - right_clear * scale
-		}
-		if lo_x > hi_x {
-			mid := (left_anchor + right_anchor) * 0.5
-			lo_x = mid
-			hi_x = mid
-		}
-	}
-	return lo_x, hi_x
-}
-
-barline_handle_y :: proc(sys_y, space: f32) -> f32 {
-	return sys_y - space * 1.55
-}
-
-barline_total_width :: proc(
-	style: theory.Barline_Style,
-	space: f32,
-) -> (
-	total_w: f32,
-	dots_left, dots_right: bool,
-) {
-	w0, w1, w2, gap_w, dot_span, _, dl, dr := theory.barline_spec(style, space)
-	strokes_w := w0 + (w1 > 0.0 ? (gap_w + w1) : 0.0) + (w2 > 0.0 ? (gap_w + w2) : 0.0)
-	total_w = strokes_w + (dl ? dot_span : 0.0) + (dr ? dot_span : 0.0)
-	return total_w, dl, dr
-}
-
-barline_geometry :: proc(
-	style: theory.Barline_Style,
-	boundary_x, sys_right_x, space: f32,
-	is_sys_end: bool,
-	is_opening: bool = false,
-) -> (
-	left_x, right_x, center_x: f32,
-) {
-	thin_w := max(1.0, space * 0.18)
-	total_w, dots_left, dots_right := barline_total_width(style, space)
-	return layer.barline_bounds(
-		boundary_x,
-		sys_right_x,
-		thin_w,
-		total_w,
-		is_sys_end,
-		is_opening,
-		dots_left,
-		dots_right,
-	)
-}
-
-measure_barline_insets :: proc(
-	s: ^Score,
-	m_idx, sys_start_m, sys_end_m: int,
-	space: f32,
-) -> (
-	left_inset, right_inset: f32,
-) {
-	if m_idx == sys_start_m {
-		if open_style, has_open := system_opening_barline(s, sys_start_m); has_open {
-			open_w, _, _ := barline_total_width(open_style, space)
-			left_inset = space * 0.25 + open_w + space * 0.25
-		}
-	}
-	else if m_idx > sys_start_m {
-		prev_style := barline_style_at(s, m_idx - 1)
-		_, prev_rx, _ := barline_geometry(prev_style, 0.0, 0.0, space, false, false)
-		thin_w := max(1.0, space * 0.18)
-		left_inset = max(0.0, prev_rx - thin_w)
-	}
-
-	is_sys_end := m_idx == sys_end_m - 1
-	cur_style := effective_right_barline(s, m_idx, is_sys_end)
-	if cur_style != .Single_Thin && cur_style != .Dashed && cur_style != .Invisible {
-		cur_lx, _, _ := barline_geometry(cur_style, 0.0, 0.0, space, is_sys_end, false)
-		right_inset = max(0.0, -cur_lx)
-	}
-	return left_inset, right_inset
-}
-
 @(private = "file")
 mid_measure_sig_width :: proc(
 	space, ts_w: f32,
@@ -156,62 +21,6 @@ mid_measure_sig_width :: proc(
 		w += ts_w + space * 0.6
 	}
 	return w
-}
-
-// ---------------------------------------------------------------------------
-// Single-type + primitive geometry queries
-// ---------------------------------------------------------------------------
-
-is_system_range_locked :: proc(
-	breaks: []Measure_Break,
-	start_measure, end_measure, total_measures: int,
-) -> bool {
-	if total_measures <= 1 || end_measure <= start_measure {
-		return false
-	}
-	for m in start_measure + 1 ..< end_measure {
-		if m >= len(breaks) || breaks[m] != .Lock_Prev {
-			return false
-		}
-	}
-	if start_measure > 0 {
-		if start_measure >= len(breaks) || breaks[start_measure] != .Force_Next {
-			return false
-		}
-	}
-	if end_measure < total_measures {
-		if end_measure >= len(breaks) || breaks[end_measure] != .Force_Next {
-			return false
-		}
-	}
-	return true
-}
-
-measure_x_and_w :: proc(layout: ^Score_Layout, m_idx: int) -> (bar_x, bar_w: f32) {
-	if m_idx >= 0 && m_idx < MAX_MEASURES && m_idx < layout.total_measures {
-		return layout.measure_x[m_idx], layout.measure_w[m_idx]
-	}
-	return 0.0, layout.space * 4.0
-}
-
-find_system_index_for_measure :: proc(layout: ^Score_Layout, m_idx: int) -> (sys_idx: int, ok: bool) {
-	for i in 0 ..< layout.system_count {
-		sys := layout.systems[i]
-		if m_idx >= sys.start_measure && m_idx < sys.end_measure {
-			return i, true
-		}
-	}
-	return -1, false
-}
-
-beat_to_x :: proc(notes_x0, usable_w, space: f32, offset, cap: theory.Rational) -> f32 {
-	return beat_frac_to_x(
-		notes_x0,
-		usable_w,
-		space,
-		theory.rational_to_f32(offset),
-		theory.rational_to_f32(cap),
-	)
 }
 
 entry_drag_bounds :: proc(
@@ -1880,4 +1689,208 @@ selection_system_x_span :: proc(
 		x1 = min(bx1 + bw1, x0 + 1.0)
 	}
 	return x0, x1, true
+}
+
+layout_target_metrics :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	target: Layout_Target,
+) -> (
+	m: Layout_Target_Metrics,
+	ok: bool,
+) {
+	space := layout.space
+	switch target.kind {
+	case .None:
+		return {}, false
+	case .Barline:
+		if target.sys_idx < 0 || target.sys_idx >= layout.system_count {
+			return {}, false
+		}
+		sys := layout.systems[target.sys_idx]
+		bhy := barline_handle_y(sys.y, space)
+		if target.measure_idx == -1 {
+			if target.sys_idx != 0 {
+				return {}, false
+			}
+			open_style, has_open := system_opening_barline(s, 0)
+			_, _, open_cx := barline_geometry(
+				has_open ? open_style : .Single_Thin,
+				sys.music_x0 + space * 0.25,
+				sys.x + sys.staff_w,
+				space,
+				false,
+				true,
+			)
+			return Layout_Target_Metrics {
+				cur_val     = 0.0,
+				default_val = 0.0,
+				min_val     = 0.0,
+				max_val     = 0.0,
+				world_pos   = {open_cx, bhy},
+			}, true
+		}
+		if target.measure_idx < sys.start_measure || target.measure_idx >= sys.end_measure {
+			return {}, false
+		}
+		bar_x, bar_w := measure_x_and_w(layout, target.measure_idx)
+		lo_x, hi_x := barline_drag_bounds(s, layout, atlas, target.sys_idx, target.measure_idx)
+		bars_in_sys := f32(max(1, sys.end_measure - sys.start_measure))
+		def_w :=
+			layout.view_mode == .Scroll ? layout.base_bar_w : max(space * 4.0, (layout.staff_w - sys.header_w) / bars_in_sys)
+		return Layout_Target_Metrics {
+			cur_val     = bar_w,
+			default_val = def_w,
+			min_val     = max(0.0, lo_x - bar_x),
+			max_val     = max(0.0, hi_x - bar_x),
+			world_pos   = {bar_x + bar_w, bhy},
+		}, true
+	case .Note_Handle:
+		_, entry_ok := lookup_entry(
+			s,
+			target.part_idx,
+			target.staff_idx,
+			target.measure_idx,
+			target.voice_idx,
+			target.entry_idx,
+		)
+		if !entry_ok {
+			return {}, false
+		}
+		sys_idx, sys_ok := find_system_index_for_measure(layout, target.measure_idx)
+		if !sys_ok {
+			return {}, false
+		}
+		flat_s, flat_ok := staff_flat_index(s, target.part_idx, target.staff_idx)
+		if !flat_ok {
+			return {}, false
+		}
+		sys := layout.systems[sys_idx]
+		staff_y := sys.y + f32(flat_s) * layout.staff_step_y
+		staff := &s.parts[target.part_idx].staves[target.staff_idx]
+		sm := &staff.measures[target.measure_idx]
+		voice := &sm.voices[target.voice_idx]
+
+		mf := compute_staff_measure_frame(
+			s,
+			layout,
+			atlas,
+			target.part_idx,
+			target.staff_idx,
+			sys_idx,
+			target.measure_idx,
+		)
+		spans: [MAX_VOICE_ENTRIES]Entry_Span
+		span_n := compute_voice_entry_spans(
+			voice.entries[:],
+			mf.notes_x0,
+			mf.usable_w,
+			space,
+			mf.cap,
+			staff.clef,
+			mf.written_key,
+			mf.d_to_written,
+			mf.c_to_written,
+			atlas,
+			spans[:],
+		)
+		if target.entry_idx >= span_n {
+			return {}, false
+		}
+		beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
+		beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
+		compute_voice_beams(
+			voice.entries[:span_n],
+			spans[:span_n],
+			sm.meta.time_sig,
+			staff.clef,
+			staff_y + layout.line_thick * 0.5,
+			space,
+			mf.d_to_written,
+			mf.c_to_written,
+			atlas,
+			beam_stems[:span_n],
+			beam_segs[:],
+		)
+		lo_x, hi_x := entry_drag_bounds(spans[:span_n], target.entry_idx, mf.notes_x0, mf.usable_w, space)
+		used := theory.voice_duration_sum(voice.entries[:span_n])
+		effective_cap := theory.rational_cmp(used, mf.cap) > 0 ? used : mf.cap
+		cur_off := theory.Rational{0, 1}
+		for i in 0 ..< target.entry_idx {
+			cur_off = theory.rational_add(cur_off, voice.entries[i].duration)
+		}
+		def_x := beat_to_x(mf.notes_x0, mf.usable_w, space, cur_off, effective_cap)
+		cx := spans[target.entry_idx].cx
+		hy := entry_handle_y(
+			&voice.entries[target.entry_idx],
+			staff.clef,
+			staff_y,
+			layout.line_thick,
+			space,
+			mf.d_to_written,
+			mf.c_to_written,
+			beam_stems[target.entry_idx],
+		)
+		return Layout_Target_Metrics {
+			cur_val     = cx - mf.bar_x,
+			default_val = def_x - mf.bar_x,
+			min_val     = lo_x - mf.bar_x,
+			max_val     = hi_x - mf.bar_x,
+			world_pos   = {cx, hy},
+		}, true
+	case .Dynamic_Point, .Dynamic_Start, .Dynamic_End, .Dynamic_Body:
+		dm_ptr, dm_ok := lookup_dynamic(s, target.part_idx, target.staff_idx, target.dynamic_idx)
+		if !dm_ok || target.sys_idx < 0 || target.sys_idx >= layout.system_count {
+			return {}, false
+		}
+		flat_s, flat_ok := staff_flat_index(s, target.part_idx, target.staff_idx)
+		if !flat_ok {
+			return {}, false
+		}
+		sys := layout.systems[target.sys_idx]
+		staff_y := sys.y + f32(flat_s) * layout.staff_step_y
+		staff := &s.parts[target.part_idx].staves[target.staff_idx]
+		dg := compute_dynamic_system_geometry(
+			s,
+			layout,
+			atlas,
+			target.part_idx,
+			target.staff_idx,
+			target.sys_idx,
+			staff_y,
+			dm_ptr^,
+			staff.dynamics[:],
+		)
+		if !dg.visible {
+			return {}, false
+		}
+		sys_right_x := sys.x + sys.staff_w
+		is_end := target.kind == .Dynamic_End
+		cur_dx_pt := (is_end ? dm_ptr.end_dx : dm_ptr.start_dx) * space
+		cur_dy_pt := dm_ptr.dy * space
+		base_x := is_end ? dg.base_x1 : dg.base_x0
+		min_dx := sys.x - base_x
+		max_dx := (sys_right_x + space * 0.5) - base_x
+		if target.kind == .Dynamic_Start && dg.ends_on_sys {
+			max_dx = max(min_dx, (dg.x1 - space * 1.4) - base_x)
+		}
+		else if target.kind == .Dynamic_End && dg.starts_on_sys {
+			min_dx = min(max_dx, (dg.x0 + space * 1.4) - base_x)
+		}
+		anchor_x := is_end ? dg.x1 : dg.x0
+		return Layout_Target_Metrics {
+			cur_val       = cur_dx_pt,
+			default_val   = 0.0,
+			min_val       = min_dx,
+			max_val       = max_dx,
+			has_y         = true,
+			cur_val_y     = cur_dy_pt,
+			default_val_y = 0.0,
+			min_val_y     = dg.min_y - dg.base_cy,
+			max_val_y     = dg.max_y - dg.base_cy,
+			world_pos     = {anchor_x, dg.handle_y},
+		}, true
+	}
+	return {}, false
 }

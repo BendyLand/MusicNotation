@@ -8,37 +8,6 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 
-build_score_filename :: proc(b: ^strings.Builder, title: string, ext: string) -> string {
-	for i in 0 ..< len(title) {
-		c := title[i]
-		is_alnum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-		if is_alnum || c == '-' || c == '_' {
-			strings.write_byte(b, c)
-		}
-		else if c == ' ' || c == '\t' {
-			if len(b.buf) > 0 && b.buf[len(b.buf) - 1] != '_' {
-				strings.write_byte(b, '_')
-			}
-		}
-	}
-
-	for len(b.buf) > 0 {
-		last := b.buf[len(b.buf) - 1]
-		if last == '_' || last == '-' {
-			pop(&b.buf)
-		}
-		else {
-			break
-		}
-	}
-
-	if len(b.buf) == 0 {
-		strings.write_string(b, "score")
-	}
-	strings.write_string(b, ext)
-	return strings.to_string(b^)
-}
-
 @(private = "file")
 parse_voice_key :: proc(k: string) -> (int, bool) {
 	s := k

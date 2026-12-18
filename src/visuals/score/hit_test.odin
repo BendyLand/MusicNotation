@@ -1171,210 +1171,6 @@ resolve_layout_target :: proc(
 	return {}
 }
 
-layout_target_metrics :: proc(
-	s: ^Score,
-	layout: ^Score_Layout,
-	atlas: ^layer.Glyph_Atlas,
-	target: Layout_Target,
-) -> (
-	m: Layout_Target_Metrics,
-	ok: bool,
-) {
-	space := layout.space
-	switch target.kind {
-	case .None:
-		return {}, false
-	case .Barline:
-		if target.sys_idx < 0 || target.sys_idx >= layout.system_count {
-			return {}, false
-		}
-		sys := layout.systems[target.sys_idx]
-		bhy := barline_handle_y(sys.y, space)
-		if target.measure_idx == -1 {
-			if target.sys_idx != 0 {
-				return {}, false
-			}
-			open_style, has_open := system_opening_barline(s, 0)
-			_, _, open_cx := barline_geometry(
-				has_open ? open_style : .Single_Thin,
-				sys.music_x0 + space * 0.25,
-				sys.x + sys.staff_w,
-				space,
-				false,
-				true,
-			)
-			return Layout_Target_Metrics {
-				cur_val     = 0.0,
-				default_val = 0.0,
-				min_val     = 0.0,
-				max_val     = 0.0,
-				world_pos   = {open_cx, bhy},
-			}, true
-		}
-		if target.measure_idx < sys.start_measure || target.measure_idx >= sys.end_measure {
-			return {}, false
-		}
-		bar_x, bar_w := measure_x_and_w(layout, target.measure_idx)
-		lo_x, hi_x := barline_drag_bounds(s, layout, atlas, target.sys_idx, target.measure_idx)
-		bars_in_sys := f32(max(1, sys.end_measure - sys.start_measure))
-		def_w :=
-			layout.view_mode == .Scroll ? layout.base_bar_w : max(space * 4.0, (layout.staff_w - sys.header_w) / bars_in_sys)
-		return Layout_Target_Metrics {
-			cur_val     = bar_w,
-			default_val = def_w,
-			min_val     = max(0.0, lo_x - bar_x),
-			max_val     = max(0.0, hi_x - bar_x),
-			world_pos   = {bar_x + bar_w, bhy},
-		}, true
-	case .Note_Handle:
-		_, entry_ok := lookup_entry(
-			s,
-			target.part_idx,
-			target.staff_idx,
-			target.measure_idx,
-			target.voice_idx,
-			target.entry_idx,
-		)
-		if !entry_ok {
-			return {}, false
-		}
-		sys_idx, sys_ok := find_system_index_for_measure(layout, target.measure_idx)
-		if !sys_ok {
-			return {}, false
-		}
-		flat_s, flat_ok := staff_flat_index(s, target.part_idx, target.staff_idx)
-		if !flat_ok {
-			return {}, false
-		}
-		sys := layout.systems[sys_idx]
-		staff_y := sys.y + f32(flat_s) * layout.staff_step_y
-		staff := &s.parts[target.part_idx].staves[target.staff_idx]
-		sm := &staff.measures[target.measure_idx]
-		voice := &sm.voices[target.voice_idx]
-
-		mf := compute_staff_measure_frame(
-			s,
-			layout,
-			atlas,
-			target.part_idx,
-			target.staff_idx,
-			sys_idx,
-			target.measure_idx,
-		)
-		spans: [MAX_VOICE_ENTRIES]Entry_Span
-		span_n := compute_voice_entry_spans(
-			voice.entries[:],
-			mf.notes_x0,
-			mf.usable_w,
-			space,
-			mf.cap,
-			staff.clef,
-			mf.written_key,
-			mf.d_to_written,
-			mf.c_to_written,
-			atlas,
-			spans[:],
-		)
-		if target.entry_idx >= span_n {
-			return {}, false
-		}
-		beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
-		beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
-		compute_voice_beams(
-			voice.entries[:span_n],
-			spans[:span_n],
-			sm.meta.time_sig,
-			staff.clef,
-			staff_y + layout.line_thick * 0.5,
-			space,
-			mf.d_to_written,
-			mf.c_to_written,
-			atlas,
-			beam_stems[:span_n],
-			beam_segs[:],
-		)
-		lo_x, hi_x := entry_drag_bounds(spans[:span_n], target.entry_idx, mf.notes_x0, mf.usable_w, space)
-		used := theory.voice_duration_sum(voice.entries[:span_n])
-		effective_cap := theory.rational_cmp(used, mf.cap) > 0 ? used : mf.cap
-		cur_off := theory.Rational{0, 1}
-		for i in 0 ..< target.entry_idx {
-			cur_off = theory.rational_add(cur_off, voice.entries[i].duration)
-		}
-		def_x := beat_to_x(mf.notes_x0, mf.usable_w, space, cur_off, effective_cap)
-		cx := spans[target.entry_idx].cx
-		hy := entry_handle_y(
-			&voice.entries[target.entry_idx],
-			staff.clef,
-			staff_y,
-			layout.line_thick,
-			space,
-			mf.d_to_written,
-			mf.c_to_written,
-			beam_stems[target.entry_idx],
-		)
-		return Layout_Target_Metrics {
-			cur_val     = cx - mf.bar_x,
-			default_val = def_x - mf.bar_x,
-			min_val     = lo_x - mf.bar_x,
-			max_val     = hi_x - mf.bar_x,
-			world_pos   = {cx, hy},
-		}, true
-	case .Dynamic_Point, .Dynamic_Start, .Dynamic_End, .Dynamic_Body:
-		dm_ptr, dm_ok := lookup_dynamic(s, target.part_idx, target.staff_idx, target.dynamic_idx)
-		if !dm_ok || target.sys_idx < 0 || target.sys_idx >= layout.system_count {
-			return {}, false
-		}
-		flat_s, flat_ok := staff_flat_index(s, target.part_idx, target.staff_idx)
-		if !flat_ok {
-			return {}, false
-		}
-		sys := layout.systems[target.sys_idx]
-		staff_y := sys.y + f32(flat_s) * layout.staff_step_y
-		staff := &s.parts[target.part_idx].staves[target.staff_idx]
-		dg := compute_dynamic_system_geometry(
-			s,
-			layout,
-			atlas,
-			target.part_idx,
-			target.staff_idx,
-			target.sys_idx,
-			staff_y,
-			dm_ptr^,
-			staff.dynamics[:],
-		)
-		if !dg.visible {
-			return {}, false
-		}
-		sys_right_x := sys.x + sys.staff_w
-		is_end := target.kind == .Dynamic_End
-		cur_dx_pt := (is_end ? dm_ptr.end_dx : dm_ptr.start_dx) * space
-		cur_dy_pt := dm_ptr.dy * space
-		base_x := is_end ? dg.base_x1 : dg.base_x0
-		min_dx := sys.x - base_x
-		max_dx := (sys_right_x + space * 0.5) - base_x
-		if target.kind == .Dynamic_Start && dg.ends_on_sys {
-			max_dx = max(min_dx, (dg.x1 - space * 1.4) - base_x)
-		}
-		else if target.kind == .Dynamic_End && dg.starts_on_sys {
-			min_dx = min(max_dx, (dg.x0 + space * 1.4) - base_x)
-		}
-		anchor_x := is_end ? dg.x1 : dg.x0
-		return Layout_Target_Metrics {
-			cur_val       = cur_dx_pt,
-			default_val   = 0.0,
-			min_val       = min_dx,
-			max_val       = max_dx,
-			has_y         = true,
-			cur_val_y     = cur_dy_pt,
-			default_val_y = 0.0,
-			min_val_y     = dg.min_y - dg.base_cy,
-			max_val_y     = dg.max_y - dg.base_cy,
-			world_pos     = {anchor_x, dg.handle_y},
-		}, true
-	}
-	return {}, false
-}
-
 resolve_dynamic_target :: proc(
 	s: ^Score,
 	layout: ^Score_Layout,
@@ -1497,6 +1293,66 @@ resolve_dynamic_target :: proc(
 		dyn_y        = dyn_y,
 		existing_idx = existing_idx,
 	}
+}
+
+resolve_dynamic_at_world :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+) -> (
+	part_idx, staff_idx, dynamic_idx: int,
+	ok: bool,
+) {
+	sys_idx, p_idx, st_idx, _, measure_idx, _, hit_ok := locate_measure_at_world(
+		s,
+		layout,
+		world_pos,
+		layout.space * 5.0,
+	)
+	if !hit_ok {
+		return 0, 0, 0, false
+	}
+	staff := &s.parts[p_idx].staves[st_idx]
+	if len(staff.dynamics) == 0 {
+		return 0, 0, 0, false
+	}
+	best_idx := -1
+	best_dist := max(f32)
+	for dm, i in staff.dynamics {
+		if measure_idx < dm.start_measure || measure_idx > dm.end_measure {
+			continue
+		}
+		x0 := staff_beat_to_world_x(
+			s,
+			layout,
+			atlas,
+			p_idx,
+			st_idx,
+			sys_idx,
+			max(dm.start_measure, layout.systems[sys_idx].start_measure),
+			dm.start_measure >= layout.systems[sys_idx].start_measure ? dm.start_beat : theory.Rational{0, 1},
+			false,
+		)
+		d := abs(world_pos.x - x0)
+		if theory.dynamic_is_spanner(dm.kind) {
+			sys := layout.systems[sys_idx]
+			em := min(dm.end_measure, sys.end_measure - 1)
+			eb := dm.end_measure < sys.end_measure ? dm.end_beat : theory.measure_capacity(staff.measures[em].meta)
+			x1 := staff_beat_to_world_x(s, layout, atlas, p_idx, st_idx, sys_idx, em, eb, true)
+			if world_pos.x >= min(x0, x1) - layout.space && world_pos.x <= max(x0, x1) + layout.space {
+				d = min(d, layout.space * 0.5)
+			}
+		}
+		if d < best_dist {
+			best_dist = d
+			best_idx = i
+		}
+	}
+	if best_idx >= 0 && best_dist <= layout.space * 3.0 {
+		return p_idx, st_idx, best_idx, true
+	}
+	return 0, 0, 0, false
 }
 
 resolve_articulation_target :: proc(

@@ -1,5 +1,6 @@
 package theory
 
+import "../../shared"
 import "base:intrinsics"
 import "core:strconv"
 import "core:strings"
@@ -233,7 +234,7 @@ inject_remainder_rests :: proc(entries: ^[dynamic]Entry, insert_idx: int, rem: R
 }
 
 rational_to_seconds :: proc(dur: Rational, bpm: f32) -> f32 {
-	return rational_to_f32(dur) * (240.0 / max(bpm, 1.0))
+	return shared.whole_to_seconds(rational_to_f32(dur), bpm)
 }
 
 beam_level :: proc(kind: Note_Kind) -> int {

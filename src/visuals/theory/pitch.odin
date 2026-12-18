@@ -1,7 +1,7 @@
 package theory
 
+import "../../shared"
 import "core:fmt"
-import "core:math"
 
 @(rodata)
 STEP_SEMITONES := [Step]int {
@@ -116,8 +116,7 @@ pitch_to_midi :: proc(p: Pitch) -> int {
 }
 
 pitch_to_hz :: proc(p: Pitch) -> f32 {
-	midi := pitch_to_midi(p)
-	return 440.0 * math.pow_f32(2.0, f32(midi - 69) / 12.0)
+	return shared.midi_to_hz(pitch_to_midi(p))
 }
 
 pitch_to_staff_step :: proc(p: Pitch, clef: Clef) -> int {

@@ -2,6 +2,8 @@ package audio_dsp
 
 import "../timbre"
 
+RNG_SEED_DEFAULT :: u32(0x9E3779B9)
+
 WG_BUF_LEN  :: 2048
 WG_BUF_MASK :: WG_BUF_LEN - 1
 

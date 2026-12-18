@@ -1,10 +1,10 @@
 package audio
 
+import "../shared"
 import "core:fmt"
 import "core:slice"
 import "dsp"
 import sdl "vendor:sdl2"
-import "timbre"
 
 @(private = "file")
 audio_callback :: proc "c" (userdata: rawptr, stream: [^]u8, byte_len: i32) {
@@ -28,7 +28,7 @@ audio_callback :: proc "c" (userdata: rawptr, stream: [^]u8, byte_len: i32) {
 }
 
 instrument_for_part_name :: proc "contextless" (name: string) -> Instrument {
-	return timbre.instrument_for_part_name(name)
+	return shared.instrument_for_part_name(name)
 }
 
 create :: proc() -> (e: Engine, ok: bool) {

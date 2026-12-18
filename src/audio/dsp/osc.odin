@@ -2,37 +2,12 @@ package audio_dsp
 
 import "core:math"
 
-advance_phase :: proc "contextless" (phase: ^f32, inc: f32) -> f32 {
-	cur := phase^
-	next := cur + inc
-	if next >= 1.0 {
-		next -= f32(int(next))
-	}
-	phase^ = next
-	return cur
-}
-
 pm_sample :: proc "contextless" (carrier_phase, mod_phase, mod_depth: f32) -> f32 {
 	if mod_depth <= 0.0 {
 		return math.sin_f32(carrier_phase * math.TAU)
 	}
 	phase_offset := math.sin_f32(mod_phase * math.TAU) * mod_depth
 	return math.sin_f32((carrier_phase + phase_offset) * math.TAU)
-}
-
-poly_blep :: proc "contextless" (t: f32, dt: f32) -> f32 {
-	if dt <= 0.0 {
-		return 0.0
-	}
-	if t < dt {
-		n := t / dt
-		return n + n - n * n - 1.0
-	}
-	if t > 1.0 - dt {
-		n := (t - 1.0) / dt
-		return n * n + n + n + 1.0
-	}
-	return 0.0
 }
 
 // Variable-duty PolyBLEP pulse wave with zero-DC mean compensation (e.g. 0.20 duty for nasal double reeds).
@@ -67,9 +42,4 @@ osc_sample :: proc "contextless" (waveform: Waveform, phase: f32, dt: f32) -> f3
 		return pulse_sample(phase, 0.5, dt)
 	}
 	return 0.0
-}
-
-soft_clip :: proc "contextless" (x: f32) -> f32 {
-	c := clamp(x, -1.5, 1.5)
-	return c - (4.0 / 27.0) * c * c * c
 }

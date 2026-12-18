@@ -247,3 +247,76 @@ Drag_State :: struct {
 	scroll_drag:        Scrollbar_Axis,
 	scroll_grab_off:    f32,
 }
+
+POPUP_CARD_W              :: f32(276.0)
+POPUP_CARD_W_PARTS        :: f32(276.0)
+POPUP_SUB_W_ADD_PART      :: f32(220.0)
+POPUP_CARD_H_BASE         :: f32(122.0)
+POPUP_CARD_H_XY           :: f32(172.0)
+POPUP_CARD_H_PICKER       :: f32(134.0)
+POPUP_CARD_H_DYN_PICKER   :: f32(174.0)
+POPUP_CARD_H_DYN_SEL      :: f32(206.0)
+POPUP_CARD_H_ARTIC_PICKER :: f32(168.0)
+POPUP_CARD_H_STYLES       :: f32(208.0)
+POPUP_INPUT_EM            :: f32(13.0)
+POPUP_PAD_X               :: f32(8.0)
+
+@(rodata)
+DYNAMIC_PICKER_KINDS := [15]theory.Dynamic_Kind {
+	.PPP,
+	.PP,
+	.P,
+	.MP,
+	.MF,
+	.F,
+	.FF,
+	.FFF,
+	.FP,
+	.SFZ,
+	.Hairpin_Cresc,
+	.Hairpin_Dim,
+	.Written_Cresc,
+	.Written_Dim,
+	.Written_Decresc,
+}
+
+@(rodata)
+ARTICULATION_PICKER_KINDS := [10]theory.Articulation_Kind {
+	// Row 1: Basic symbols
+	.Staccato,
+	.Staccatissimo,
+	.Tenuto,
+	.Accent,
+	.Marcato,
+	// Row 2: Basic combinations
+	.Tenuto_Staccato,
+	.Accent_Staccato,
+	.Marcato_Staccato,
+	.Tenuto_Accent,
+	.Marcato_Tenuto,
+}
+
+Popup_Rects :: struct {
+	card:              layer.Rect,
+	input:             layer.Rect,
+	btn_dec:           layer.Rect,
+	btn_inc:           layer.Rect,
+	input_y:           layer.Rect,
+	btn_dec_y:         layer.Rect,
+	btn_inc_y:         layer.Rect,
+	style_btns:        [len(theory.Barline_Style)]layer.Rect,
+	dyn_btns:          [len(DYNAMIC_PICKER_KINDS)]layer.Rect,
+	artic_btns:        [len(ARTICULATION_PICKER_KINDS)]layer.Rect,
+	part_full_btn:     layer.Rect,
+	part_row_btns:     [PARTS_VISIBLE_ROWS]layer.Rect,
+	part_rem_btns:     [PARTS_VISIBLE_ROWS]layer.Rect,
+	part_scroll_track: layer.Rect,
+	btn_add_part:      layer.Rect,
+	parts_sep_y:       f32,
+	add_sub_card:      layer.Rect,
+	add_preset_btns:   [ADD_PRESET_VISIBLE_ROWS]layer.Rect,
+	add_scroll_track:  layer.Rect,
+	btn_apply:         layer.Rect,
+	btn_reset:         layer.Rect,
+	btn_cancel:        layer.Rect,
+}

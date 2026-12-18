@@ -1,7 +1,7 @@
 package audio
 
+import "../shared"
 import "dsp"
-import "timbre"
 import sdl "vendor:sdl2"
 
 SAMPLE_RATE   :: 48000
@@ -9,12 +9,12 @@ CHANNELS      :: 2
 BUFFER_FRAMES :: 512
 MAX_VOICES    :: 32
 
-DEFAULT_BPM  :: f32(120.0)
-DEFAULT_GAIN :: timbre.DEFAULT_GAIN
+DEFAULT_BPM  :: shared.DEFAULT_BPM
+DEFAULT_GAIN :: shared.DEFAULT_GAIN
 
-Instrument       :: timbre.Instrument
-Articulation     :: timbre.Articulation
-Articulation_Set :: timbre.Articulation_Set
+Instrument       :: shared.Instrument
+Articulation     :: shared.Articulation
+Articulation_Set :: shared.Articulation_Set
 
 Note_Event :: struct {
 	start_frame:  u64,
