@@ -130,14 +130,13 @@ apply_canvas_wheel :: proc(
 	mouse: [2]f32,
 	win_w, win_h: f32,
 ) -> bool {
-	if shift {
-		zoom_delta := dy != 0 ? dy : -dx
-		if zoom_delta == 0 {
+	if !ctrl && !shift {
+		if dy == 0 {
 			return false
 		}
 		old_zoom := cam.zoom
 		world_before := layer.screen_to_world(cam^, win_w, win_h, mouse)
-		factor: f32 = zoom_delta > 0 ? 1.12 : (1.0 / 1.12)
+		factor: f32 = dy > 0 ? 1.12 : (1.0 / 1.12)
 		cam.zoom = clamp(cam.zoom * factor, 0.25, 8.0)
 		if cam.zoom == old_zoom {
 			return false
@@ -154,20 +153,16 @@ apply_canvas_wheel :: proc(
 	}
 	sb := compute_canvas_scrollbars(layout, cam^, win_w, win_h)
 	step_world := SCROLL_WHEEL_PX / max(0.05, cam.zoom)
-	horiz_primary := layout.view_mode != .Page_Vertical
 
 	pan_x: f32 = 0.0
 	pan_y: f32 = 0.0
-	if dy != 0 {
-		if horiz_primary != ctrl {
-			pan_x -= f32(dy) * step_world
-		}
-		else {
-			pan_y -= f32(dy) * step_world
-		}
+	if shift {
+		v_delta := dy != 0 ? dy : -dx
+		pan_y -= f32(v_delta) * step_world
 	}
-	if dx != 0 {
-		pan_x += f32(dx) * step_world
+	else if ctrl {
+		h_delta := dy != 0 ? -dy : dx
+		pan_x += f32(h_delta) * step_world
 	}
 
 	old_pos := cam.pos

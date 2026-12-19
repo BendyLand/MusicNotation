@@ -160,8 +160,9 @@ if not syms:
     raise SystemExit("Error: failed to discover any SDL_* symbols from compiled objects")
 
 with open(out_c, "w", encoding="utf-8") as f:
+    f.write("#ifdef _WIN32\n#define SDL_STUB_EXPORT __declspec(dllexport)\n#else\n#define SDL_STUB_EXPORT\n#endif\n")
     for s in syms:
-        f.write(f"void {s}(void) {{}}\n")
+        f.write(f"SDL_STUB_EXPORT void {s}(void) {{}}\n")
 PY
 }
 
@@ -354,7 +355,15 @@ for target in "${TARGETS[@]}"; do
 	windows)
 		win_shim_c="${t_work}/win_shim.c"
 		win_shim_obj="${t_work}/win_shim.obj"
-		printf 'int _fltused = 0;\n' >"${win_shim_c}"
+		cat >"${win_shim_c}" <<'EOF'
+int _fltused = 0;
+#ifdef __x86_64__
+void ___chkstk_ms(void);
+__attribute__((naked)) void __chkstk(void) {
+	__asm__ volatile("jmp ___chkstk_ms");
+}
+#endif
+EOF
 		zig cc -target "${zig_target}" -O3 -c "${win_shim_c}" -o "${win_shim_obj}"
 
 		sdl_implib="${t_work}/libSDL2.dll.a"
