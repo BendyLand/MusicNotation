@@ -58,7 +58,7 @@ wizard_clamp_inst_scroll :: proc(wiz: ^Wizard_State) {
 	clamp_list_scroll(
 		&wiz.selected_inst_preset,
 		&wiz.inst_dropdown_scroll,
-		len(WIZ_INSTRUMENT_PRESETS),
+		len(Instrument_Preset),
 		WIZ_VISIBLE_INST_ROWS,
 	)
 }
@@ -154,7 +154,7 @@ make_wizard_part :: proc(
 }
 
 make_wizard_preset_part :: proc(preset: Instrument_Preset, custom_name := "") -> Wizard_Part {
-	spec := WIZ_INSTRUMENT_PRESETS[preset]
+	spec := theory.instrument_preset_spec(preset)
 	label := len(custom_name) > 0 ? custom_name : spec.name
 	return make_wizard_part(label, spec.clef, spec.is_grand, spec.transpose, spec.sound)
 }

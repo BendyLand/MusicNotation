@@ -186,7 +186,23 @@ draw_scene_with_layout :: proc(
 		drag.popup.active &&
 		drag.popup.mode == .Parts_Picker &&
 		drag.popup.anchor_in_screen
-	draw_ui(
+	draw_toolbar(
+		ui_layer,
+		s,
+		layout,
+		fonts,
+		tool,
+		sel,
+		is_playing,
+		win_w,
+		barline_picker_open,
+		dynamics_picker_open,
+		artic_picker_open,
+		can_undo,
+		can_redo,
+		parts_picker_open,
+	)
+	draw_status_bar(
 		ui_layer,
 		s,
 		layout,
@@ -197,12 +213,6 @@ draw_scene_with_layout :: proc(
 		playhead,
 		win_w,
 		win_h,
-		barline_picker_open,
-		dynamics_picker_open,
-		artic_picker_open,
-		can_undo,
-		can_redo,
-		parts_picker_open,
 	)
 
 	pushed_popup := false

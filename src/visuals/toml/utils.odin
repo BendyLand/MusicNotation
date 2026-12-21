@@ -1,6 +1,5 @@
 package toml
 
-import "core:mem"
 import "core:strings"
 
 destroy_table :: proc(t: ^Table, allocator := context.allocator) {

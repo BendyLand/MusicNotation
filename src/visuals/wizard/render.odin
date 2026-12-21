@@ -285,7 +285,7 @@ draw_wizard :: proc(
 			label_col,
 		)
 		inst_idx := clamp(wiz.selected_inst_preset, 0, len(Instrument_Preset) - 1)
-		inst_spec := WIZ_INSTRUMENT_PRESETS[Instrument_Preset(inst_idx)]
+		inst_spec := theory.instrument_preset_spec(Instrument_Preset(inst_idx))
 		dd_r := wl.inst_dropdown_btn
 		dd_bg := wiz.inst_dropdown_open ? [4]f32{0.10, 0.11, 0.14, 1.0} : [4]f32{0.12, 0.13, 0.16, 1.0}
 		dd_border :=
@@ -501,7 +501,7 @@ draw_wizard :: proc(
 				if is_cur {
 					layer.draw_rect(l, rr, {0.22, 0.46, 0.82, 1.0})
 				}
-				entry := WIZ_INSTRUMENT_PRESETS[Instrument_Preset(idx)]
+				entry := theory.instrument_preset_spec(Instrument_Preset(idx))
 				rby := layer.text_baseline_in_rect(text_atlas, rr, 11.8)
 				layer.draw_text_clipped(
 					l,

@@ -13,7 +13,7 @@ wizard_scroll :: proc(wiz: ^Wizard_State, dy: i32) -> bool {
 		return false
 	}
 	if wiz.step == .Instruments && wiz.inst_dropdown_open {
-		total := len(WIZ_INSTRUMENT_PRESETS)
+		total := len(Instrument_Preset)
 		if total > WIZ_VISIBLE_INST_ROWS {
 			max_scroll := total - WIZ_VISIBLE_INST_ROWS
 			next := clamp(wiz.inst_dropdown_scroll - int(dy), 0, max_scroll)
@@ -258,7 +258,7 @@ wizard_key_down :: proc(wiz: ^Wizard_State, e: win.Event_Key_Down) -> Wizard_Act
 			}
 			return .None
 		case .Down:
-			if wiz.selected_inst_preset + 1 < len(WIZ_INSTRUMENT_PRESETS) {
+			if wiz.selected_inst_preset + 1 < len(Instrument_Preset) {
 				wiz.selected_inst_preset += 1
 				wizard_clamp_inst_scroll(wiz)
 				return .Redraw
@@ -337,7 +337,7 @@ wizard_click :: proc(
 	if wiz.step == .Instruments && wiz.inst_dropdown_open {
 		for vis_i in 0 ..< WIZ_VISIBLE_INST_ROWS {
 			idx := wiz.inst_dropdown_scroll + vis_i
-			if idx >= len(WIZ_INSTRUMENT_PRESETS) {
+			if idx >= len(Instrument_Preset) {
 				break
 			}
 			if layer.rect_contains(wl.inst_dropdown_rows[vis_i], mx, my) {
@@ -352,7 +352,7 @@ wizard_click :: proc(
 		wiz.inst_dropdown_open = false
 		if layer.rect_contains(wl.btn_add_inst, mx, my) {
 			inst_idx := clamp(wiz.selected_inst_preset, 0, len(Instrument_Preset) - 1)
-			inst := WIZ_INSTRUMENT_PRESETS[Instrument_Preset(inst_idx)]
+			inst := theory.instrument_preset_spec(Instrument_Preset(inst_idx))
 			wizard_add_part(wiz, inst.name, inst.clef, inst.is_grand, inst.transpose, inst.sound)
 		}
 		return .Redraw
@@ -473,7 +473,7 @@ wizard_click :: proc(
 		}
 		if layer.rect_contains(wl.btn_add_inst, mx, my) {
 			inst_idx := clamp(wiz.selected_inst_preset, 0, len(Instrument_Preset) - 1)
-			inst := WIZ_INSTRUMENT_PRESETS[Instrument_Preset(inst_idx)]
+			inst := theory.instrument_preset_spec(Instrument_Preset(inst_idx))
 			if wizard_add_part(wiz, inst.name, inst.clef, inst.is_grand, inst.transpose, inst.sound) {
 				return .Redraw
 			}

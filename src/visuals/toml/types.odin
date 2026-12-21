@@ -1,5 +1,7 @@
 package toml
 
+import "base:runtime"
+
 Table_Kind :: enum {
 	Implicit, // Intermediate table created by [a.b] or [[a.b]] (can be explicitly opened later)
 	Explicit, // Explicitly opened via [a] or [[a]] (cannot be re-opened)
@@ -50,4 +52,15 @@ Error :: struct {
 	message: string,
 	line:    int,
 	col:     int,
+}
+
+@(private)
+Parser :: struct {
+	src:       string,
+	pos:       int,
+	line:      int,
+	col:       int,
+	allocator: runtime.Allocator,
+	err:       Error,
+	has_err:   bool,
 }

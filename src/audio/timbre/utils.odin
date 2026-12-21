@@ -64,7 +64,3 @@ pitch_key_track :: proc "contextless" (
 	decay_time_scale = clamp(1.0 / (1.0 + 0.18 * octaves_above_c4), 0.35, 1.0)
 	return brightness_scale, decay_time_scale
 }
-
-instrument_for_part_name :: proc "contextless" (name: string) -> Instrument {
-	return shared.instrument_for_part_name(name)
-}

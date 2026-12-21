@@ -1,6 +1,5 @@
 package audio
 
-import "../shared"
 import "core:fmt"
 import "core:slice"
 import "dsp"
@@ -25,10 +24,6 @@ audio_callback :: proc "c" (userdata: rawptr, stream: [^]u8, byte_len: i32) {
 		out[i * 2] = l
 		out[i * 2 + 1] = r
 	}
-}
-
-instrument_for_part_name :: proc "contextless" (name: string) -> Instrument {
-	return shared.instrument_for_part_name(name)
 }
 
 create :: proc() -> (e: Engine, ok: bool) {

@@ -15,7 +15,6 @@ WIZ_TS_PRESETS := [6]theory.Rational{{4, 4}, {3, 4}, {2, 4}, {6, 8}, {2, 2}, {12
 
 Instrument_Preset      :: theory.Instrument_Preset
 Instrument_Preset_Spec :: theory.Instrument_Preset_Spec
-WIZ_INSTRUMENT_PRESETS := theory.INSTRUMENT_PRESETS
 
 Wizard_Field :: enum {
 	None,
@@ -61,6 +60,14 @@ Wizard_Action :: enum {
 	Open_File,
 }
 
+Wizard_Part :: struct {
+	name:      layer.Text_Buf,
+	clef:      theory.Clef,
+	is_grand:  bool,
+	transpose: theory.Transposition_Preset,
+	sound:     theory.Sound_Kind,
+}
+
 Wizard_State :: struct {
 	active:               bool,
 	can_cancel:           bool,
@@ -89,14 +96,6 @@ Wizard_State :: struct {
 	open_files:           [dynamic]string,
 	selected_file:        int,
 	file_scroll:          int,
-}
-
-Wizard_Part :: struct {
-	name:      layer.Text_Buf,
-	clef:      theory.Clef,
-	is_grand:  bool,
-	transpose: theory.Transposition_Preset,
-	sound:     theory.Sound_Kind,
 }
 
 Wizard_Layout :: struct {
