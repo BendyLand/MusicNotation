@@ -34,6 +34,11 @@ handle_toolbar_click :: proc(
 				case .Toggle_Playback:
 					res.toggle_playback = true
 					res.redraw = true
+				case .Open_Tempo_Popup:
+					skip_history^ = true
+					if open_tempo_popup_menu(drag, s, sel^) {
+						res.redraw = true
+					}
 				case .Select_Mode:
 					set_editor_mode(s, tool, sel, drag, .Select)
 					res.redraw = true
@@ -60,6 +65,8 @@ handle_toolbar_click :: proc(
 					score.toggle_dot(tool)
 					set_editor_mode(s, tool, sel, drag, tool.mode)
 					res.redraw = true
+				case .Click_Tie:
+					execute_tie_action(s, sel, tool, drag, &res)
 				case .Click_Accidental:
 					if tool.mode == .Note_Select && tool.sel_note.active {
 						reset_editor_interaction(s, drag)
@@ -76,6 +83,10 @@ handle_toolbar_click :: proc(
 					res.redraw = true
 				case .Open_Articulation_Picker:
 					if open_articulation_picker_menu(drag, s, sel, tool) {
+						res.redraw = true
+					}
+				case .Open_Phrase_Picker:
+					if open_phrase_picker_menu(drag, s, sel, tool) {
 						res.redraw = true
 					}
 				case .Open_Dynamics_Picker:

@@ -486,6 +486,13 @@ begin_layout_drag :: proc(s: ^Score, target: Layout_Target) -> Layout_Drag {
 			ld.orig_dy = dm_ptr.dy
 		}
 	}
+	else if is_phrase_layout_kind(target.kind) {
+		if pm_ptr, ok := lookup_phrase(s, target.part_idx, target.staff_idx, target.phrase_idx); ok {
+			ld.orig_start_dx = pm_ptr.start_dx
+			ld.orig_end_dx = pm_ptr.end_dx
+			ld.orig_dy = pm_ptr.dy
+		}
+	}
 	return ld
 }
 
@@ -534,6 +541,34 @@ update_layout_drag :: proc(
 		return true
 	}
 
+	if is_phrase_layout_kind(t.kind) {
+		clamped_y := clamp(world_pos.y, t.min_y, t.max_y)
+		if abs(clamped_y - t.y) > 0.05 {
+			ld.moved = true
+		}
+		ld.cur_y = clamped_y
+		pm_ptr, ok := lookup_phrase(s, t.part_idx, t.staff_idx, t.phrase_idx)
+		if !ok {
+			return false
+		}
+		inv_space := 1.0 / max(1.0, layout.space)
+		dx_sp := (clamped_x - t.x) * inv_space
+		dy_sp := (clamped_y - t.y) * inv_space
+		#partial switch t.kind {
+		case .Phrase_Start:
+			pm_ptr.start_dx = ld.orig_start_dx + dx_sp
+			pm_ptr.dy = ld.orig_dy + dy_sp
+		case .Phrase_End:
+			pm_ptr.end_dx = ld.orig_end_dx + dx_sp
+			pm_ptr.dy = ld.orig_dy + dy_sp
+		case .Phrase_Body:
+			pm_ptr.start_dx = ld.orig_start_dx + dx_sp
+			pm_ptr.end_dx = ld.orig_end_dx + dx_sp
+			pm_ptr.dy = ld.orig_dy + dy_sp
+		}
+		return true
+	}
+
 	if t.kind == .Note_Handle {
 		return set_entry_world_x(
 			s,
@@ -568,7 +603,14 @@ finish_layout_drag :: proc(
 	switch target.kind {
 	case .None:
 		return false
-	case .Note_Handle, .Dynamic_Point, .Dynamic_Start, .Dynamic_End, .Dynamic_Body:
+	case .Note_Handle,
+	     .Dynamic_Point,
+	     .Dynamic_Start,
+	     .Dynamic_End,
+	     .Dynamic_Body,
+	     .Phrase_Start,
+	     .Phrase_End,
+	     .Phrase_Body:
 		return true
 	case .Barline:
 		return apply_barline_drag(s, layout, target.sys_idx, target.measure_idx, cur_x)
@@ -598,6 +640,13 @@ cancel_layout_drag :: proc(s: ^Score, ld: ^Layout_Drag) -> bool {
 			dm_ptr.start_dx = ld.orig_start_dx
 			dm_ptr.end_dx = ld.orig_end_dx
 			dm_ptr.dy = ld.orig_dy
+		}
+	}
+	else if is_phrase_layout_kind(t.kind) {
+		if pm_ptr, ok := lookup_phrase(s, t.part_idx, t.staff_idx, t.phrase_idx); ok {
+			pm_ptr.start_dx = ld.orig_start_dx
+			pm_ptr.end_dx = ld.orig_end_dx
+			pm_ptr.dy = ld.orig_dy
 		}
 	}
 	ld^ = {}
@@ -636,6 +685,27 @@ apply_layout_target_value :: proc(
 			dm_ptr.start_dx = clamped_local * inv_space
 		}
 		dm_ptr.dy = clamped_y * inv_space
+		return true
+	}
+	if is_phrase_layout_kind(target.kind) {
+		pm_ptr, pm_ok := lookup_phrase(s, target.part_idx, target.staff_idx, target.phrase_idx)
+		if !pm_ok {
+			return false
+		}
+		inv_space := 1.0 / max(1.0, layout.space)
+		clamped_y := clamp(local_val_y, metrics.min_val_y, metrics.max_val_y)
+		if target.kind == .Phrase_End {
+			pm_ptr.end_dx = clamped_local * inv_space
+		}
+		else if target.kind == .Phrase_Body {
+			delta_dx := clamped_local * inv_space - pm_ptr.start_dx
+			pm_ptr.start_dx += delta_dx
+			pm_ptr.end_dx += delta_dx
+		}
+		else {
+			pm_ptr.start_dx = clamped_local * inv_space
+		}
+		pm_ptr.dy = clamped_y * inv_space
 		return true
 	}
 	bar_x, _ := measure_x_and_w(layout, target.measure_idx)
@@ -681,6 +751,15 @@ reset_layout_target :: proc(
 		dm_ptr.start_dx = 0.0
 		dm_ptr.end_dx = 0.0
 		dm_ptr.dy = 0.0
+		return true
+	case .Phrase_Start, .Phrase_End, .Phrase_Body:
+		pm_ptr, ok := lookup_phrase(s, target.part_idx, target.staff_idx, target.phrase_idx)
+		if !ok || !theory.phrase_has_custom_offset(pm_ptr^) {
+			return false
+		}
+		pm_ptr.start_dx = 0.0
+		pm_ptr.end_dx = 0.0
+		pm_ptr.dy = 0.0
 		return true
 	case .Note_Handle:
 		entry_ptr, ok := lookup_entry(

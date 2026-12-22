@@ -172,6 +172,45 @@ write_pdf_document :: proc(
 				y0_bot,
 			)
 
+		case Pdf_Curve:
+			if c.color.a <= 0.0 {
+				continue
+			}
+			p_idx := clamp(int(c.p0.y / page_step_y), 0, n_pages - 1)
+			y_off := f32(p_idx) * page_step_y
+			to_pdf :: proc(pt: [2]f32, y_off, page_h: f32) -> [2]f32 {
+				return {pt.x, page_h - (pt.y - y_off)}
+			}
+			p0_out := to_pdf(c.p0 + c.tip_n, y_off, page_h)
+			p3_out := to_pdf(c.p3 + c.tip_n, y_off, page_h)
+			p3_in := to_pdf(c.p3 - c.tip_n, y_off, page_h)
+			p0_in := to_pdf(c.p0 - c.tip_n, y_off, page_h)
+			oc1 := to_pdf(c.outer_c1, y_off, page_h)
+			oc2 := to_pdf(c.outer_c2, y_off, page_h)
+			ic2 := to_pdf(c.inner_c2, y_off, page_h)
+			ic1 := to_pdf(c.inner_c1, y_off, page_h)
+			set_page_rgb(&streams[p_idx], &cur_rgbs[p_idx], c.color.rgb)
+			fmt.sbprintf(
+				&streams[p_idx],
+				"%.3f %.3f m %.3f %.3f %.3f %.3f %.3f %.3f c %.3f %.3f l %.3f %.3f %.3f %.3f %.3f %.3f c h f\n",
+				p0_out.x,
+				p0_out.y,
+				oc1.x,
+				oc1.y,
+				oc2.x,
+				oc2.y,
+				p3_out.x,
+				p3_out.y,
+				p3_in.x,
+				p3_in.y,
+				ic2.x,
+				ic2.y,
+				ic1.x,
+				ic1.y,
+				p0_in.x,
+				p0_in.y,
+			)
+
 		case Pdf_Glyph:
 			if c.color.a <= 0.0 || c.em_size <= 0.0 || len(c.font_bytes) == 0 {
 				continue

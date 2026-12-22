@@ -1,5 +1,6 @@
 package visuals
 
+import "core:fmt"
 import "layer"
 import "score"
 import "theory"
@@ -19,6 +20,8 @@ draw_toolbar :: proc(
 	can_undo: bool = false,
 	can_redo: bool = false,
 	parts_picker_open: bool = false,
+	phrase_picker_open: bool = false,
+	tempo_popup_open: bool = false,
 ) {
 	atlas := &fonts.music
 	text_atlas := &fonts.text
@@ -114,9 +117,27 @@ draw_toolbar :: proc(
 			)
 		}
 	}
+	// Tempo (BPM) button
+	cur_bpm, has_explicit_bpm := score.selection_tempo_bpm(s, sel)
+	tempo_bg := tempo_popup_open ? bg_active : (has_explicit_bpm ? bg_armed : bg_idle)
+	tempo_col := (tempo_popup_open || has_explicit_bpm) ? fg_active : fg_idle
+	layer.draw_rect(l, BTN_TEMPO_X, BTN_ROW1_Y, BTN_TEMPO_W, BTN_SIZE, tempo_bg)
+	layer.draw_note_symbol(l, atlas, .Quarter, true, BTN_TEMPO_X + 10.5, BTN_ROW1_Y + 19.2, 2.55, tempo_col)
+	bpm_buf: [16]u8
+	bpm_str := fmt.bprintf(bpm_buf[:], "=%d", int(cur_bpm + 0.5))
+	layer.draw_text_clipped(
+		l,
+		text_atlas,
+		bpm_str,
+		BTN_TEMPO_X + 17.5,
+		layer.text_baseline_in_rect(text_atlas, BTN_ROW1_Y, BTN_SIZE, 10.5),
+		BTN_TEMPO_W - 20.5,
+		10.5,
+		tempo_col,
+	)
 	layer.draw_rect(
 		l,
-		BTN_PLAY_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_TEMPO_X + BTN_TEMPO_W + BTN_DIVIDER_DX,
 		BTN_ROW1_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -203,7 +224,7 @@ draw_toolbar :: proc(
 
 	// Add / Remove Measure buttons
 	total_bars := score.measure_count(s)
-	add_col := total_bars < 64 ? fg_idle : fg_dim
+	add_col := total_bars < score.MAX_MEASURES ? fg_idle : fg_dim
 	layer.draw_rect(l, BTN_ADD_BAR_X, BTN_ROW1_Y, BTN_SIZE, BTN_SIZE, bg_idle)
 	layer.draw_rect(l, BTN_ADD_BAR_X + 6.0, BTN_ROW1_Y + 7.0, 1.5, 14.0, add_col)
 	layer.draw_rect(l, BTN_ADD_BAR_X + 20.5, BTN_ROW1_Y + 7.0, 1.5, 14.0, add_col)
@@ -474,9 +495,21 @@ draw_toolbar :: proc(
 		54.0,
 		(dot_active || (note_sel_active && sel_dur_dots > 0)) ? fg_active : fg_idle,
 	)
+
+	// Tie Toggle button
+	sel_tie_start, sel_tie_end := score.selected_note_tie_state(s, tool.sel_note)
+	sel_range_tied := score.selection_tie_preview(s, sel)
+	tie_active :=
+		(note_sel_active && (sel_tie_start || sel_tie_end)) ||
+		(tool.mode == .Note_Entry && tool.is_tied && !tool.is_rest)
+	tie_armed := !tie_active && (sel_range_tied || (tool.mode != .Note_Select && tool.is_tied))
+	tie_bg := tie_active ? bg_active : (tie_armed ? bg_armed : bg_idle)
+	tie_col := (tie_active || tie_armed) ? fg_active : fg_idle
+	layer.draw_rect(l, BTN_TIE_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE, tie_bg)
+	layer.draw_tie_icon(l, atlas, {BTN_TIE_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE}, tie_col)
 	layer.draw_rect(
 		l,
-		BTN_DOT_X + BTN_SIZE + BTN_DIVIDER_DX,
+		BTN_TIE_X + BTN_SIZE + BTN_DIVIDER_DX,
 		BTN_ROW2_Y + 4.0,
 		1.0,
 		BTN_SIZE - 8.0,
@@ -583,6 +616,38 @@ draw_toolbar :: proc(
 	layer.draw_rect(l, atri_x - 1.5, atri_y, 5.0, 1.2, artic_col)
 	layer.draw_rect(l, atri_x - 0.5, atri_y + 1.2, 3.0, 1.2, artic_col)
 	layer.draw_rect(l, atri_x + 0.5, atri_y + 2.4, 1.0, 1.2, artic_col)
+
+	// Slur & Portamento Graphical Picker / Tool button
+	phrase_mode_active := tool.mode == .Phrase || phrase_picker_open
+	sel_phrase := score.selection_phrase_preview(s, sel)
+	shown_phrase: theory.Phrase_Kind = .Slur
+	if tool.mode == .Phrase && tool.phrase_kind != .None {
+		shown_phrase = tool.phrase_kind
+	}
+	else if sel_phrase != .None {
+		shown_phrase = sel_phrase
+	}
+	else if tool.phrase_kind != .None {
+		shown_phrase = tool.phrase_kind
+	}
+	phrase_armed := !phrase_mode_active && sel_phrase != .None
+	phrase_bg := phrase_mode_active ? bg_active : (phrase_armed ? bg_armed : bg_idle)
+	phrase_col := (phrase_mode_active || phrase_armed) ? fg_active : fg_idle
+	layer.draw_rect(l, BTN_PHRASE_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE, phrase_bg)
+	layer.draw_phrase_icon(
+		l,
+		atlas,
+		&fonts.italic,
+		shown_phrase,
+		{BTN_PHRASE_X, BTN_ROW2_Y, BTN_SIZE, BTN_SIZE},
+		phrase_col,
+		true,
+	)
+	shtri_x := BTN_PHRASE_X + BTN_SIZE - 6.5
+	shtri_y := BTN_ROW2_Y + BTN_SIZE - 5.5
+	layer.draw_rect(l, shtri_x - 1.5, shtri_y, 5.0, 1.2, phrase_col)
+	layer.draw_rect(l, shtri_x - 0.5, shtri_y + 1.2, 3.0, 1.2, phrase_col)
+	layer.draw_rect(l, shtri_x + 0.5, shtri_y + 2.4, 1.0, 1.2, phrase_col)
 
 	// Dynamics Graphical Picker / Symbol Tool button
 	dyn_mode_active := tool.mode == .Dynamics || dynamics_picker_open

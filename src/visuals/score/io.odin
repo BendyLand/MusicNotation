@@ -29,21 +29,29 @@ write_meta_voice :: proc(b: ^strings.Builder, measures: []Staff_Measure) {
 		if i == 0 {
 			fmt.sbprintf(
 				b,
-				" time:%d/%d key:%d |",
+				" time:%d/%d key:%d",
 				cur.time_sig.num,
 				cur.time_sig.den,
 				cur.key_sig,
 			)
+			if cur.tempo_bpm > 0.0 {
+				fmt.sbprintf(b, " tempo:%g", theory.clamp_tempo_bpm(cur.tempo_bpm))
+			}
+			strings.write_string(b, " |")
 			continue
 		}
 		prev := measures[i - 1].meta
 		time_changed := cur.time_sig != prev.time_sig
 		key_changed := cur.key_sig != prev.key_sig
+		tempo_changed := abs(cur.tempo_bpm - prev.tempo_bpm) >= 0.05 && cur.tempo_bpm > 0.0
 		if time_changed {
 			fmt.sbprintf(b, " time:%d/%d", cur.time_sig.num, cur.time_sig.den)
 		}
 		if key_changed {
 			fmt.sbprintf(b, " key:%d", cur.key_sig)
+		}
+		if tempo_changed {
+			fmt.sbprintf(b, " tempo:%g", theory.clamp_tempo_bpm(cur.tempo_bpm))
 		}
 		strings.write_string(b, " |")
 	}
@@ -51,11 +59,12 @@ write_meta_voice :: proc(b: ^strings.Builder, measures: []Staff_Measure) {
 }
 
 @(private = "file")
-parse_meta_voice :: proc(text: string, staff: ^Staff) {
+parse_meta_voice :: proc(text: string, staff: ^Staff, default_bpm: f32 = 0.0) {
 	cur_bar := 0
 	cur_ts_num: i32 = 4
 	cur_ts_den: i32 = 4
 	cur_key: i8 = 0
+	cur_bpm: f32 = default_bpm > 0.0 ? theory.clamp_tempo_bpm(default_bpm) : 0.0
 
 	if len(text) > 0 {
 		rest := text
@@ -83,6 +92,7 @@ parse_meta_voice :: proc(text: string, staff: ^Staff) {
 									cur_ts_num,
 									cur_ts_den,
 									cur_key,
+									cur_bpm,
 								)
 								cur_bar += 1
 							}
@@ -107,10 +117,14 @@ parse_meta_voice :: proc(text: string, staff: ^Staff) {
 							if fifths, ok := strconv.parse_int(v); ok {
 								cur_key = i8(fifths)
 							}
+						case "tempo", "bpm":
+							if bpm_val, ok := strconv.parse_f32(v); ok && bpm_val > 0.0 {
+								cur_bpm = theory.clamp_tempo_bpm(bpm_val)
+							}
 						}
 					}
 				}
-				ensure_staff_measure(staff, cur_bar, cur_ts_num, cur_ts_den, cur_key)
+				ensure_staff_measure(staff, cur_bar, cur_ts_num, cur_ts_den, cur_key, cur_bpm)
 				cur_bar += 1
 			}
 		}
@@ -118,8 +132,9 @@ parse_meta_voice :: proc(text: string, staff: ^Staff) {
 
 	for i in cur_bar ..< len(staff.measures) {
 		staff.measures[i].meta = theory.Measure_Meta {
-			time_sig = {cur_ts_num, cur_ts_den},
-			key_sig  = cur_key,
+			time_sig  = {cur_ts_num, cur_ts_den},
+			key_sig   = cur_key,
+			tempo_bpm = cur_bpm,
 		}
 	}
 }
@@ -254,7 +269,7 @@ parse_layout_overrides :: proc(
 				continue
 			}
 			idx, ok_idx := strconv.parse_int(tok[:colon])
-			if !ok_idx || idx <= 0 || idx >= 64 {
+			if !ok_idx || idx <= 0 || idx >= MAX_MEASURES {
 				continue
 			}
 			tag := tok[colon + 1:]
@@ -442,6 +457,21 @@ save :: proc(s: ^Score, path: string) -> bool {
 				}
 				strings.write_string(&b, "\"\n")
 			}
+			if len(staff.phrases) > 0 {
+				strings.write_string(&b, "slurs = \"")
+				first_phr := true
+				for pm in staff.phrases {
+					if pm.kind == .None {
+						continue
+					}
+					if !first_phr {
+						strings.write_byte(&b, ' ')
+					}
+					first_phr = false
+					theory.write_phrase_mark(&b, pm)
+				}
+				strings.write_string(&b, "\"\n")
+			}
 			if len(staff.measures) == 0 {
 				strings.write_string(&b, "voices = {}\n")
 				continue
@@ -489,6 +519,15 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 	s.title = strings.clone(toml.get_or(root, "title", ""))
 	s.subtitle = strings.clone(toml.get_or(root, "subtitle", ""))
 	s.composer = strings.clone(toml.get_or(root, "composer", ""))
+	root_bpm := toml.get_or(root, "bpm", f32(0.0))
+	if root_bpm <= 0.0 {
+		root_bpm = toml.get_or(root, "tempo", f32(0.0))
+	}
+	if root_bpm <= 0.0 {
+		if layout_tbl_early, has_layout_early := toml.get_table(root, "layout"); has_layout_early {
+			root_bpm = toml.get_or(layout_tbl_early, "bpm", f32(0.0))
+		}
+	}
 	s.page = layer.default_page_setup()
 	if page_tbl, has_page := toml.get_table(root, "page"); has_page {
 		s.page.width_pt = toml.get_or(page_tbl, "width_pt", s.page.width_pt)
@@ -550,7 +589,7 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 						}
 						meta_str = toml.get_or(voices_tbl, "meta", "")
 					}
-					parse_meta_voice(meta_str, &staff)
+					parse_meta_voice(meta_str, &staff, root_bpm)
 					dyn_str := toml.get_or(st_tbl, "dynamics", "")
 					if len(dyn_str) > 0 {
 						dyn_tokens := strings.fields(dyn_str)
@@ -561,6 +600,17 @@ load :: proc(path: string) -> (s: Score, ok: bool) {
 							}
 						}
 						sort_staff_dynamics(staff.dynamics[:])
+					}
+					slur_str := toml.get_or(st_tbl, "slurs", "")
+					if len(slur_str) > 0 {
+						slur_tokens := strings.fields(slur_str)
+						defer delete(slur_tokens)
+						for stok in slur_tokens {
+							if pm, pm_ok := theory.parse_phrase_mark(stok); pm_ok {
+								append(&staff.phrases, pm)
+							}
+						}
+						sort_staff_phrases(staff.phrases[:])
 					}
 					append(&part.staves, staff)
 				}

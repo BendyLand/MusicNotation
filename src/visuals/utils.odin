@@ -29,6 +29,7 @@ compute_popup_rects :: proc(
 ) -> Popup_Rects {
 	is_dyn := popup.mode == .Dynamic_Picker
 	is_artic := popup.mode == .Articulation_Picker
+	is_phrase := popup.mode == .Phrase_Picker
 	is_parts := popup.mode == .Parts_Picker
 	card_w := is_parts ? POPUP_CARD_W_PARTS : POPUP_CARD_W
 	card_h: f32
@@ -43,6 +44,9 @@ compute_popup_rects :: proc(
 	}
 	else if is_artic {
 		card_h = POPUP_CARD_H_ARTIC_PICKER
+	}
+	else if is_phrase {
+		card_h = POPUP_CARD_H_PHRASE_PICKER
 	}
 	else if popup.style_only {
 		card_h = POPUP_CARD_H_PICKER
@@ -199,6 +203,27 @@ compute_popup_rects :: proc(
 		}
 		else {
 			rects.btn_reset = {cx + 10.0, cy + 132.0, POPUP_CARD_W - 20.0, 26.0}
+		}
+	}
+	else if is_phrase {
+		btn_w: f32 = 60.5
+		btn_h: f32 = 38.0
+		gap_x: f32 = 4.5
+		grid_y0 := cy + 48.0
+		for i in 0 ..< len(PHRASE_PICKER_KINDS) {
+			rects.phrase_btns[i] = layer.Rect {
+				x = cx + 10.0 + f32(i) * (btn_w + gap_x),
+				y = grid_y0,
+				w = btn_w,
+				h = btn_h,
+			}
+		}
+		if popup.has_sel_actions {
+			rects.btn_apply = {cx + 10.0, cy + 94.0, 125.0, 26.0}
+			rects.btn_reset = {cx + 141.0, cy + 94.0, 125.0, 26.0}
+		}
+		else {
+			rects.btn_reset = {cx + 10.0, cy + 94.0, POPUP_CARD_W - 20.0, 26.0}
 		}
 	}
 	else if popup.has_styles {

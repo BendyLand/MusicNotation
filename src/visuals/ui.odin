@@ -152,6 +152,27 @@ draw_scene_with_layout :: proc(
 			)
 		}
 	}
+	else if !wiz_open &&
+	        tool.mode == .Phrase &&
+	        !drag.panning &&
+	        !on_scrollbar &&
+	        !drag.popup.active {
+		if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+			world_mouse := layer.screen_to_world(cam, win_w, win_h, mouse)
+			act_phr := tool.phrase_kind != .None ? tool.phrase_kind : .Slur
+			target := score.resolve_phrase_target(s, layout, &fonts.music, world_mouse)
+			score.draw_phrase_cursor(
+				overlay,
+				s,
+				layout,
+				fonts,
+				act_phr,
+				target,
+				drag.phrase_drag,
+				world_mouse,
+			)
+		}
+	}
 
 	ui_layer := win.scene_layer(scene, layer.LAYER_UI)
 	if !wiz_open {
@@ -186,6 +207,16 @@ draw_scene_with_layout :: proc(
 		drag.popup.active &&
 		drag.popup.mode == .Parts_Picker &&
 		drag.popup.anchor_in_screen
+	phrase_picker_open :=
+		!wiz_open &&
+		drag.popup.active &&
+		drag.popup.mode == .Phrase_Picker &&
+		drag.popup.anchor_in_screen
+	tempo_popup_open :=
+		!wiz_open &&
+		drag.popup.active &&
+		drag.popup.mode == .Tempo_Value &&
+		drag.popup.anchor_in_screen
 	draw_toolbar(
 		ui_layer,
 		s,
@@ -201,6 +232,8 @@ draw_scene_with_layout :: proc(
 		can_undo,
 		can_redo,
 		parts_picker_open,
+		phrase_picker_open,
+		tempo_popup_open,
 	)
 	draw_status_bar(
 		ui_layer,

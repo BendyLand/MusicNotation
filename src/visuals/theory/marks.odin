@@ -359,3 +359,62 @@ articulation_always_outside_staff :: proc(kind: Articulation_Kind) -> bool {
 	}
 	return false
 }
+
+@(rodata)
+PHRASE_LABELS := [Phrase_Kind]string {
+	.None       = "None",
+	.Slur       = "Slur (Auto Direction)",
+	.Slur_Above = "Slur Above",
+	.Slur_Below = "Slur Below",
+	.Portamento = "Portamento Slide",
+}
+
+@(rodata)
+PHRASE_KEYS := [Phrase_Kind]string {
+	.None       = "",
+	.Slur       = "slur",
+	.Slur_Above = "above",
+	.Slur_Below = "below",
+	.Portamento = "portamento",
+}
+
+phrase_label :: proc(kind: Phrase_Kind) -> string {
+	return PHRASE_LABELS[kind]
+}
+
+phrase_to_string :: proc(kind: Phrase_Kind) -> string {
+	return PHRASE_KEYS[kind]
+}
+
+string_to_phrase :: proc(text: string) -> (Phrase_Kind, bool) {
+	trimmed := strings.trim_space(text)
+	if len(trimmed) == 0 {
+		return .Slur, true
+	}
+	for key, kind in PHRASE_KEYS {
+		if kind != .None && strings.equal_fold(trimmed, key) {
+			return kind, true
+		}
+	}
+	if strings.equal_fold(trimmed, "slur_above") || strings.equal_fold(trimmed, "up") {
+		return .Slur_Above, true
+	}
+	if strings.equal_fold(trimmed, "slur_below") || strings.equal_fold(trimmed, "down") {
+		return .Slur_Below, true
+	}
+	if strings.equal_fold(trimmed, "port") ||
+	   strings.equal_fold(trimmed, "port.") ||
+	   strings.equal_fold(trimmed, "gliss") ||
+	   strings.equal_fold(trimmed, "slide") {
+		return .Portamento, true
+	}
+	return .None, false
+}
+
+phrase_is_slur :: proc(kind: Phrase_Kind) -> bool {
+	return kind == .Slur || kind == .Slur_Above || kind == .Slur_Below
+}
+
+phrase_has_custom_offset :: proc(pm: Phrase_Mark) -> bool {
+	return abs(pm.start_dx) >= 0.0005 || abs(pm.end_dx) >= 0.0005 || abs(pm.dy) >= 0.0005
+}

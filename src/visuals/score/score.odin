@@ -84,6 +84,7 @@ destroy_part :: proc(part: ^Part) {
 		}
 		delete(staff.measures)
 		delete(staff.dynamics)
+		delete(staff.phrases)
 	}
 	delete(part.staves)
 	delete(part.breaks)
@@ -165,6 +166,16 @@ clear_measures_range :: proc(
 						ordered_remove(&staff.dynamics, d_i)
 						changed = true
 					}
+				}
+				for p_i := len(staff.phrases) - 1; p_i >= 0; p_i -= 1 {
+					pm := staff.phrases[p_i]
+					if pm.start_measure >= start_measure && pm.start_measure <= end_measure {
+						ordered_remove(&staff.phrases, p_i)
+						changed = true
+					}
+				}
+				if sanitize_staff_ties(&staff) {
+					changed = true
 				}
 			}
 			flat_s += 1
@@ -263,6 +274,20 @@ clear_selection_range :: proc(s: ^Score, sel: Selection) -> bool {
 						}
 					}
 				}
+				for p_i := len(staff.phrases) - 1; p_i >= 0; p_i -= 1 {
+					pm := staff.phrases[p_i]
+					contained :=
+						compare_dynamic_pos(pm.start_measure, pm.start_beat, m_lo, start_b) >= 0 &&
+						compare_dynamic_pos(pm.end_measure, pm.end_beat, m_hi, end_b) <= 0
+					full_bar_start := full_range && pm.start_measure >= m_lo && pm.start_measure <= m_hi
+					if contained || full_bar_start {
+						ordered_remove(&staff.phrases, p_i)
+						changed = true
+					}
+				}
+				if sanitize_staff_ties(&staff) {
+					changed = true
+				}
 			}
 			flat_s += 1
 		}
@@ -272,7 +297,7 @@ clear_selection_range :: proc(s: ^Score, sel: Selection) -> bool {
 
 insert_measure :: proc(s: ^Score, at_idx: int) -> bool {
 	total := measure_count(s)
-	if total >= 64 {
+	if total >= MAX_MEASURES {
 		return false
 	}
 	idx := clamp(at_idx, 0, total)
@@ -300,6 +325,15 @@ insert_measure :: proc(s: ^Score, at_idx: int) -> bool {
 					dm.end_measure += 1
 				}
 			}
+			for &pm in staff.phrases {
+				if pm.start_measure >= insert_at {
+					pm.start_measure += 1
+				}
+				if pm.end_measure >= insert_at {
+					pm.end_measure += 1
+				}
+			}
+			sanitize_staff_ties(&staff)
 		}
 	}
 
@@ -375,6 +409,31 @@ remove_measure :: proc(s: ^Score, at_idx: int) -> bool {
 					dm.end_measure -= 1
 				}
 			}
+			for p_i := len(staff.phrases) - 1; p_i >= 0; p_i -= 1 {
+				pm := &staff.phrases[p_i]
+				if pm.start_measure == at_idx && pm.end_measure == at_idx {
+					ordered_remove(&staff.phrases, p_i)
+					continue
+				}
+				if pm.start_measure == at_idx {
+					pm.start_beat = {0, 1}
+					pm.end_measure -= 1
+				}
+				else if pm.start_measure > at_idx {
+					pm.start_measure -= 1
+					pm.end_measure -= 1
+				}
+				else if pm.end_measure == at_idx {
+					pm.end_measure = max(pm.start_measure, at_idx - 1)
+					if pm.end_measure < len(staff.measures) {
+						pm.end_beat = theory.measure_capacity(staff.measures[pm.end_measure].meta)
+					}
+				}
+				else if pm.end_measure > at_idx {
+					pm.end_measure -= 1
+				}
+			}
+			sanitize_staff_ties(&staff)
 		}
 	}
 

@@ -21,9 +21,7 @@ main_loop :: proc(
 	aud: ^audio.Engine,
 	running: ^bool,
 ) {
-	pb_cursor := Playback_Cursor {
-		bpm = audio.DEFAULT_BPM,
-	}
+	pb_cursor := Playback_Cursor{}
 	last_win_w := scene.window.win_w
 	last_win_h := scene.window.win_h
 	for running^ {
@@ -227,12 +225,13 @@ main :: proc() {
 	cam := score.fit_score_camera(&s, &init_layout, f32(w.win_w), f32(w.win_h))
 	sel := score.Selection{}
 	tool := score.Editor_Tool {
-		mode       = .Select,
-		duration   = .Quarter,
-		is_rest    = false,
-		accidental = .None,
-		artic_kind = .Accent,
-		dyn_kind   = .MF,
+		mode        = .Select,
+		duration    = .Quarter,
+		is_rest     = false,
+		accidental  = .None,
+		artic_kind  = .Accent,
+		dyn_kind    = .MF,
+		phrase_kind = .Slur,
 	}
 	drag := visuals.Drag_State{}
 	running := true

@@ -139,3 +139,32 @@ evaluate_staff_note_dynamics :: proc(
 	}
 	return
 }
+
+// Evaluates whether a note transition from `prev_m@prev_beat` into `cur_m@cur_beat` on `staff`
+// is covered by a slur or portamento mark.
+evaluate_staff_phrase_transition :: proc(
+	staff: ^Staff,
+	prev_m: int,
+	prev_beat: theory.Rational,
+	cur_m: int,
+	cur_beat: theory.Rational,
+) -> theory.Phrase_Kind {
+	if staff == nil || len(staff.phrases) == 0 {
+		return .None
+	}
+	best := theory.Phrase_Kind.None
+	for pm in staff.phrases {
+		if pm.kind == .None {
+			continue
+		}
+		if compare_dynamic_pos(prev_m, prev_beat, pm.start_measure, pm.start_beat) >= 0 &&
+		   compare_dynamic_pos(cur_m, cur_beat, pm.end_measure, pm.end_beat) <= 0 &&
+		   compare_dynamic_pos(prev_m, prev_beat, pm.end_measure, pm.end_beat) < 0 {
+			if pm.kind == .Portamento {
+				return .Portamento
+			}
+			best = pm.kind
+		}
+	}
+	return best
+}

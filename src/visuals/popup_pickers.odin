@@ -116,12 +116,95 @@ popup_open_articulation_picker :: proc(
 	popup.title_len = tlen
 }
 
+popup_open_phrase_picker :: proc(
+	popup: ^Layout_Popup,
+	title: string,
+	cur_phrase: theory.Phrase_Kind,
+	anchor_pos: [2]f32,
+	anchor_in_screen: bool,
+	has_sel_actions: bool,
+) {
+	popup^ = Layout_Popup {
+		active           = true,
+		mode             = .Phrase_Picker,
+		anchor_pos       = anchor_pos,
+		anchor_in_screen = anchor_in_screen,
+		style_only       = true,
+		has_sel_actions  = has_sel_actions,
+		cur_phrase       = cur_phrase,
+		hovered_style    = -1,
+	}
+	tlen := min(len(title), len(popup.title_buf))
+	copy(popup.title_buf[:tlen], title[:tlen])
+	popup.title_len = tlen
+}
+
+popup_open_tempo :: proc(
+	popup: ^Layout_Popup,
+	title: string,
+	cur_bpm: f32,
+	anchor_pos: [2]f32,
+	anchor_in_screen: bool,
+) {
+	popup^ = Layout_Popup {
+		active           = true,
+		mode             = .Tempo_Value,
+		cur_val          = cur_bpm,
+		default_val      = 120.0,
+		min_val          = theory.MIN_TEMPO_BPM,
+		max_val          = theory.MAX_TEMPO_BPM,
+		anchor_pos       = anchor_pos,
+		anchor_in_screen = anchor_in_screen,
+		hovered_style    = -1,
+	}
+	tlen := min(len(title), len(popup.title_buf))
+	copy(popup.title_buf[:tlen], title[:tlen])
+	popup.title_len = tlen
+	popup_set_field_str(popup, false, cur_bpm)
+}
+
 popup_close :: proc(popup: ^Layout_Popup) {
 	popup^ = {}
 }
 
 @(private)
 popup_picker_or_value_key_down :: proc(popup: ^Layout_Popup, e: win.Event_Key_Down) -> Popup_Event_Result {
+		if popup.mode == .Phrase_Picker {
+			phr_cnt :: len(PHRASE_PICKER_KINDS)
+			cur_idx := 0
+			for k, idx in PHRASE_PICKER_KINDS {
+				if k == popup.cur_phrase {
+					cur_idx = idx
+					break
+				}
+			}
+			if popup.hovered_style >= 0 && popup.hovered_style < phr_cnt {
+				cur_idx = popup.hovered_style
+			}
+			#partial switch e.key {
+			case .Escape, .S:
+				popup_close(popup)
+				return {handled = true, action = .Cancel}
+			case .Enter:
+				chosen := PHRASE_PICKER_KINDS[cur_idx]
+				popup_close(popup)
+				return {
+					handled         = true,
+					action          = .Select_Phrase,
+					selected_phrase = chosen,
+				}
+			case .Backspace, .Delete:
+				popup_close(popup)
+				return {handled = true, action = .Clear_Phrases}
+			case .Left, .Up:
+				popup.hovered_style = (cur_idx - 1) %% phr_cnt
+				return {handled = true, action = .Redraw}
+			case .Right, .Down:
+				popup.hovered_style = (cur_idx + 1) %% phr_cnt
+				return {handled = true, action = .Redraw}
+			}
+			return {handled = true}
+		}
 		if popup.mode == .Articulation_Picker {
 			art_cnt :: len(ARTICULATION_PICKER_KINDS)
 			cur_idx := 3 // default Accent
@@ -282,15 +365,23 @@ popup_picker_or_value_key_down :: proc(popup: ^Layout_Popup, e: win.Event_Key_Do
 			return {handled = true}
 		case .Enter:
 			if vx, vy, ok := popup_parse_values(popup); ok {
+				is_tempo := popup.mode == .Tempo_Value
 				popup_close(popup)
-				return {handled = true, action = .Apply, value = vx, value_y = vy}
+				return {
+					handled = true,
+					action  = is_tempo ? .Apply_Tempo : .Apply,
+					value   = vx,
+					value_y = vy,
+				}
 			}
 			return {handled = true}
 		case .Up:
-			popup_step_field_value(popup, is_y, e.shift ? 5.0 : 1.0)
+			step := popup.mode == .Tempo_Value ? (e.shift ? f32(10.0) : f32(4.0)) : (e.shift ? f32(5.0) : f32(1.0))
+			popup_step_field_value(popup, is_y, step)
 			return {handled = true, action = .Redraw}
 		case .Down:
-			popup_step_field_value(popup, is_y, e.shift ? -5.0 : -1.0)
+			step := popup.mode == .Tempo_Value ? (e.shift ? f32(-10.0) : f32(-4.0)) : (e.shift ? f32(-5.0) : f32(-1.0))
+			popup_step_field_value(popup, is_y, step)
 			return {handled = true, action = .Redraw}
 		case .Backspace:
 			if lo, hi, has_sel := popup_active_sel_range(popup); has_sel {
@@ -378,6 +469,39 @@ popup_picker_or_value_mouse_down :: proc(
 	rects: ^Popup_Rects,
 	mx, my: f32,
 ) -> Popup_Event_Result {
+			if popup.mode == .Phrase_Picker {
+				for i in 0 ..< len(PHRASE_PICKER_KINDS) {
+					if layer.rect_contains(rects.phrase_btns[i], mx, my) {
+						chosen := PHRASE_PICKER_KINDS[i]
+						popup_close(popup)
+						return {
+							handled         = true,
+							action          = .Select_Phrase,
+							selected_phrase = chosen,
+						}
+					}
+				}
+				if popup.has_sel_actions {
+					if layer.rect_contains(rects.btn_apply, mx, my) {
+						chosen := popup.cur_phrase != .None ? popup.cur_phrase : .Slur
+						popup_close(popup)
+						return {
+							handled         = true,
+							action          = .Arm_Phrase_Tool,
+							selected_phrase = chosen,
+						}
+					}
+					if layer.rect_contains(rects.btn_reset, mx, my) {
+						popup_close(popup)
+						return {handled = true, action = .Clear_Phrases}
+					}
+				}
+				else if layer.rect_contains(rects.btn_reset, mx, my) {
+					popup_close(popup)
+					return {handled = true, action = .Clear_Phrases}
+				}
+				return {handled = true}
+			}
 			if popup.mode == .Articulation_Picker {
 				for i in 0 ..< len(ARTICULATION_PICKER_KINDS) {
 					if layer.rect_contains(rects.artic_btns[i], mx, my) {
@@ -488,12 +612,14 @@ popup_picker_or_value_mouse_down :: proc(
 			}
 			if layer.rect_contains(rects.btn_dec, mx, my) {
 				popup.focus_y = false
-				popup_step_field_value(popup, false, win.shift_held() ? -5.0 : -1.0)
+				step := popup.mode == .Tempo_Value ? (win.shift_held() ? f32(-10.0) : f32(-4.0)) : (win.shift_held() ? f32(-5.0) : f32(-1.0))
+				popup_step_field_value(popup, false, step)
 				return {handled = true, action = .Redraw}
 			}
 			if layer.rect_contains(rects.btn_inc, mx, my) {
 				popup.focus_y = false
-				popup_step_field_value(popup, false, win.shift_held() ? 5.0 : 1.0)
+				step := popup.mode == .Tempo_Value ? (win.shift_held() ? f32(10.0) : f32(4.0)) : (win.shift_held() ? f32(5.0) : f32(1.0))
+				popup_step_field_value(popup, false, step)
 				return {handled = true, action = .Redraw}
 			}
 			if popup.has_y {
@@ -532,14 +658,21 @@ popup_picker_or_value_mouse_down :: proc(
 			}
 			if layer.rect_contains(rects.btn_apply, mx, my) {
 				if vx, vy, ok := popup_parse_values(popup); ok {
+					is_tempo := popup.mode == .Tempo_Value
 					popup_close(popup)
-					return {handled = true, action = .Apply, value = vx, value_y = vy}
+					return {
+						handled = true,
+						action  = is_tempo ? .Apply_Tempo : .Apply,
+						value   = vx,
+						value_y = vy,
+					}
 				}
 				return {handled = true}
 			}
 			if layer.rect_contains(rects.btn_reset, mx, my) {
+				is_tempo := popup.mode == .Tempo_Value
 				popup_close(popup)
-				return {handled = true, action = .Reset}
+				return {handled = true, action = is_tempo ? .Reset_Tempo : .Reset}
 			}
 			if layer.rect_contains(rects.btn_cancel, mx, my) {
 				popup_close(popup)
@@ -572,6 +705,24 @@ popup_picker_or_value_mouse_move :: proc(
 				return {handled = true, action = .Redraw}
 			}
 			return {handled = true}
+		}
+		if popup.mode == .Phrase_Picker {
+			mx := f32(e.x)
+			my := f32(e.y)
+			next_hover := -1
+			if layer.rect_contains(rects.card, mx, my) {
+				for i in 0 ..< len(PHRASE_PICKER_KINDS) {
+					if layer.rect_contains(rects.phrase_btns[i], mx, my) {
+						next_hover = i
+						break
+					}
+				}
+			}
+			if next_hover != popup.hovered_style {
+				popup.hovered_style = next_hover
+				return {handled = true, action = .Redraw}
+			}
+			return {}
 		}
 		if popup.mode == .Articulation_Picker {
 			mx := f32(e.x)

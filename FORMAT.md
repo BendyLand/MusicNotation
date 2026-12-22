@@ -214,6 +214,7 @@ Nested beneath its owning `[[parts]]` entry. Single-staff instruments have one `
 | :--- | :--- | :--- | :--- | :--- |
 | `clef` | String | `"treble"` | Always written | Staff clef (see **Clef Values** below). |
 | `dynamics` | String | `""` | Written if staff has $\ge 1$ dynamic mark | Whitespace-separated dynamic mark tokens (see **Section 5**). |
+| `slurs` | String | `""` | Written if staff has $\ge 1$ slur/portamento | Whitespace-separated slur & portamento phrase tokens (`<start>..<end>:<kind>[(start_dx,end_dx,dy)]`, where `<kind>` is `slur`, `above`, `below`, or `portamento`). |
 | `voices` | Table | `{}` | Always written | Inline table containing `meta` and polyphonic voice streams `v1`, `v2`, ... (see **Section 4**). Written as `voices = {}` if the staff has 0 measures. |
 
 #### Clef Values (`[[parts.staves]].clef`)
@@ -269,7 +270,8 @@ Tokens inside a `|` cell are separated by whitespace:
 | :--- | :--- | :--- |
 | `time:<num>/<den>` | Sets the time signature to `<num>/<den>` (where `<num>` is beats per bar and `<den>` is beat unit, e.g. `4`, `8`, `2`, `16`). | `time:4/4`, `time:3/4`, `time:6/8`, `time:5/8` |
 | `key:<fifths>` | Sets the **concert** key signature as a signed integer position on the circle of fifths (`-7` to `7`). Negative values = flats; positive values = sharps; `0` = C Major / A Minor. | `key:0`, `key:2` (D Maj / B min), `key:-1` (F Maj / D min), `key:-4` (A♭ Maj / F min) |
-| `x<N>` or `X<N>` | *(Loader-only shorthand)* When `x<N>` (`N >= 1`) is the **only** token in a cell, repeats the currently active `time` and `key` across `N` consecutive measures. | `\| time:3/4 key:1 \| x7 \|` (creates 8 bars of 3/4 in G Major) |
+| `tempo:<bpm>` | Sets the explicit quarter-note tempo in beats per minute (`[20, 320]`; omitted when using implicit default `120` BPM). Carries forward across subsequent measures until changed. | `tempo:132`, `tempo:96` |
+| `x<N>` or `X<N>` | *(Loader-only shorthand)* When `x<N>` (`N >= 1`) is the **only** token in a cell, repeats the currently active `time`, `key`, and `tempo` across `N` consecutive measures. | `\| time:3/4 key:1 \| x7 \|` (creates 8 bars of 3/4 in G Major) |
 
 #### Circle-of-Fifths Reference (`key:<fifths>`)
 
@@ -451,7 +453,7 @@ While the TOML syntax itself is general, the layout and score engine enforces th
 | :--- | :--- | :--- |
 | `version` | Must equal `2` | Other versions fail `load`. |
 | Measures (`barlines`, `widths`) | `0 ..< 256` (`MAX_MEASURES`) | Indices outside `0..255` are ignored in layout override strings. |
-| System Breaks (`breaks`) | `1 ..< 64` | Index `0` and indices `>= 64` are ignored in `breaks`. |
+| System Breaks (`breaks`) | `1 ..< 256` (`MAX_MEASURES`) | Index `0` and indices `>= 256` are ignored in `breaks`. |
 | Systems (`sys_widths`) | `0 ..< 64` (`MAX_SYSTEMS`) | Indices `>= 64` are ignored in `sys_widths`. |
 | Measure Width Weight (`widths`) | `[0.05, 16.0]` | Clamped on load; default `1.0`. |
 | System Width Ratio (`sys_widths`) | `[0.05, 1.0]` | Clamped on load; default `1.0`. |
@@ -502,7 +504,8 @@ breaks = "2:lock"
 [[parts.staves]]
 clef = "treble"
 dynamics = "0:mp 0@1/4..1@1/2:<(0,-0.5,-0.2) 1@1/2:f 2..3@3/4:> 3@1/2:p(0.15,0)"
-voices = { meta = "| time:4/4 key:-2 | | time:3/4 | key:1 |", v1 = "| r:1/4 D5:3/8!tenuto C5:1/8 Bb4~:1/4 | ~Bb4:1/2 A4:1/4!staccato F#4!accent@0.025 | G4:1/2 r:1/4 | G4+B4+D5:3/4!marcato |" }
+slurs = "0@1/4..0@3/4:slur 1@1/2..1@3/4:portamento"
+voices = { meta = "| time:4/4 key:-2 tempo:108 | | time:3/4 | key:1 |", v1 = "| r:1/4 D5:3/8!tenuto C5:1/8 Bb4~:1/4 | ~Bb4:1/2 A4:1/4!staccato F#4!accent@0.025 | G4:1/2 r:1/4 | G4+B4+D5:3/4!marcato |" }
 
 # Concert-pitch grand-staff part (Piano: 2 staves, 2 voices on the upper staff).
 [[parts]]

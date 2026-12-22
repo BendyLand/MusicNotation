@@ -60,6 +60,7 @@ draw_status_bar :: proc(
 		.Layout       = "Reposition",
 		.Dynamics     = "Dynamics",
 		.Articulation = "Articulations",
+		.Phrase       = "Slur / Phrase",
 	}
 	mode_str := is_playing ? "Playing" : tool_names[tool.mode]
 	base_pitch_str := s.concert_pitch ? "Concert" : "Transposed"
@@ -83,11 +84,14 @@ draw_status_bar :: proc(
 	else if note_sel_active {
 		p_buf: [16]u8
 		pname := theory.format_pitch_name(p_buf[:], sel_wp)
+		tie_s, tie_e := score.selected_note_tie_state(s, tool.sel_note)
+		tie_tag := (tie_s && tie_e) ? " ~both~" : (tie_s ? "~" : (tie_e ? " (tied)" : ""))
 		if sel_note_artic != .None {
 			status_str = fmt.bprintf(
 				status_buf[:],
-				"Note [%s, %s, Bar %d]  |  Up/Down: Pitch  |  -/N/=: Acc  |  A: Articulation  |  Del: Erase  |  Esc: Entry",
+				"Note [%s%s, %s, Bar %d]  |  Up/Down: Pitch  |  -/N/=: Acc  |  T: Tie  |  A: Artic  |  Del: Erase",
 				pname,
+				tie_tag,
 				theory.articulation_label(sel_note_artic),
 				tool.sel_note.measure_idx + 1,
 			)
@@ -95,8 +99,9 @@ draw_status_bar :: proc(
 		else {
 			status_str = fmt.bprintf(
 				status_buf[:],
-				"Note [%s, Bar %d]  |  Up/Down: Pitch (Shift: Oct)  |  -/N/=: Acc  |  A: Articulation  |  Del: Erase  |  Esc: Entry",
+				"Note [%s%s, Bar %d]  |  Up/Down: Pitch (Shift: Oct)  |  -/N/=: Acc  |  T: Tie  |  A: Artic  |  Del: Erase",
 				pname,
+				tie_tag,
 				tool.sel_note.measure_idx + 1,
 			)
 		}
@@ -131,6 +136,14 @@ draw_status_bar :: proc(
 			status_buf[:],
 			"Articulations [%s]  |  Click placed notes to apply/toggle  |  A: Picker  |  Del: Remove  |  Esc: Exit",
 			theory.articulation_label(act_art),
+		)
+	}
+	else if tool.mode == .Phrase {
+		act_phr := tool.phrase_kind != .None ? tool.phrase_kind : .Slur
+		status_str = fmt.bprintf(
+			status_buf[:],
+			"Slurs & Phrase [%s]  |  Click/Drag across notes to connect  |  S: Picker  |  Del: Remove  |  Esc: Exit",
+			theory.phrase_label(act_phr),
 		)
 	}
 	else if sel.active {

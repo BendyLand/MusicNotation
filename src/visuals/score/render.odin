@@ -87,6 +87,317 @@ draw_dynamic_mark_on_system :: proc(
 	}
 }
 
+@(private)
+draw_phrase_mark_on_system :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	layout: ^Score_Layout,
+	fonts: ^layer.Fonts,
+	part_idx, staff_idx, sys_idx: int,
+	staff_y: f32,
+	pm: theory.Phrase_Mark,
+	color: [4]f32,
+) {
+	pg := compute_phrase_system_geometry(
+		s,
+		layout,
+		&fonts.music,
+		part_idx,
+		staff_idx,
+		sys_idx,
+		staff_y,
+		pm,
+	)
+	if !pg.visible {
+		return
+	}
+	space := layout.space
+	if pg.is_portamento {
+		thick := max(0.85, space * 0.16)
+		for i in 0 ..< pg.port_seg_cnt {
+			seg := pg.port_segs[i]
+			layer.draw_line(l, seg.x0, seg.y0, seg.x1, seg.y1, thick, color)
+		}
+		return
+	}
+	layer.draw_curved_ribbon(
+		l,
+		pg.x0,
+		pg.y0,
+		pg.x1,
+		pg.y1,
+		pg.above,
+		pg.arch_h,
+		max(0.32, space * 0.065),
+		max(0.95, space * 0.24),
+		color,
+	)
+}
+
+@(private = "file")
+draw_voice_measure_ties :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	part_idx, staff_idx, sys_idx, m_idx, v_idx: int,
+	mf: Staff_Measure_Frame,
+	spans: []Entry_Span,
+	beam_stems: []Entry_Beam_Stem,
+	top_center_y: f32,
+	color: [4]f32,
+) {
+	staff := &s.parts[part_idx].staves[staff_idx]
+	entries := staff.measures[m_idx].voices[v_idx].entries[:]
+	span_n := min(len(entries), len(spans), len(beam_stems))
+	if span_n <= 0 {
+		return
+	}
+	sys := layout.systems[sys_idx]
+	sys_right_x := sys.x + sys.staff_w
+	space := layout.space
+	em_size := space * 4.0
+	half_space := space * 0.5
+	tip_thick := max(0.32, space * 0.065)
+	mid_thick := max(0.92, space * 0.22)
+
+	has_next_bar_spans := false
+	next_mf: Staff_Measure_Frame
+	next_spans: [MAX_VOICE_ENTRIES]Entry_Span
+	next_span_n := 0
+
+	for e_idx in 0 ..< span_n {
+		entry := &entries[e_idx]
+		note_cnt := len(entry.notes)
+		if note_cnt == 0 {
+			continue
+		}
+		any_tie := false
+		for note in entry.notes {
+			if note.tie_start || note.tie_end {
+				any_tie = true
+				break
+			}
+		}
+		if !any_tie {
+			continue
+		}
+
+		cx := spans[e_idx].cx
+		kind, dots := theory.classify_duration(entry.duration)
+		head_w := max(space * 1.1, layer.glyph_advance(atlas, theory.notehead_glyph(kind), em_size))
+		dot_extra := dots > 0 ? (layer.augmentation_dots_span(dots, space) * 0.45) : 0.0
+
+		min_step := max(int)
+		max_step := min(int)
+		for note in entry.notes {
+			wp := theory.transpose_pitch(note.pitch, mf.d_to_written, mf.c_to_written)
+			st := theory.pitch_to_staff_step(wp, staff.clef)
+			min_step = min(min_step, st)
+			max_step = max(max_step, st)
+		}
+		eff_stem_up := (max_step - 4) > (4 - min_step)
+		if kind != .Whole {
+			if beam_stems[e_idx].beamed {
+				eff_stem_up = beam_stems[e_idx].stem_up
+			}
+			else {
+				eff_stem_up, _, _, _, _ = layer.stem_geometry(
+					min_step,
+					max_step,
+					0.0,
+					head_w,
+					top_center_y,
+					space,
+				)
+			}
+		}
+
+		next_m, next_e, next_entry, has_next := next_voice_entry_coords(staff, v_idx, m_idx, e_idx)
+		prev_m, _, prev_entry, has_prev := prev_voice_entry_coords(staff, v_idx, m_idx, e_idx)
+
+		for note, n_idx in entry.notes {
+			wp := theory.transpose_pitch(note.pitch, mf.d_to_written, mf.c_to_written)
+			st := theory.pitch_to_staff_step(wp, staff.clef)
+			cy := top_center_y + f32(st) * half_space
+			above := note_cnt == 1 ? (!eff_stem_up) : (n_idx * 2 >= note_cnt)
+			tie_y := cy + (above ? (-space * 0.48) : (space * 0.48))
+
+			if note.tie_start {
+				matched_next := false
+				if has_next && len(next_entry.notes) > 0 {
+					for nn in next_entry.notes {
+						if nn.pitch == note.pitch && nn.tie_end {
+							matched_next = true
+							break
+						}
+					}
+				}
+				x0 := cx + head_w * 0.38 + dot_extra
+				x1 := x0 + space * 2.0
+				if matched_next && next_m < sys.end_measure {
+					next_cx := x1
+					next_hw := head_w
+					if next_m == m_idx && next_e < span_n {
+						next_cx = spans[next_e].cx
+						nk, _ := theory.classify_duration(entries[next_e].duration)
+						next_hw = max(
+							space * 1.1,
+							layer.glyph_advance(atlas, theory.notehead_glyph(nk), em_size),
+						)
+					}
+					else if next_m == m_idx + 1 && next_m < len(staff.measures) {
+						if !has_next_bar_spans {
+							next_mf = compute_staff_measure_frame(
+								s,
+								layout,
+								atlas,
+								part_idx,
+								staff_idx,
+								sys_idx,
+								next_m,
+							)
+							if v_idx < len(staff.measures[next_m].voices) {
+								next_span_n = compute_voice_entry_spans(
+									staff.measures[next_m].voices[v_idx].entries[:],
+									next_mf.notes_x0,
+									next_mf.usable_w,
+									space,
+									next_mf.cap,
+									staff.clef,
+									next_mf.written_key,
+									next_mf.d_to_written,
+									next_mf.c_to_written,
+									atlas,
+									next_spans[:],
+								)
+							}
+							has_next_bar_spans = true
+						}
+						if next_e < next_span_n {
+							next_cx = next_spans[next_e].cx
+							nk, _ := theory.classify_duration(next_entry.duration)
+							next_hw = max(
+								space * 1.1,
+								layer.glyph_advance(atlas, theory.notehead_glyph(nk), em_size),
+							)
+						}
+					}
+					x1 = next_cx - next_hw * 0.38
+					if x1 <= x0 + space * 0.55 {
+						x0 = cx + head_w * 0.18
+						x1 = max(x0 + space * 0.65, next_cx - next_hw * 0.18)
+					}
+				}
+				else if matched_next && next_m >= sys.end_measure {
+					x1 = max(x0 + space * 1.35, sys_right_x - space * 0.42)
+				}
+				arch_h := clamp(space * 0.46 + (x1 - x0) * 0.045, space * 0.50, space * 1.65)
+				layer.draw_curved_ribbon(
+					l,
+					x0,
+					tie_y,
+					x1,
+					tie_y,
+					above,
+					arch_h,
+					tip_thick,
+					mid_thick,
+					color,
+				)
+			}
+
+			if note.tie_end {
+				matched_prev := false
+				if has_prev && len(prev_entry.notes) > 0 {
+					for pn in prev_entry.notes {
+						if pn.pitch == note.pitch && pn.tie_start {
+							matched_prev = true
+							break
+						}
+					}
+				}
+				// Draw incoming tie stub only if the tie originated on the previous system (or has no predecessor)
+				if !matched_prev || prev_m < sys.start_measure {
+					x1 := cx - head_w * 0.38
+					x0 :=
+						(matched_prev && prev_m < sys.start_measure) ? min(x1 - space * 1.4, mf.notes_x0 - space * 0.30) : (x1 - space * 1.8)
+					arch_h := clamp(space * 0.46 + (x1 - x0) * 0.045, space * 0.50, space * 1.35)
+					layer.draw_curved_ribbon(
+						l,
+						x0,
+						tie_y,
+						x1,
+						tie_y,
+						above,
+						arch_h,
+						tip_thick,
+						mid_thick,
+						color,
+					)
+				}
+			}
+		}
+	}
+}
+
+@(private = "file")
+draw_system_tempo_marks :: proc(
+	l: ^layer.Layer,
+	s: ^Score,
+	layout: ^Score_Layout,
+	fonts: ^layer.Fonts,
+	sys_idx: int,
+	color: [4]f32,
+) {
+	sys := layout.systems[sys_idx]
+	space := layout.space
+	music_atlas := &fonts.music
+	text_atlas := &fonts.text
+	mark_y := sys.y - space * 2.25
+	text_em := max(8.5, space * 1.65)
+	note_em := space * 2.75
+
+	for m_idx in sys.start_measure ..< min(sys.end_measure, layout.total_measures) {
+		meta := measure_meta_at(s, m_idx)
+		if meta.tempo_bpm <= 0.0 {
+			continue
+		}
+		show := m_idx == 0
+		if m_idx > 0 {
+			prev_meta := measure_meta_at(s, m_idx - 1)
+			show = abs(meta.tempo_bpm - prev_meta.tempo_bpm) >= 0.05
+		}
+		if !show {
+			continue
+		}
+		bx, _ := measure_x_and_w(layout, m_idx)
+		tx := m_idx == sys.start_measure ? max(sys.x, sys.music_x0) : (bx + space * 0.45)
+		bpm_int := int(theory.clamp_tempo_bpm(meta.tempo_bpm) + 0.5)
+		lbl_buf: [24]u8
+		lbl := fmt.bprintf(lbl_buf[:], " = %d", bpm_int)
+
+		if _, has_met := music_atlas.glyphs[theory.SMUFL_METRONOME_QUARTER_UP]; has_met {
+			nw := layer.glyph_advance(music_atlas, theory.SMUFL_METRONOME_QUARTER_UP, note_em)
+			layer.draw_glyph(
+				l,
+				music_atlas,
+				theory.SMUFL_METRONOME_QUARTER_UP,
+				tx,
+				mark_y,
+				note_em,
+				color,
+			)
+			layer.draw_text(l, text_atlas, lbl, tx + nw, mark_y, text_em, color)
+		}
+		else {
+			mini_sp := space * 0.58
+			layer.draw_note_symbol(l, music_atlas, .Quarter, true, tx + mini_sp * 0.7, mark_y - mini_sp * 0.35, mini_sp, color)
+			layer.draw_text(l, text_atlas, lbl, tx + mini_sp * 1.45, mark_y, text_em, color)
+		}
+	}
+}
+
 @(private = "file")
 draw_measure_barline_strokes :: proc(
 	l: ^layer.Layer,
@@ -204,6 +515,7 @@ draw_score :: proc(
 	spans: [MAX_VOICE_ENTRIES]Entry_Span
 	for sys_idx in 0 ..< layout.system_count {
 		sys := layout.systems[sys_idx]
+		draw_system_tempo_marks(l, s, layout, fonts, sys_idx, ink)
 		sys_right_x := sys.x + sys.staff_w
 		open_style, has_open := system_opening_barline(s, sys.start_measure)
 		open_x := sys.music_x0 + space * 0.25
@@ -395,9 +707,21 @@ draw_score :: proc(
 						left_inset,
 					)
 					cap := theory.measure_capacity(sm.meta)
+					mf := Staff_Measure_Frame {
+						bar_x        = bar_x,
+						bar_w        = bar_w,
+						left_inset   = left_inset,
+						right_inset  = right_inset,
+						notes_x0     = notes_x0,
+						usable_w     = usable_w,
+						d_to_written = d_to_written,
+						c_to_written = c_to_written,
+						written_key  = cur_key,
+						cap          = cap,
+					}
 					beam_stems: [MAX_VOICE_ENTRIES]Entry_Beam_Stem
 					beam_segs: [MAX_BEAM_SEGMENTS]Beam_Segment
-					for &voice in sm.voices {
+					for &voice, v_idx in sm.voices {
 						if len(voice.entries) == 0 {
 							continue
 						}
@@ -465,7 +789,37 @@ draw_score :: proc(
 								ink,
 							)
 						}
+						draw_voice_measure_ties(
+							l,
+							s,
+							layout,
+							atlas,
+							p_idx,
+							st_idx,
+							sys_idx,
+							m_idx,
+							v_idx,
+							mf,
+							spans[:span_n],
+							beam_stems[:span_n],
+							top_center_y,
+							ink,
+						)
 					}
+				}
+				for pm in staff.phrases {
+					draw_phrase_mark_on_system(
+						l,
+						s,
+						layout,
+						fonts,
+						p_idx,
+						st_idx,
+						sys_idx,
+						staff_y,
+						pm,
+						ink,
+					)
 				}
 				for dm in staff.dynamics {
 					draw_dynamic_mark_on_system(

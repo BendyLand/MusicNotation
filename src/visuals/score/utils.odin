@@ -56,13 +56,20 @@ score_pdf_filename :: proc(b: ^strings.Builder, s: ^Score) -> string {
 	return strings.to_string(b^)
 }
 
-ensure_staff_measure :: proc(staff: ^Staff, bar_idx: int, ts_num, ts_den: i32, key: i8) {
+ensure_staff_measure :: proc(
+	staff: ^Staff,
+	bar_idx: int,
+	ts_num, ts_den: i32,
+	key: i8,
+	tempo_bpm: f32 = 0.0,
+) {
 	for len(staff.measures) <= bar_idx {
 		append(&staff.measures, Staff_Measure{})
 	}
 	staff.measures[bar_idx].meta = theory.Measure_Meta {
-		time_sig = {ts_num, ts_den},
-		key_sig  = key,
+		time_sig  = {ts_num, ts_den},
+		key_sig   = key,
+		tempo_bpm = tempo_bpm,
 	}
 }
 
@@ -87,6 +94,18 @@ measure_meta_at :: proc(s: ^Score, m_idx: int) -> theory.Measure_Meta {
 		}
 	}
 	return theory.Measure_Meta{time_sig = {4, 4}, key_sig = 0}
+}
+
+measure_effective_bpm :: proc(s: ^Score, m_idx: int) -> f32 {
+	return theory.effective_tempo_bpm(measure_meta_at(s, m_idx))
+}
+
+measure_explicit_bpm :: proc(s: ^Score, m_idx: int) -> (bpm: f32, has_explicit: bool) {
+	meta := measure_meta_at(s, m_idx)
+	if meta.tempo_bpm > 0.0 {
+		return theory.clamp_tempo_bpm(meta.tempo_bpm), true
+	}
+	return theory.effective_tempo_bpm(meta), false
 }
 
 view_mode_to_string :: proc(mode: View_Mode) -> string {
@@ -395,6 +414,29 @@ selected_note_articulation :: proc(s: ^Score, sn: Selected_Note) -> theory.Artic
 	return .None
 }
 
+selected_note_tie_state :: proc(
+	s: ^Score,
+	sn: Selected_Note,
+) -> (
+	tie_start, tie_end: bool,
+) {
+	if !sn.active {
+		return false, false
+	}
+	if _, note_ptr, ok := lookup_note(
+		s,
+		sn.part_idx,
+		sn.staff_idx,
+		sn.measure_idx,
+		sn.voice_idx,
+		sn.entry_idx,
+		sn.note_idx,
+	); ok {
+		return note_ptr.tie_start, note_ptr.tie_end
+	}
+	return false, false
+}
+
 compare_dynamic_pos :: proc(
 	m0: int,
 	b0: theory.Rational,
@@ -416,6 +458,237 @@ is_dynamic_layout_kind :: proc(kind: Layout_Target_Kind) -> bool {
 		return true
 	}
 	return false
+}
+
+is_phrase_layout_kind :: proc(kind: Layout_Target_Kind) -> bool {
+	#partial switch kind {
+	case .Phrase_Start, .Phrase_End, .Phrase_Body:
+		return true
+	}
+	return false
+}
+
+lookup_phrase :: proc(
+	s: ^Score,
+	part_idx, staff_idx, phrase_idx: int,
+) -> (
+	^theory.Phrase_Mark,
+	bool,
+) {
+	if part_idx < 0 || part_idx >= len(s.parts) {
+		return nil, false
+	}
+	part := &s.parts[part_idx]
+	if staff_idx < 0 || staff_idx >= len(part.staves) {
+		return nil, false
+	}
+	staff := &part.staves[staff_idx]
+	if phrase_idx < 0 || phrase_idx >= len(staff.phrases) {
+		return nil, false
+	}
+	return &staff.phrases[phrase_idx], true
+}
+
+resolve_phrase_drag_mark :: proc(
+	s: ^Score,
+	pd: Phrase_Drag,
+	kind: theory.Phrase_Kind,
+) -> (
+	pm: theory.Phrase_Mark,
+	ok: bool,
+) {
+	if !pd.active || !pd.start.valid || kind == .None {
+		return {}, false
+	}
+	a := pd.start
+	b := pd.cur
+	if compare_dynamic_pos(b.measure_idx, b.beat, a.measure_idx, a.beat) < 0 {
+		a, b = b, a
+	}
+	end_m := b.measure_idx
+	end_b := b.beat
+	// If single-clicked without dragging, advance to the next pitched entry in voice 0 (even into the next measure)
+	if end_m == a.measure_idx &&
+	   theory.rational_cmp(end_b, a.beat) <= 0 &&
+	   a.part_idx >= 0 &&
+	   a.part_idx < len(s.parts) &&
+	   a.staff_idx >= 0 &&
+	   a.staff_idx < len(s.parts[a.part_idx].staves) {
+		staff := &s.parts[a.part_idx].staves[a.staff_idx]
+		found_next := false
+		for m in a.measure_idx ..< min(len(staff.measures), a.measure_idx + 3) {
+			sm := &staff.measures[m]
+			if len(sm.voices) == 0 {
+				continue
+			}
+			cur := theory.Rational{0, 1}
+			for &entry in sm.voices[0].entries {
+				if len(entry.notes) > 0 && compare_dynamic_pos(m, cur, a.measure_idx, a.beat) > 0 {
+					end_m = m
+					end_b = cur
+					found_next = true
+					break
+				}
+				cur = theory.rational_add(cur, entry.duration)
+			}
+			if found_next {
+				break
+			}
+		}
+		if !found_next {
+			end_b = a.measure_cap
+			if theory.rational_cmp(end_b, a.beat) <= 0 {
+				end_m = a.measure_idx + 1
+				end_b = {0, 1}
+			}
+		}
+	}
+	return theory.Phrase_Mark {
+		kind          = kind,
+		start_measure = a.measure_idx,
+		start_beat    = a.beat,
+		end_measure   = end_m,
+		end_beat      = end_b,
+	}, true
+}
+
+sort_staff_phrases :: proc(marks: []theory.Phrase_Mark) {
+	for i := 1; i < len(marks); i += 1 {
+		cur := marks[i]
+		j := i - 1
+		for j >= 0 {
+			prev := marks[j]
+			cmp := compare_dynamic_pos(
+				prev.start_measure,
+				prev.start_beat,
+				cur.start_measure,
+				cur.start_beat,
+			)
+			if cmp < 0 ||
+			   (cmp == 0 &&
+				   compare_dynamic_pos(
+					   prev.end_measure,
+					   prev.end_beat,
+					   cur.end_measure,
+					   cur.end_beat,
+				   ) <= 0) {
+				break
+			}
+			marks[j + 1] = marks[j]
+			j -= 1
+		}
+		marks[j + 1] = cur
+	}
+}
+
+next_voice_entry_coords :: proc(
+	staff: ^Staff,
+	voice_idx, m_idx, e_idx: int,
+) -> (
+	next_m, next_e: int,
+	entry_ptr: ^theory.Entry,
+	ok: bool,
+) {
+	if staff == nil || m_idx < 0 || m_idx >= len(staff.measures) || voice_idx < 0 {
+		return 0, 0, nil, false
+	}
+	sm := &staff.measures[m_idx]
+	if voice_idx < len(sm.voices) && e_idx + 1 < len(sm.voices[voice_idx].entries) {
+		return m_idx, e_idx + 1, &sm.voices[voice_idx].entries[e_idx + 1], true
+	}
+	// Only cross into m_idx + 1 if the current voice fills m_idx (no trailing implicit gap)
+	if m_idx + 1 < len(staff.measures) {
+		next_sm := &staff.measures[m_idx + 1]
+		if voice_idx < len(next_sm.voices) && len(next_sm.voices[voice_idx].entries) > 0 {
+			return m_idx + 1, 0, &next_sm.voices[voice_idx].entries[0], true
+		}
+	}
+	return 0, 0, nil, false
+}
+
+prev_voice_entry_coords :: proc(
+	staff: ^Staff,
+	voice_idx, m_idx, e_idx: int,
+) -> (
+	prev_m, prev_e: int,
+	entry_ptr: ^theory.Entry,
+	ok: bool,
+) {
+	if staff == nil || m_idx < 0 || m_idx >= len(staff.measures) || voice_idx < 0 {
+		return 0, 0, nil, false
+	}
+	sm := &staff.measures[m_idx]
+	if e_idx > 0 && voice_idx < len(sm.voices) && e_idx - 1 < len(sm.voices[voice_idx].entries) {
+		return m_idx, e_idx - 1, &sm.voices[voice_idx].entries[e_idx - 1], true
+	}
+	if e_idx == 0 && m_idx > 0 {
+		prev_sm := &staff.measures[m_idx - 1]
+		if voice_idx < len(prev_sm.voices) && len(prev_sm.voices[voice_idx].entries) > 0 {
+			pe := len(prev_sm.voices[voice_idx].entries) - 1
+			return m_idx - 1, pe, &prev_sm.voices[voice_idx].entries[pe], true
+		}
+	}
+	return 0, 0, nil, false
+}
+
+sanitize_staff_ties :: proc(staff: ^Staff) -> bool {
+	if staff == nil {
+		return false
+	}
+	max_v := 0
+	for &sm in staff.measures {
+		max_v = max(max_v, len(sm.voices))
+	}
+	changed := false
+	for v_idx in 0 ..< max_v {
+		for m_idx in 0 ..< len(staff.measures) {
+			sm := &staff.measures[m_idx]
+			if v_idx >= len(sm.voices) {
+				continue
+			}
+			entries := sm.voices[v_idx].entries[:]
+			for &entry, e_idx in entries {
+				if len(entry.notes) == 0 {
+					continue
+				}
+				_, _, prev_e, has_prev := prev_voice_entry_coords(staff, v_idx, m_idx, e_idx)
+				_, _, next_e, has_next := next_voice_entry_coords(staff, v_idx, m_idx, e_idx)
+				for &note in entry.notes {
+					if note.tie_end {
+						matched_prev := false
+						if has_prev && len(prev_e.notes) > 0 {
+							for pn in prev_e.notes {
+								if pn.pitch == note.pitch && pn.tie_start {
+									matched_prev = true
+									break
+								}
+							}
+						}
+						if !matched_prev {
+							note.tie_end = false
+							changed = true
+						}
+					}
+					if note.tie_start {
+						matched_next := false
+						if has_next && len(next_e.notes) > 0 {
+							for nn in next_e.notes {
+								if nn.pitch == note.pitch && nn.tie_end {
+									matched_next = true
+									break
+								}
+							}
+						}
+						if !matched_next {
+							note.tie_start = false
+							changed = true
+						}
+					}
+				}
+			}
+		}
+	}
+	return changed
 }
 
 lookup_dynamic :: proc(

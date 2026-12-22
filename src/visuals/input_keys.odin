@@ -33,6 +33,11 @@ handle_editor_key_down :: proc(
 			case .S:
 				skip_history^ = true
 				res.score_dirty = true
+			case .T:
+				skip_history^ = true
+				if open_tempo_popup_menu(drag, s, sel^) {
+					res.redraw = true
+				}
 			case .E, .P:
 				res.export_pdf = true
 			case .Equals:
@@ -53,7 +58,8 @@ handle_editor_key_down :: proc(
 		#partial switch e.key {
 		case .Escape:
 			if score.cancel_layout_drag(s, &drag.layout) ||
-			   score.cancel_dynamic_drag(&drag.dyn_drag) {
+			   score.cancel_dynamic_drag(&drag.dyn_drag) ||
+			   score.cancel_phrase_drag(&drag.phrase_drag) {
 				res.redraw = true
 			}
 			else if is_playing {
@@ -68,7 +74,8 @@ handle_editor_key_down :: proc(
 			        tool.mode == .Erase ||
 			        tool.mode == .Layout ||
 			        tool.mode == .Dynamics ||
-			        tool.mode == .Articulation {
+			        tool.mode == .Articulation ||
+			        tool.mode == .Phrase {
 				set_editor_mode(s, tool, sel, drag, .Select)
 				res.redraw = true
 			}
@@ -110,6 +117,14 @@ handle_editor_key_down :: proc(
 		case .A:
 			if !e.repeat && open_articulation_picker_menu(drag, s, sel, tool) {
 				res.redraw = true
+			}
+		case .S:
+			if !e.repeat && open_phrase_picker_menu(drag, s, sel, tool) {
+				res.redraw = true
+			}
+		case .T:
+			if !e.repeat {
+				execute_tie_action(s, sel, tool, drag, &res)
 			}
 		case .D:
 			if !e.repeat && open_dynamics_picker_menu(drag, s, sel, tool) {
@@ -340,6 +355,23 @@ handle_editor_key_down :: proc(
 					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
 					atarget := score.resolve_articulation_target(s, &layout, &fonts.music, world)
 					if mut, _ := score.apply_articulation_target(s, atarget, .None); mut {
+						res.score_dirty = true
+						res.redraw = true
+					}
+				}
+			}
+			else if tool.mode == .Phrase && !drag.phrase_drag.active {
+				mouse := win.mouse_pos()
+				if mouse.y > layer.TOOLBAR_H && mouse.y < win_h - layer.STATUS_H {
+					layout := score.compute_score_layout(s, &fonts.music)
+					world := layer.screen_to_world(cam^, win_w, win_h, mouse)
+					p_idx, st_idx, phr_idx, ok := score.resolve_phrase_at_world(
+						s,
+						&layout,
+						&fonts.music,
+						world,
+					)
+					if ok && score.remove_phrase_at(s, p_idx, st_idx, phr_idx) {
 						res.score_dirty = true
 						res.redraw = true
 					}

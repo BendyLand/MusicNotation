@@ -18,9 +18,10 @@ ITALIC_FONT_PATH :: "liberation/LiberationSerif-Italic.ttf"
 TOOLBAR_ROW_H :: f32(36.0)
 TOOLBAR_H     :: TOOLBAR_ROW_H * 2.0
 STATUS_H      :: f32(24.0)
-PAGE_GAP_PT :: f32(28.0)
+PAGE_GAP_PT   :: f32(28.0)
 
-TEXT_BUF_MAX :: 128
+CURVE_RIBBON_STEPS :: 20
+TEXT_BUF_MAX       :: 128
 
 DIGIT_GLYPHS := [11][5]u8 {
 	{0b111, 0b101, 0b101, 0b101, 0b111}, // 0
@@ -81,6 +82,14 @@ Pdf_Beam :: struct {
 	color:                 [4]f32,
 }
 
+Pdf_Curve :: struct {
+	p0, p3:             [2]f32,
+	outer_c1, outer_c2: [2]f32,
+	inner_c1, inner_c2: [2]f32,
+	tip_n:              [2]f32,
+	color:              [4]f32,
+}
+
 Pdf_Glyph :: struct {
 	font_bytes:         []u8,
 	cp:                 rune,
@@ -121,6 +130,7 @@ Pdf_Cmd :: union {
 	Pdf_Rect,
 	Pdf_Line,
 	Pdf_Beam,
+	Pdf_Curve,
 	Pdf_Glyph,
 }
 

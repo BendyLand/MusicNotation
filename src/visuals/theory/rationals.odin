@@ -233,6 +233,17 @@ inject_remainder_rests :: proc(entries: ^[dynamic]Entry, insert_idx: int, rem: R
 	}
 }
 
+clamp_tempo_bpm :: proc "contextless" (bpm: f32) -> f32 {
+	return clamp(bpm, MIN_TEMPO_BPM, MAX_TEMPO_BPM)
+}
+
+effective_tempo_bpm :: proc "contextless" (meta: Measure_Meta) -> f32 {
+	if meta.tempo_bpm <= 0.0 {
+		return shared.DEFAULT_BPM
+	}
+	return clamp_tempo_bpm(meta.tempo_bpm)
+}
+
 rational_to_seconds :: proc(dur: Rational, bpm: f32) -> f32 {
 	return shared.whole_to_seconds(rational_to_f32(dur), bpm)
 }

@@ -59,6 +59,10 @@ SMUFL_DYNAMIC_FF              :: rune(0xE52F)
 SMUFL_DYNAMIC_FFF             :: rune(0xE530)
 SMUFL_DYNAMIC_FP              :: rune(0xE534)
 SMUFL_DYNAMIC_SFZ             :: rune(0xE539)
+SMUFL_METRONOME_QUARTER_UP    :: rune(0xECA5)
+
+MIN_TEMPO_BPM :: f32(20.0)
+MAX_TEMPO_BPM :: f32(320.0)
 
 SMUFL_GLYPHS := [?]rune {
 	SMUFL_G_CLEF,
@@ -126,6 +130,7 @@ SMUFL_GLYPHS := [?]rune {
 	SMUFL_DYNAMIC_FFF,
 	SMUFL_DYNAMIC_FP,
 	SMUFL_DYNAMIC_SFZ,
+	SMUFL_METRONOME_QUARTER_UP,
 }
 
 Note_Kind :: enum {
@@ -178,8 +183,9 @@ Bar_Accidental_State :: struct {
 }
 
 Measure_Meta :: struct {
-	time_sig: Rational, // e.g., {4, 4}
-	key_sig:  i8, // fifths: -7 (Cb) to +7 (C#)
+	time_sig:  Rational, // e.g., {4, 4}
+	key_sig:   i8,       // fifths: -7 (Cb) to +7 (C#)
+	tempo_bpm: f32,      // <= 0.0 inherits active/default BPM (120); > 0.0 explicit quarter-note BPM
 }
 
 Articulation_Kind :: enum u8 {
@@ -268,6 +274,25 @@ Dynamic_Kind :: enum u8 {
 
 Dynamic_Mark :: struct {
 	kind:          Dynamic_Kind,
+	start_measure: int,
+	start_beat:    Rational,
+	end_measure:   int,
+	end_beat:      Rational,
+	start_dx:      f32,
+	end_dx:        f32,
+	dy:            f32,
+}
+
+Phrase_Kind :: enum u8 {
+	None,
+	Slur,
+	Slur_Above,
+	Slur_Below,
+	Portamento,
+}
+
+Phrase_Mark :: struct {
+	kind:          Phrase_Kind,
 	start_measure: int,
 	start_beat:    Rational,
 	end_measure:   int,

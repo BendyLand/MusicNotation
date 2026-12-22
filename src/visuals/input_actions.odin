@@ -9,6 +9,7 @@ import win "window"
 reset_editor_interaction :: proc(s: ^score.Score, drag: ^Drag_State) {
 	score.cancel_layout_drag(s, &drag.layout)
 	score.cancel_dynamic_drag(&drag.dyn_drag)
+	score.cancel_phrase_drag(&drag.phrase_drag)
 	popup_close(&drag.popup)
 	drag.popup_target = {}
 	drag.popup_style_target = .None
@@ -100,7 +101,42 @@ open_target_popup :: proc(
 	title_buf: [64]u8
 	title_str: string
 	is_dyn := score.is_dynamic_layout_kind(target.kind)
-	if is_dyn {
+	is_phr := score.is_phrase_layout_kind(target.kind)
+	if is_phr {
+		plabel := "Slur"
+		if pm_ptr, pm_ok := score.lookup_phrase(
+			s,
+			target.part_idx,
+			target.staff_idx,
+			target.phrase_idx,
+		); pm_ok {
+			plabel = theory.phrase_label(pm_ptr.kind)
+		}
+		#partial switch target.kind {
+		case .Phrase_Start:
+			title_str = fmt.bprintf(
+				title_buf[:],
+				"%s Start (Bar %d)",
+				plabel,
+				target.measure_idx + 1,
+			)
+		case .Phrase_End:
+			title_str = fmt.bprintf(
+				title_buf[:],
+				"%s End (Bar %d)",
+				plabel,
+				target.measure_idx + 1,
+			)
+		case:
+			title_str = fmt.bprintf(
+				title_buf[:],
+				"%s Offset (Bar %d)",
+				plabel,
+				target.measure_idx + 1,
+			)
+		}
+	}
+	else if is_dyn {
 		dlabel := "Dynamic"
 		if dm_ptr, dm_ok := score.lookup_dynamic(
 			s,
@@ -178,7 +214,7 @@ open_target_popup :: proc(
 		metrics.default_val_y,
 		metrics.min_val_y,
 		metrics.max_val_y,
-		is_dyn,
+		is_dyn || is_phr,
 	)
 	return true
 }
@@ -425,6 +461,132 @@ open_articulation_picker_menu :: proc(
 		has_sel,
 	)
 	return true
+}
+
+@(private)
+open_phrase_picker_menu :: proc(
+	drag: ^Drag_State,
+	s: ^score.Score,
+	sel: ^score.Selection,
+	tool: ^score.Editor_Tool,
+) -> bool {
+	if score.measure_count(s) <= 0 {
+		return false
+	}
+	score.cancel_layout_drag(s, &drag.layout)
+	score.cancel_dynamic_drag(&drag.dyn_drag)
+	score.cancel_phrase_drag(&drag.phrase_drag)
+	drag.popup_target = {}
+	drag.popup_style_target = .None
+
+	has_sel := sel.active && tool.mode == .Select
+	cur_phr: theory.Phrase_Kind = tool.phrase_kind != .None ? tool.phrase_kind : .Slur
+	title_buf: [64]u8
+	title_str: string
+	if has_sel {
+		sel_phr := score.selection_phrase_preview(s, sel^)
+		if sel_phr != .None {
+			cur_phr = sel_phr
+		}
+		if sel.start_measure == sel.end_measure {
+			title_str = fmt.bprintf(title_buf[:], "Slur / Phrase (Bar %d)", sel.start_measure + 1)
+		}
+		else {
+			title_str = fmt.bprintf(
+				title_buf[:],
+				"Slur / Phrase (Bars %d-%d)",
+				sel.start_measure + 1,
+				sel.end_measure + 1,
+			)
+		}
+	}
+	else {
+		title_str = "Select Slur / Portamento"
+	}
+
+	popup_open_phrase_picker(
+		&drag.popup,
+		title_str,
+		cur_phr,
+		{BTN_PHRASE_X + BTN_SIZE * 0.5, BTN_ROW2_Y + BTN_SIZE + 4.0},
+		true,
+		has_sel,
+	)
+	return true
+}
+
+@(private)
+open_tempo_popup_menu :: proc(
+	drag: ^Drag_State,
+	s: ^score.Score,
+	sel: score.Selection,
+) -> bool {
+	if score.measure_count(s) <= 0 {
+		return false
+	}
+	score.cancel_layout_drag(s, &drag.layout)
+	score.cancel_dynamic_drag(&drag.dyn_drag)
+	score.cancel_phrase_drag(&drag.phrase_drag)
+	drag.popup_target = {}
+	drag.popup_style_target = .None
+
+	cur_bpm, _ := score.selection_tempo_bpm(s, sel)
+	title_buf: [64]u8
+	title_str: string
+	if sel.active {
+		if sel.start_measure == sel.end_measure {
+			title_str = fmt.bprintf(title_buf[:], "Tempo from Bar %d", sel.start_measure + 1)
+		}
+		else {
+			title_str = fmt.bprintf(
+				title_buf[:],
+				"Tempo (Bars %d-%d)",
+				sel.start_measure + 1,
+				sel.end_measure + 1,
+			)
+		}
+	}
+	else {
+		title_str = "Score Tempo (BPM)"
+	}
+
+	popup_open_tempo(
+		&drag.popup,
+		title_str,
+		cur_bpm,
+		{BTN_TEMPO_X + BTN_TEMPO_W * 0.5, BTN_ROW1_Y + BTN_SIZE + 4.0},
+		true,
+	)
+	return true
+}
+
+@(private)
+execute_tie_action :: proc(
+	s: ^score.Score,
+	sel: ^score.Selection,
+	tool: ^score.Editor_Tool,
+	drag: ^Drag_State,
+	res: ^Editor_Event_Result,
+) {
+	reset_editor_interaction(s, drag)
+	if tool.mode == .Note_Select && tool.sel_note.active {
+		if score.toggle_selected_note_tie(s, tool.sel_note) {
+			populate_selected_note_preview(s, tool.sel_note, res)
+			res.score_dirty = true
+		}
+		res.redraw = true
+		return
+	}
+	if tool.mode == .Select && sel.active {
+		if score.apply_selection_ties(s, sel^) {
+			res.score_dirty = true
+		}
+		res.redraw = true
+		return
+	}
+	score.toggle_tie(tool)
+	set_editor_mode(s, tool, sel, drag, tool.mode)
+	res.redraw = true
 }
 
 @(private)
@@ -689,11 +851,51 @@ apply_popup_event_result :: proc(
 				tool.artic_kind = pres.selected_articulation != .None ? pres.selected_articulation : .Accent
 				set_editor_mode(s, tool, sel, drag, .Articulation)
 				res.redraw = true
+			case .Select_Phrase:
+				tool.phrase_kind = pres.selected_phrase
+				if sel.active && tool.mode == .Select {
+					if score.apply_selection_phrase(s, sel^, pres.selected_phrase) {
+						res.score_dirty = true
+					}
+				}
+				else {
+					set_editor_mode(s, tool, sel, drag, .Phrase)
+				}
+				res.redraw = true
+			case .Clear_Phrases:
+				if sel.active && score.clear_selection_phrases(s, sel^) {
+					res.score_dirty = true
+				}
+				else if tool.mode == .Phrase {
+					set_editor_mode(s, tool, sel, drag, .Select)
+				}
+				res.redraw = true
+			case .Arm_Phrase_Tool:
+				tool.phrase_kind = pres.selected_phrase != .None ? pres.selected_phrase : .Slur
+				set_editor_mode(s, tool, sel, drag, .Phrase)
+				res.redraw = true
+			case .Apply_Tempo:
+				if score.apply_score_tempo(s, sel^, pres.value) {
+					res.score_dirty = true
+					if is_playing {
+						res.stop_playback = true
+					}
+				}
+				res.redraw = true
+			case .Reset_Tempo:
+				if score.reset_score_tempo(s, sel^) {
+					res.score_dirty = true
+					if is_playing {
+						res.stop_playback = true
+					}
+				}
+				res.redraw = true
 			case .Select_Part_View:
 				skip_history^ = true
 				if score.set_active_part_view(s, pres.selected_part_view) {
 					score.cancel_layout_drag(s, &drag.layout)
 					score.cancel_dynamic_drag(&drag.dyn_drag)
+					score.cancel_phrase_drag(&drag.phrase_drag)
 					sel^ = {}
 					if tool.mode == .Note_Select {
 						tool.sel_note = {}

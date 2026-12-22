@@ -48,6 +48,7 @@ clone_score :: proc(src: ^Score) -> Score {
 					ds := Staff {
 						clef     = ss.clef,
 						dynamics = clone_slice_to_dynamic(ss.dynamics[:]),
+						phrases  = clone_slice_to_dynamic(ss.phrases[:]),
 					}
 					if len(ss.measures) > 0 {
 						ds.measures = make([dynamic]Staff_Measure, len(ss.measures))

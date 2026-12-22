@@ -122,6 +122,72 @@ hit_test_layout_box :: proc(
 						}
 					}
 				}
+				// Slur & portamento handle boxes on this staff
+				for pm, pr_idx in staff.phrases {
+					pg := compute_phrase_system_geometry(
+						s,
+						layout,
+						atlas,
+						p_idx,
+						s_idx,
+						sys_idx,
+						staff_y,
+						pm,
+					)
+					if !pg.visible {
+						continue
+					}
+					if pg.starts_on_sys {
+						dx := abs(world_pos.x - pg.x0)
+						dy := abs(world_pos.y - pg.y0)
+						if dx <= box_tol && dy <= box_tol {
+							dist_sq := dx * dx + dy * dy
+							if dist_sq < best_dist_sq {
+								best_dist_sq = dist_sq
+								hi_x := pg.ends_on_sys ? max(sys.x, pg.x1 - space * 1.4) : (sys_right_x - space * 1.4)
+								best_target = Layout_Target {
+									kind        = .Phrase_Start,
+									sys_idx     = sys_idx,
+									part_idx    = p_idx,
+									staff_idx   = s_idx,
+									measure_idx = pm.start_measure,
+									phrase_idx  = pr_idx,
+									x           = pg.x0,
+									y           = pg.y0,
+									min_x       = sys.x,
+									max_x       = max(sys.x, hi_x),
+									min_y       = pg.min_y,
+									max_y       = pg.max_y,
+								}
+							}
+						}
+					}
+					if pg.ends_on_sys {
+						dx := abs(world_pos.x - pg.x1)
+						dy := abs(world_pos.y - pg.y1)
+						if dx <= box_tol && dy <= box_tol {
+							dist_sq := dx * dx + dy * dy
+							if dist_sq < best_dist_sq {
+								best_dist_sq = dist_sq
+								lo_x := pg.starts_on_sys ? min(sys_right_x, pg.x0 + space * 1.4) : (sys.music_x0 + space * 1.4)
+								best_target = Layout_Target {
+									kind        = .Phrase_End,
+									sys_idx     = sys_idx,
+									part_idx    = p_idx,
+									staff_idx   = s_idx,
+									measure_idx = pm.end_measure,
+									phrase_idx  = pr_idx,
+									x           = pg.x1,
+									y           = pg.y1,
+									min_x       = lo_x,
+									max_x       = max(lo_x, sys_right_x + space * 0.5),
+									min_y       = pg.min_y,
+									max_y       = pg.max_y,
+								}
+							}
+						}
+					}
+				}
 				if world_pos.y >= staff_y - space * 8.0 && world_pos.y <= staff_y + space * 1.0 {
 					for m_idx in sys.start_measure ..< min(sys.end_measure, len(staff.measures)) {
 						bx, bw := measure_x_and_w(layout, m_idx)
@@ -509,6 +575,74 @@ resolve_layout_target :: proc(
 	}
 	if best_dyn.kind != .None {
 		return best_dyn
+	}
+
+	// Hit-test slur / portamento bodies directly for 2D dragging
+	best_phr := Layout_Target{}
+	best_phr_dist_sq := max(f32)
+	for sys_idx in 0 ..< layout.system_count {
+		sys := layout.systems[sys_idx]
+		if world_pos.y < sys.y - space * 8.5 ||
+		   world_pos.y > sys.y + layout.system_h + space * 8.5 {
+			continue
+		}
+		sys_right_x := sys.x + sys.staff_w
+		staff_y := sys.y
+		p_lo, p_hi := visible_part_range(s)
+		for p_idx in p_lo ..< p_hi {
+			part := &s.parts[p_idx]
+			for &staff, s_idx in part.staves {
+				for pm, pr_idx in staff.phrases {
+					pg := compute_phrase_system_geometry(
+						s,
+						layout,
+						atlas,
+						p_idx,
+						s_idx,
+						sys_idx,
+						staff_y,
+						pm,
+					)
+					if !pg.visible || world_pos.x < pg.x0 + space * 0.3 || world_pos.x > pg.x1 - space * 0.3 {
+						continue
+					}
+					u := clamp((world_pos.x - pg.x0) / max(1.0, pg.x1 - pg.x0), 0.0, 1.0)
+					chord_y := pg.y0 + (pg.y1 - pg.y0) * u
+					arc_y := chord_y
+					if !pg.is_portamento {
+						bulge := 4.0 * u * (1.0 - u) * pg.arch_h
+						arc_y = pg.above ? (chord_y - bulge) : (chord_y + bulge)
+					}
+					dy := abs(world_pos.y - arc_y)
+					if dy <= space * 0.95 {
+						dist_sq := dy * dy
+						if dist_sq < best_phr_dist_sq {
+							best_phr_dist_sq = dist_sq
+							left_room := pg.x0 - sys.x
+							right_room := (sys_right_x + space * 0.5) - pg.x1
+							best_phr = Layout_Target {
+								kind        = .Phrase_Body,
+								sys_idx     = sys_idx,
+								part_idx    = p_idx,
+								staff_idx   = s_idx,
+								measure_idx = pm.start_measure,
+								phrase_idx  = pr_idx,
+								x           = world_pos.x,
+								y           = world_pos.y,
+								min_x       = world_pos.x - max(0.0, left_room),
+								max_x       = world_pos.x + max(0.0, right_room),
+								min_y       = pg.min_y + (world_pos.y - pg.y0),
+								max_y       = pg.max_y + (world_pos.y - pg.y0),
+							}
+						}
+					}
+				}
+				staff_y += layout.staff_step_y
+			}
+		}
+	}
+	if best_phr.kind != .None {
+		return best_phr
 	}
 
 	bar_tol := space * 1.15

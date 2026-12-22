@@ -37,6 +37,7 @@ Edit_Mode :: enum {
 	Layout,
 	Dynamics,
 	Articulation,
+	Phrase,
 }
 
 Note_Target_Kind :: enum {
@@ -53,6 +54,9 @@ Layout_Target_Kind :: enum {
 	Dynamic_Start,
 	Dynamic_End,
 	Dynamic_Body,
+	Phrase_Start,
+	Phrase_End,
+	Phrase_Body,
 }
 
 // ---------------------------------------------------------------------------
@@ -136,6 +140,7 @@ Layout_Target :: struct {
 	voice_idx:   int,
 	entry_idx:   int,
 	dynamic_idx: int,
+	phrase_idx:  int,
 	x:           f32,
 	y:           f32,
 	min_x:       f32,
@@ -185,6 +190,44 @@ Dynamic_Sys_Geometry :: struct {
 	max_y:         f32,
 }
 
+Phrase_Port_Seg :: struct {
+	x0, y0: f32,
+	x1, y1: f32,
+}
+
+Phrase_Note_Anchor :: struct {
+	cx:      f32,
+	head_w:  f32,
+	top_y:   f32,
+	bot_y:   f32,
+	mid_y:   f32,
+	stem_up: bool,
+}
+
+MAX_PHRASE_PORT_SEGS :: 32
+MAX_PHRASE_ANCHORS   :: 96
+
+Phrase_Sys_Geometry :: struct {
+	visible:       bool,
+	starts_on_sys: bool,
+	ends_on_sys:   bool,
+	above:         bool,
+	is_portamento: bool,
+	base_x0:       f32,
+	base_x1:       f32,
+	base_y0:       f32,
+	base_y1:       f32,
+	x0:            f32,
+	y0:            f32,
+	x1:            f32,
+	y1:            f32,
+	arch_h:        f32,
+	min_y:         f32,
+	max_y:         f32,
+	port_segs:     [MAX_PHRASE_PORT_SEGS]Phrase_Port_Seg,
+	port_seg_cnt:  int,
+}
+
 Selected_Note :: struct {
 	active:      bool,
 	part_idx:    int,
@@ -228,11 +271,13 @@ Editor_Tool :: struct {
 	mode:         Edit_Mode,
 	duration:     theory.Note_Kind,
 	is_dotted:    bool,
+	is_tied:      bool,
 	is_rest:      bool,
 	accidental:   theory.Accidental_Override,
 	articulation: theory.Articulation_Kind,
 	artic_kind:   theory.Articulation_Kind,
 	dyn_kind:     theory.Dynamic_Kind,
+	phrase_kind:  theory.Phrase_Kind,
 	sel_note:     Selected_Note,
 }
 
@@ -268,6 +313,25 @@ Dynamic_Drag :: struct {
 	active: bool,
 	start:  Dynamic_Target,
 	cur:    Dynamic_Target,
+	moved:  bool,
+}
+
+Phrase_Target :: struct {
+	valid:       bool,
+	part_idx:    int,
+	staff_idx:   int,
+	flat_staff:  int,
+	measure_idx: int,
+	beat:        theory.Rational,
+	measure_cap: theory.Rational,
+	world_x:     f32,
+	staff_y:     f32,
+}
+
+Phrase_Drag :: struct {
+	active: bool,
+	start:  Phrase_Target,
+	cur:    Phrase_Target,
 	moved:  bool,
 }
 
@@ -311,6 +375,7 @@ Staff :: struct {
 	clef:     theory.Clef,
 	measures: [dynamic]Staff_Measure,
 	dynamics: [dynamic]theory.Dynamic_Mark,
+	phrases:  [dynamic]theory.Phrase_Mark,
 }
 
 Part :: struct {

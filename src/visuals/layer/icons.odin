@@ -148,3 +148,94 @@ draw_articulation_icon :: proc(
 	draw_glyph_centered(l, music_atlas, theory.SMUFL_NOTEHEAD_BLACK, cx, note_cy, head_em, note_col)
 	draw_rect(l, cx - head_w * 0.5, note_cy, 1.1, r.y + r.h - 3.5 - note_cy, note_col)
 }
+
+draw_tie_icon :: proc(
+	l: ^Layer,
+	music_atlas: ^Glyph_Atlas,
+	r: Rect,
+	color: [4]f32,
+) {
+	cx := r.x + r.w * 0.5
+	note_y := r.y + r.h * 0.44
+	head_em: f32 = 12.0
+	note_col := [4]f32{color.r, color.g, color.b, color.a * 0.88}
+	dx: f32 = 6.2
+	draw_glyph_centered(l, music_atlas, theory.SMUFL_NOTEHEAD_BLACK, cx - dx, note_y, head_em, note_col)
+	draw_glyph_centered(l, music_atlas, theory.SMUFL_NOTEHEAD_BLACK, cx + dx, note_y, head_em, note_col)
+	draw_curved_ribbon(
+		l,
+		cx - dx + 0.8,
+		note_y + 3.0,
+		cx + dx - 0.8,
+		note_y + 3.0,
+		false,
+		3.8,
+		0.45,
+		1.55,
+		color,
+	)
+}
+
+draw_phrase_icon :: proc(
+	l: ^Layer,
+	music_atlas: ^Glyph_Atlas,
+	italic_atlas: ^Glyph_Atlas,
+	kind: theory.Phrase_Kind,
+	r: Rect,
+	color: [4]f32,
+	compact: bool = false,
+) {
+	cx := r.x + r.w * 0.5
+	note_col := [4]f32{color.r, color.g, color.b, color.a * 0.78}
+	if kind == .Portamento {
+		x0 := cx - (compact ? f32(6.5) : f32(10.5))
+		x1 := cx + (compact ? f32(5.5) : f32(10.5))
+		y0 := r.y + r.h * (compact ? f32(0.66) : f32(0.70))
+		y1 := r.y + r.h * (compact ? f32(0.32) : f32(0.34))
+		head_em: f32 = compact ? 11.0 : 13.5
+		draw_glyph_centered(l, music_atlas, theory.SMUFL_NOTEHEAD_BLACK, x0, y0, head_em, note_col)
+		draw_glyph_centered(l, music_atlas, theory.SMUFL_NOTEHEAD_BLACK, x1, y1, head_em, note_col)
+		draw_line(l, x0 + 2.8, y0 - 1.6, x1 - 2.8, y1 + 1.6, compact ? 1.35 : 1.6, color)
+		if !compact && italic_atlas != nil {
+			draw_text(l, italic_atlas, "port.", cx - 12.0, r.y + r.h * 0.42, 8.8, color)
+		}
+		return
+	}
+
+	below := kind == .Slur_Below
+	dx := compact ? f32(6.6) : f32(11.0)
+	y_left := r.y + r.h * (below ? f32(0.42) : f32(0.64))
+	y_right := r.y + r.h * (below ? f32(0.36) : f32(0.56))
+	head_em: f32 = compact ? 11.0 : 13.5
+	draw_glyph_centered(
+		l,
+		music_atlas,
+		theory.SMUFL_NOTEHEAD_BLACK,
+		cx - dx + (compact ? -0.8 : 0.0),
+		y_left,
+		head_em,
+		note_col,
+	)
+	draw_glyph_centered(
+		l,
+		music_atlas,
+		theory.SMUFL_NOTEHEAD_BLACK,
+		cx + dx + (compact ? -0.8 : 0.0),
+		y_right,
+		head_em,
+		note_col,
+	)
+	arc_off: f32 = below ? 3.2 : -3.2
+	draw_curved_ribbon(
+		l,
+		cx - dx + (compact ? -0.8 : 0.0),
+		y_left + arc_off,
+		cx + dx + (compact ? -0.8 : 0.0),
+		y_right + arc_off,
+		!below,
+		compact ? 4.2 : 5.6,
+		0.45,
+		compact ? 1.55 : 1.85,
+		color,
+	)
+}

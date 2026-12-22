@@ -1,6 +1,92 @@
 package layer
 
 import "../theory"
+import "core:math"
+
+@(private = "file")
+eval_cubic_bezier :: proc "contextless" (p0, c1, c2, p3: [2]f32, t: f32) -> [2]f32 {
+	u := 1.0 - t
+	uu := u * u
+	tt := t * t
+	return (uu * u) * p0 + (3.0 * uu * t) * c1 + (3.0 * u * tt) * c2 + (tt * t) * p3
+}
+
+draw_curved_ribbon :: proc(
+	l: ^Layer,
+	x0, y0, x1, y1: f32,
+	above: bool,
+	arch_h, tip_thick, mid_thick: f32,
+	color: [4]f32,
+) {
+	if color.a <= 0.0 || mid_thick <= 0.0 {
+		return
+	}
+	dx := x1 - x0
+	dy := y1 - y0
+	span := math.sqrt_f32(dx * dx + dy * dy)
+	if span <= 0.5 {
+		return
+	}
+	p0 := [2]f32{x0, y0}
+	p3 := [2]f32{x1, y1}
+	ut := [2]f32{dx / span, dy / span}
+	// Outward normal: points upward (-Y) when `above`, downward (+Y) when `!above` for left-to-right chords.
+	out_n := above ? [2]f32{ut.y, -ut.x} : [2]f32{-ut.y, ut.x}
+
+	eff_tip := clamp(tip_thick, 0.2, mid_thick)
+	eff_arch := max(mid_thick * 0.55, arch_h)
+	shoulder := clamp(0.25 - span * 0.00035, 0.16, 0.25)
+	b1 := p0 + ut * (span * shoulder)
+	b2 := p0 + ut * (span * (1.0 - shoulder))
+
+	h_outer := (4.0 / 3.0) * (eff_arch + mid_thick * 0.5)
+	h_inner := (4.0 / 3.0) * max(eff_tip * 0.5, eff_arch - mid_thick * 0.5)
+	tip_n := out_n * (eff_tip * 0.5)
+	outer_c1 := b1 + out_n * h_outer
+	outer_c2 := b2 + out_n * h_outer
+	inner_c1 := b1 + out_n * h_inner
+	inner_c2 := b2 + out_n * h_inner
+
+	if l.pdf_cmds != nil {
+		append(
+			l.pdf_cmds,
+			Pdf_Curve {
+				p0       = p0,
+				p3       = p3,
+				outer_c1 = outer_c1,
+				outer_c2 = outer_c2,
+				inner_c1 = inner_c1,
+				inner_c2 = inner_c2,
+				tip_n    = tip_n,
+				color    = color,
+			},
+		)
+		return
+	}
+
+	p0_out := p0 + tip_n
+	p3_out := p3 + tip_n
+	p0_in := p0 - tip_n
+	p3_in := p3 - tip_n
+	prev_out := p0_out
+	prev_in := p0_in
+	for step in 1 ..= CURVE_RIBBON_STEPS {
+		t := f32(step) / f32(CURVE_RIBBON_STEPS)
+		cur_out := eval_cubic_bezier(p0_out, outer_c1, outer_c2, p3_out, t)
+		cur_in := eval_cubic_bezier(p0_in, inner_c1, inner_c2, p3_in, t)
+		append(
+			&l.verts,
+			Vertex{prev_out, {0, 0}, color, 0.0, 0},
+			Vertex{cur_out, {0, 0}, color, 0.0, 0},
+			Vertex{cur_in, {0, 0}, color, 0.0, 0},
+			Vertex{prev_out, {0, 0}, color, 0.0, 0},
+			Vertex{cur_in, {0, 0}, color, 0.0, 0},
+			Vertex{prev_in, {0, 0}, color, 0.0, 0},
+		)
+		prev_out = cur_out
+		prev_in = cur_in
+	}
+}
 
 draw_beam_segment :: proc(l: ^Layer, x0, y0, x1, y1, thick: f32, color: [4]f32) {
 	if thick <= 0.0 || x1 <= x0 || color.a <= 0.0 {

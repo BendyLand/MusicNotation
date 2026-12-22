@@ -751,6 +751,84 @@ resolve_dynamic_at_world :: proc(
 	return 0, 0, 0, false
 }
 
+resolve_phrase_target :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+) -> Phrase_Target {
+	dt := resolve_dynamic_target(s, layout, atlas, world_pos, false)
+	if !dt.valid {
+		return {}
+	}
+	sys_idx, sys_ok := find_system_index_for_measure(layout, dt.measure_idx)
+	if !sys_ok {
+		return {}
+	}
+	staff_y := layout.systems[sys_idx].y + f32(dt.flat_staff) * layout.staff_step_y
+	return Phrase_Target {
+		valid       = true,
+		part_idx    = dt.part_idx,
+		staff_idx   = dt.staff_idx,
+		flat_staff  = dt.flat_staff,
+		measure_idx = dt.measure_idx,
+		beat        = dt.beat,
+		measure_cap = dt.measure_cap,
+		world_x     = dt.world_x,
+		staff_y     = staff_y,
+	}
+}
+
+resolve_phrase_at_world :: proc(
+	s: ^Score,
+	layout: ^Score_Layout,
+	atlas: ^layer.Glyph_Atlas,
+	world_pos: [2]f32,
+) -> (
+	part_idx, staff_idx, phrase_idx: int,
+	ok: bool,
+) {
+	sys_idx, p_idx, st_idx, _, measure_idx, _, hit_ok := locate_measure_at_world(
+		s,
+		layout,
+		world_pos,
+		layout.space * 5.0,
+	)
+	if !hit_ok {
+		return 0, 0, 0, false
+	}
+	staff := &s.parts[p_idx].staves[st_idx]
+	if len(staff.phrases) == 0 {
+		return 0, 0, 0, false
+	}
+	best_idx := -1
+	best_dist := max(f32)
+	sys := layout.systems[sys_idx]
+	for pm, i in staff.phrases {
+		if measure_idx < pm.start_measure || measure_idx > pm.end_measure {
+			continue
+		}
+		sm := max(pm.start_measure, sys.start_measure)
+		sb := pm.start_measure >= sys.start_measure ? pm.start_beat : theory.Rational{0, 1}
+		em := min(pm.end_measure, sys.end_measure - 1)
+		eb := pm.end_measure < sys.end_measure ? pm.end_beat : theory.measure_capacity(staff.measures[em].meta)
+		x0 := staff_beat_to_world_x(s, layout, atlas, p_idx, st_idx, sys_idx, sm, sb, false)
+		x1 := staff_beat_to_world_x(s, layout, atlas, p_idx, st_idx, sys_idx, em, eb, true)
+		d := min(abs(world_pos.x - x0), abs(world_pos.x - x1))
+		if world_pos.x >= min(x0, x1) - layout.space && world_pos.x <= max(x0, x1) + layout.space {
+			d = min(d, layout.space * 0.5)
+		}
+		if d < best_dist {
+			best_dist = d
+			best_idx = i
+		}
+	}
+	if best_idx >= 0 && best_dist <= layout.space * 3.0 {
+		return p_idx, st_idx, best_idx, true
+	}
+	return 0, 0, 0, false
+}
+
 resolve_articulation_target :: proc(
 	s: ^Score,
 	layout: ^Score_Layout,

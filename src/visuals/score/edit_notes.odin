@@ -27,6 +27,21 @@ toggle_dot :: proc(tool: ^Editor_Tool) {
 	}
 }
 
+toggle_tie :: proc(tool: ^Editor_Tool) {
+	tool.sel_note = {}
+	if tool.mode != .Note_Entry {
+		tool.mode = .Note_Entry
+		tool.is_tied = true
+		tool.is_rest = false
+	}
+	else {
+		tool.is_tied = !tool.is_tied
+		if tool.is_tied {
+			tool.is_rest = false
+		}
+	}
+}
+
 toggle_concert_pitch :: proc(s: ^Score) -> bool {
 	s.concert_pitch = !s.concert_pitch
 	return true
@@ -70,6 +85,7 @@ remove_note_at :: proc(
 			}
 		}
 	}
+	sanitize_staff_ties(&s.parts[part_idx].staves[staff_idx])
 	return true
 }
 
@@ -127,6 +143,9 @@ apply_erase_target :: proc(s: ^Score, target: Erase_Target) -> bool {
 		last := pop(&v.entries)
 		delete(last.notes)
 		removed = true
+	}
+	if removed {
+		sanitize_staff_ties(&s.parts[target.part_idx].staves[target.staff_idx])
 	}
 	return removed
 }
@@ -202,8 +221,11 @@ step_selected_note_pitch :: proc(s: ^Score, sn: ^Selected_Note, delta_staff_step
 	}
 	new_concert := theory.transpose_pitch(new_wp, -d_to_w, -c_to_w)
 	note_ptr.pitch = new_concert
+	note_ptr.tie_start = false
+	note_ptr.tie_end = false
 	theory.sort_chord_notes(entry_ptr.notes[:])
 	sn.note_idx = find_note_pitch_index(entry_ptr.notes[:], new_concert)
+	sanitize_staff_ties(staff)
 	return true
 }
 
@@ -273,8 +295,11 @@ apply_selected_note_accidental :: proc(
 		return false
 	}
 	note_ptr.pitch = new_concert
+	note_ptr.tie_start = false
+	note_ptr.tie_end = false
 	theory.sort_chord_notes(entry_ptr.notes[:])
 	sn.note_idx = find_note_pitch_index(entry_ptr.notes[:], new_concert)
+	sanitize_staff_ties(staff)
 	return true
 }
 
@@ -344,6 +369,25 @@ step_selected_note_horizontal :: proc(s: ^Score, sn: ^Selected_Note, dir: int) -
 	return false
 }
 
+@(private = "file")
+link_incoming_tie_if_matching :: proc(
+	staff: ^Staff,
+	voice_idx, m_idx, e_idx: int,
+	pitch: theory.Pitch,
+) -> bool {
+	_, _, prev_e, has_prev := prev_voice_entry_coords(staff, voice_idx, m_idx, e_idx)
+	if !has_prev || len(prev_e.notes) == 0 {
+		return false
+	}
+	for &pn in prev_e.notes {
+		if pn.pitch == pitch {
+			pn.tie_start = true
+			return true
+		}
+	}
+	return false
+}
+
 apply_note_target :: proc(
 	s: ^Score,
 	target: Note_Target,
@@ -352,6 +396,7 @@ apply_note_target :: proc(
 	is_rest: bool,
 	acc_override: theory.Accidental_Override,
 	artic: theory.Articulation_Kind = .None,
+	is_tied: bool = false,
 ) -> (
 	mutated: bool,
 	selected: Selected_Note,
@@ -360,7 +405,8 @@ apply_note_target :: proc(
 	case .None:
 		return false, {}
 	case .Append_Entry:
-		sm := &s.parts[target.part_idx].staves[target.staff_idx].measures[target.measure_idx]
+		staff := &s.parts[target.part_idx].staves[target.staff_idx]
+		sm := &staff.measures[target.measure_idx]
 		if len(sm.voices) == 0 {
 			append(&sm.voices, theory.Voice{})
 		}
@@ -369,13 +415,16 @@ apply_note_target :: proc(
 			articulation = is_rest ? .None : artic,
 		}
 		if !is_rest {
-			append(&entry.notes, theory.Note{pitch = target.pitch})
+			new_e_idx := len(sm.voices[0].entries)
+			tied_in := is_tied && link_incoming_tie_if_matching(staff, 0, target.measure_idx, new_e_idx, target.pitch)
+			append(&entry.notes, theory.Note{pitch = target.pitch, tie_end = tied_in})
 		}
 		append(&sm.voices[0].entries, entry)
 		return true, {}
 	case .Existing_Entry:
 		part := &s.parts[target.part_idx]
-		sm := &part.staves[target.staff_idx].measures[target.measure_idx]
+		staff := &part.staves[target.staff_idx]
+		sm := &staff.measures[target.measure_idx]
 		if len(sm.voices) == 0 || target.entry_idx >= len(sm.voices[0].entries) {
 			return false, {}
 		}
@@ -397,20 +446,23 @@ apply_note_target :: proc(
 			clear(&entry.notes)
 			entry.x_offset = 0.0
 			entry.articulation = .None
+			sanitize_staff_ties(staff)
 			return true, {}
 		}
 		if len(entry.notes) == 0 {
 			old_dur := entry.duration
 			entry.x_offset = 0.0
 			entry.articulation = artic
+			tied_in := is_tied && link_incoming_tie_if_matching(staff, 0, target.measure_idx, target.entry_idx, target.pitch)
+			new_note := theory.Note{pitch = target.pitch, tie_end = tied_in}
 			if theory.rational_cmp(req_dur, old_dur) < 0 {
 				entry.duration = req_dur
-				append(&entry.notes, theory.Note{pitch = target.pitch})
+				append(&entry.notes, new_note)
 				rem := theory.rational_sub(old_dur, req_dur)
 				theory.inject_remainder_rests(&v.entries, target.entry_idx + 1, rem)
 			}
 			else {
-				append(&entry.notes, theory.Note{pitch = target.pitch})
+				append(&entry.notes, new_note)
 			}
 			return true, {}
 		}
@@ -427,8 +479,11 @@ apply_note_target :: proc(
 				sel_idx := n_idx
 				if acc_override != .None && disp_p.alter != target.written_pitch.alter {
 					n.pitch = target.pitch
+					n.tie_start = false
+					n.tie_end = false
 					theory.sort_chord_notes(entry.notes[:])
 					sel_idx = find_note_pitch_index(entry.notes[:], target.pitch)
+					sanitize_staff_ties(staff)
 					mut = true
 				}
 				if artic != .None && entry.articulation != artic {
@@ -449,7 +504,8 @@ apply_note_target :: proc(
 		if artic != .None && entry.articulation == .None {
 			entry.articulation = artic
 		}
-		append(&entry.notes, theory.Note{pitch = target.pitch})
+		tied_in := is_tied && link_incoming_tie_if_matching(staff, 0, target.measure_idx, target.entry_idx, target.pitch)
+		append(&entry.notes, theory.Note{pitch = target.pitch, tie_end = tied_in})
 		theory.sort_chord_notes(entry.notes[:])
 		return true, {}
 	}
@@ -595,6 +651,188 @@ apply_selection_articulation :: proc(
 							cur = theory.rational_add(cur, entry.duration)
 						}
 					}
+				}
+			}
+			flat_s += 1
+		}
+	}
+	return changed
+}
+
+// Toggles a tie on the currently selected note:
+// 1. If the next rhythmic entry has the same pitch, toggles `tie_start` / `tie_end` between them.
+// 2. If the next rhythmic entry is a rest, populates that rest with the tied pitch.
+// 3. Otherwise, if the note has an incoming `tie_end` from the previous entry, unlinks that incoming tie,
+//    or toggles `tie_start` (laissez-vibrer) when at the end of a phrase/measure.
+toggle_selected_note_tie :: proc(s: ^Score, sn: Selected_Note) -> bool {
+	if !sn.active {
+		return false
+	}
+	_, note_ptr, ok := lookup_note(
+		s,
+		sn.part_idx,
+		sn.staff_idx,
+		sn.measure_idx,
+		sn.voice_idx,
+		sn.entry_idx,
+		sn.note_idx,
+	)
+	if !ok {
+		return false
+	}
+	staff := &s.parts[sn.part_idx].staves[sn.staff_idx]
+	pitch := note_ptr.pitch
+	_, _, next_e, has_next := next_voice_entry_coords(
+		staff,
+		sn.voice_idx,
+		sn.measure_idx,
+		sn.entry_idx,
+	)
+	if has_next {
+		for &nn in next_e.notes {
+			if nn.pitch == pitch {
+				want_tie := !(note_ptr.tie_start && nn.tie_end)
+				note_ptr.tie_start = want_tie
+				nn.tie_end = want_tie
+				return true
+			}
+		}
+		if len(next_e.notes) == 0 {
+			note_ptr.tie_start = true
+			append(&next_e.notes, theory.Note{pitch = pitch, tie_end = true})
+			return true
+		}
+	}
+	// If no forward pitch match exists, check if this note is the end of an incoming tie and untie it
+	if note_ptr.tie_end {
+		if _, _, prev_e, has_prev := prev_voice_entry_coords(
+			staff,
+			sn.voice_idx,
+			sn.measure_idx,
+			sn.entry_idx,
+		); has_prev {
+			for &pn in prev_e.notes {
+				if pn.pitch == pitch {
+					pn.tie_start = false
+				}
+			}
+		}
+		note_ptr.tie_end = false
+		return true
+	}
+	note_ptr.tie_start = !note_ptr.tie_start
+	return true
+}
+
+apply_selection_ties :: proc(s: ^Score, sel: Selection) -> bool {
+	if !sel.active {
+		return false
+	}
+	total := measure_count(s)
+	if total <= 0 {
+		return false
+	}
+	m_lo := clamp(sel.start_measure, 0, total - 1)
+	m_hi := clamp(sel.end_measure, m_lo, total - 1)
+	start_b, end_b := selection_beat_bounds(s, sel)
+	p_lo, p_hi := visible_part_range(s)
+
+	// Pass 1: Check whether any tieable consecutive same-pitch pair in the selection is currently untied,
+	// or whether any existing ties appear inside the selection.
+	can_add_tie := false
+	has_existing_tie := false
+	flat_s := 0
+	for p_idx in p_lo ..< p_hi {
+		for &staff in s.parts[p_idx].staves {
+			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
+				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
+					for &voice, v_idx in staff.measures[m].voices {
+						cur := theory.Rational{0, 1}
+						for &entry, e_idx in voice.entries {
+							in_range :=
+								compare_dynamic_pos(m, cur, m_lo, start_b) >= 0 &&
+								compare_dynamic_pos(m, cur, m_hi, end_b) < 0
+							if in_range && len(entry.notes) > 0 {
+								next_m, _, next_e, has_next := next_voice_entry_coords(
+									&staff,
+									v_idx,
+									m,
+									e_idx,
+								)
+								for n in entry.notes {
+									if n.tie_start || n.tie_end {
+										has_existing_tie = true
+									}
+									if has_next && next_m <= m_hi {
+										for nn in next_e.notes {
+											if nn.pitch == n.pitch && !(n.tie_start && nn.tie_end) {
+												can_add_tie = true
+											}
+										}
+									}
+								}
+							}
+							cur = theory.rational_add(cur, entry.duration)
+						}
+					}
+				}
+			}
+			flat_s += 1
+		}
+	}
+
+	if !can_add_tie && !has_existing_tie {
+		return false
+	}
+
+	changed := false
+	flat_s = 0
+	for p_idx in p_lo ..< p_hi {
+		for &staff in s.parts[p_idx].staves {
+			if flat_s >= sel.start_staff && flat_s <= sel.end_staff {
+				for m in m_lo ..= min(m_hi, len(staff.measures) - 1) {
+					for &voice, v_idx in staff.measures[m].voices {
+						cur := theory.Rational{0, 1}
+						for &entry, e_idx in voice.entries {
+							in_range :=
+								compare_dynamic_pos(m, cur, m_lo, start_b) >= 0 &&
+								compare_dynamic_pos(m, cur, m_hi, end_b) < 0
+							if in_range && len(entry.notes) > 0 {
+								if can_add_tie {
+									next_m, _, next_e, has_next := next_voice_entry_coords(
+										&staff,
+										v_idx,
+										m,
+										e_idx,
+									)
+									if has_next && next_m <= m_hi {
+										for &n in entry.notes {
+											for &nn in next_e.notes {
+												if nn.pitch == n.pitch && !(n.tie_start && nn.tie_end) {
+													n.tie_start = true
+													nn.tie_end = true
+													changed = true
+												}
+											}
+										}
+									}
+								}
+								else {
+									for &n in entry.notes {
+										if n.tie_start || n.tie_end {
+											n.tie_start = false
+											n.tie_end = false
+											changed = true
+										}
+									}
+								}
+							}
+							cur = theory.rational_add(cur, entry.duration)
+						}
+					}
+				}
+				if !can_add_tie {
+					sanitize_staff_ties(&staff)
 				}
 			}
 			flat_s += 1

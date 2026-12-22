@@ -24,6 +24,7 @@ handle_canvas_mouse_down :: proc(
 				if sb_axis, on_thumb := hit_test_canvas_scrollbar(sb, mx, my); sb_axis != .None {
 					score.cancel_layout_drag(s, &drag.layout)
 					score.cancel_dynamic_drag(&drag.dyn_drag)
+					score.cancel_phrase_drag(&drag.phrase_drag)
 					drag.left_down = false
 					drag.marquee = false
 					drag.erasing = false
@@ -97,6 +98,7 @@ handle_canvas_mouse_down :: proc(
 						tool.is_rest,
 						tool.accidental,
 						tool.articulation,
+						tool.is_tied,
 					)
 					if selected.active {
 						set_editor_mode(s, tool, sel, drag, .Note_Select)
@@ -191,6 +193,16 @@ handle_canvas_mouse_down :: proc(
 						res.redraw = true
 					}
 				}
+				else if tool.mode == .Phrase {
+					if tool.phrase_kind == .None {
+						tool.phrase_kind = .Slur
+					}
+					ptarget := score.resolve_phrase_target(s, &layout, &fonts.music, world)
+					if ptarget.valid {
+						drag.phrase_drag = score.begin_phrase_drag(ptarget)
+						res.redraw = true
+					}
+				}
 				else if tool.mode == .Layout {
 					if e.clicks >= 2 {
 						box_target := score.hit_test_layout_box(s, &layout, &fonts.music, world)
@@ -241,6 +253,13 @@ handle_editor_mouse_up :: proc(
 			if drag.dyn_drag.active {
 				act_dyn := tool.dyn_kind != .None ? tool.dyn_kind : .MF
 				if score.finish_dynamic_drag(s, &drag.dyn_drag, act_dyn) {
+					res.score_dirty = true
+				}
+				res.redraw = true
+			}
+			if drag.phrase_drag.active {
+				act_phr := tool.phrase_kind != .None ? tool.phrase_kind : .Slur
+				if score.finish_phrase_drag(s, &drag.phrase_drag, act_phr) {
 					res.score_dirty = true
 				}
 				res.redraw = true
@@ -335,6 +354,19 @@ handle_editor_mouse_move :: proc(
 					}
 				}
 			}
+			else if drag.phrase_drag.active && tool.mode == .Phrase {
+				layout := score.compute_score_layout(s, &fonts.music)
+				world := layer.screen_to_world(
+					cam^,
+					win_w,
+					win_h,
+					{f32(e.x), f32(e.y)},
+				)
+				ptarget := score.resolve_phrase_target(s, &layout, &fonts.music, world)
+				if score.update_phrase_drag(&drag.phrase_drag, ptarget) {
+					res.redraw = true
+				}
+			}
 			else if drag.erasing && tool.mode == .Erase {
 				layout := score.compute_score_layout(s, &fonts.music)
 				world := layer.screen_to_world(
@@ -387,6 +419,7 @@ handle_editor_mouse_move :: proc(
 			   tool.mode == .Layout ||
 			   tool.mode == .Dynamics ||
 			   tool.mode == .Articulation ||
+			   tool.mode == .Phrase ||
 			   (win.ctrl_held() &&
 				   (f32(e.y) <= layer.TOOLBAR_H + 8.0 ||
 					   f32(e.y - e.dy) <= layer.TOOLBAR_H + 8.0)) ||

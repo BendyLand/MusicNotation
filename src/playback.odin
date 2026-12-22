@@ -1,7 +1,6 @@
 package main
 
 import "audio"
-import "shared"
 import "visuals/score"
 import "visuals/theory"
 
@@ -13,8 +12,10 @@ compute_score_playhead :: proc(
 	if !audio.is_playing(aud) {
 		return {}
 	}
-	total_bars := score.measure_count(s)
-	if total_bars <= 0 {
+	sr := aud.sample_rate > 0 ? aud.sample_rate : audio.SAMPLE_RATE
+	sched := build_playback_schedule(s, cursor.start_measure, sr, cursor.override_bpm)
+	defer delete(sched)
+	if len(sched) == 0 {
 		return {}
 	}
 
@@ -22,31 +23,22 @@ compute_score_playhead :: proc(
 	lat := u64(audio.BUFFER_FRAMES)
 	audible_frame := raw_frame > lat ? (raw_frame - lat) : 0
 
-	sr := aud.sample_rate > 0 ? aud.sample_rate : audio.SAMPLE_RATE
-	bpm := cursor.bpm > 0.0 ? cursor.bpm : audio.DEFAULT_BPM
-	frames_per_whole := shared.frames_per_whole(sr, bpm)
-	elapsed_whole := f64(audible_frame) / frames_per_whole
-
-	start_bar := clamp(cursor.start_measure, 0, total_bars - 1)
-	for m_idx in start_bar ..< total_bars {
-		meta := score.measure_meta_at(s, m_idx)
-		cap := theory.measure_capacity(meta)
-		cap_whole := f64(cap.num) / f64(cap.den)
-		if cap_whole <= 0.0 {
-			continue
-		}
-		if elapsed_whole < cap_whole {
-			frac := clamp(f32(elapsed_whole / cap_whole), 0.0, 0.9999)
-			beats := max(1, int(cap.num))
+	for sb in sched {
+		if audible_frame >= sb.start_frame && audible_frame < sb.start_frame + sb.dur_frames {
+			frac := clamp(
+				f32(f64(audible_frame - sb.start_frame) / f64(max(u64(1), sb.dur_frames))),
+				0.0,
+				0.9999,
+			)
+			beats := max(1, int(sb.cap.num))
 			beat_num := clamp(int(frac * f32(beats)) + 1, 1, beats)
 			return score.Playhead {
 				active      = true,
-				measure_idx = m_idx,
+				measure_idx = sb.measure_idx,
 				beat_frac   = frac,
 				beat_num    = beat_num,
 			}
 		}
-		elapsed_whole -= cap_whole
 	}
 	return {}
 }
@@ -57,14 +49,13 @@ start_score_playback :: proc(
 	s: ^score.Score,
 	sel: score.Selection,
 ) -> bool {
-	bpm := audio.DEFAULT_BPM
 	start_bar := sel.active ? sel.start_measure : 0
-	events, expr_events := bake_score_playback(s, start_bar, aud.sample_rate, bpm)
+	events, expr_events := bake_score_playback(s, start_bar, aud.sample_rate)
 	if len(events) == 0 && start_bar > 0 {
 		delete(events)
 		delete(expr_events)
 		start_bar = 0
-		events, expr_events = bake_score_playback(s, 0, aud.sample_rate, bpm)
+		events, expr_events = bake_score_playback(s, 0, aud.sample_rate)
 	}
 	defer delete(events)
 	defer delete(expr_events)
@@ -76,7 +67,7 @@ start_score_playback :: proc(
 
 	if cursor != nil {
 		cursor.start_measure = start_bar
-		cursor.bpm = bpm
+		cursor.override_bpm = 0.0
 	}
 	audio.play_events(aud, events[:], 0, expr_events[:])
 	return true
@@ -108,8 +99,9 @@ preview_score_note :: proc(
 	if part_idx < 0 || part_idx >= len(s.parts) {
 		return
 	}
+	bpm := score.measure_effective_bpm(s, measure_idx)
 	hz := theory.pitch_to_hz(pitch)
-	dur := theory.rational_to_seconds(dur_rat, audio.DEFAULT_BPM)
+	dur := theory.rational_to_seconds(dur_rat, bpm)
 	art_set, dur_ratio, art_gain_mul, _ := articulation_playback_profile(artic_kind)
 	if dur_ratio < 0.999 {
 		dur *= dur_ratio

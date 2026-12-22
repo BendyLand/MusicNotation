@@ -41,6 +41,7 @@ Key :: enum {
 	Z,
 	R,
 	S,
+	T,
 	E,
 	P,
 	N,

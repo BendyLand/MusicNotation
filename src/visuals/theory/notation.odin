@@ -157,6 +157,96 @@ parse_dynamic_mark :: proc(tok: string) -> (dm: Dynamic_Mark, ok: bool) {
 	}, true
 }
 
+write_phrase_mark :: proc(b: ^strings.Builder, pm: Phrase_Mark) {
+	if pm.kind == .None {
+		return
+	}
+	write_dynamic_anchor(b, pm.start_measure, pm.start_beat)
+	strings.write_string(b, "..")
+	write_dynamic_anchor(b, pm.end_measure, pm.end_beat)
+	strings.write_byte(b, ':')
+	strings.write_string(b, phrase_to_string(pm.kind))
+	if phrase_has_custom_offset(pm) {
+		strings.write_byte(b, '(')
+		write_compact_f32(b, pm.start_dx)
+		strings.write_byte(b, ',')
+		write_compact_f32(b, pm.end_dx)
+		strings.write_byte(b, ',')
+		write_compact_f32(b, pm.dy)
+		strings.write_byte(b, ')')
+	}
+}
+
+parse_phrase_mark :: proc(tok: string) -> (pm: Phrase_Mark, ok: bool) {
+	dots := strings.index(tok, "..")
+	if dots <= 0 {
+		return {}, false
+	}
+	start_dx: f32 = 0.0
+	end_dx: f32 = 0.0
+	dy: f32 = 0.0
+	work := tok
+	if len(work) > 3 && work[len(work) - 1] == ')' {
+		if lp := strings.last_index_byte(work, '('); lp > dots {
+			inner := work[lp + 1 : len(work) - 1]
+			work = work[:lp]
+			c0 := strings.index_byte(inner, ',')
+			if c0 >= 0 {
+				rest := inner[c0 + 1:]
+				c1 := strings.index_byte(rest, ',')
+				if c1 >= 0 {
+					if v0, ok0 := strconv.parse_f32(inner[:c0]); ok0 {
+						start_dx = v0
+					}
+					if v1, ok1 := strconv.parse_f32(rest[:c1]); ok1 {
+						end_dx = v1
+					}
+					if v2, ok2 := strconv.parse_f32(rest[c1 + 1:]); ok2 {
+						dy = v2
+					}
+				}
+				else {
+					if v0, ok0 := strconv.parse_f32(inner[:c0]); ok0 {
+						start_dx = v0
+					}
+					if v1, ok1 := strconv.parse_f32(rest); ok1 {
+						dy = v1
+					}
+				}
+			}
+		}
+	}
+	kind := Phrase_Kind.Slur
+	loc := work
+	if colon := strings.last_index_byte(work, ':'); colon > dots {
+		parsed_kind, k_ok := string_to_phrase(work[colon + 1:])
+		if !k_ok || parsed_kind == .None {
+			return {}, false
+		}
+		kind = parsed_kind
+		loc = work[:colon]
+	}
+	sm, sb, ok0 := parse_dynamic_anchor(loc[:dots])
+	em, eb, ok1 := parse_dynamic_anchor(loc[dots + 2:])
+	if !ok0 || !ok1 {
+		return {}, false
+	}
+	if em < sm || (em == sm && rational_cmp(eb, sb) < 0) {
+		em = sm
+		eb = sb
+	}
+	return Phrase_Mark {
+		kind          = kind,
+		start_measure = sm,
+		start_beat    = sb,
+		end_measure   = em,
+		end_beat      = eb,
+		start_dx      = start_dx,
+		end_dx        = end_dx,
+		dy            = dy,
+	}, true
+}
+
 write_note :: proc(b: ^strings.Builder, n: Note) {
 	if n.tie_end {
 		strings.write_byte(b, '~')

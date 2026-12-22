@@ -24,6 +24,9 @@ toolbar_hit_test :: proc(mx, my: f32) -> (hit_res: Toolbar_Hit, rect: layer.Rect
 		if r, ok := hit(mx, BTN_PLAY_X, BTN_ROW1_Y); ok {
 			return {action = .Toggle_Playback}, r
 		}
+		if mx >= BTN_TEMPO_X && mx <= BTN_TEMPO_X + BTN_TEMPO_W {
+			return {action = .Open_Tempo_Popup}, {BTN_TEMPO_X, BTN_ROW1_Y, BTN_TEMPO_W, BTN_SIZE}
+		}
 		if r, ok := hit(mx, BTN_SELECT_X, BTN_ROW1_Y); ok {
 			return {action = .Select_Mode}, r
 		}
@@ -78,6 +81,9 @@ toolbar_hit_test :: proc(mx, my: f32) -> (hit_res: Toolbar_Hit, rect: layer.Rect
 		if r, ok := hit(mx, BTN_DOT_X, BTN_ROW2_Y); ok {
 			return {action = .Toggle_Dot}, r
 		}
+		if r, ok := hit(mx, BTN_TIE_X, BTN_ROW2_Y); ok {
+			return {action = .Click_Tie}, r
+		}
 		acc_modes := [3]theory.Accidental_Override{.Flat, .Natural, .Sharp}
 		for mode, i in acc_modes {
 			if r, ok := hit(mx, BTN_ACC_X0 + f32(i) * BTN_STEP_X, BTN_ROW2_Y); ok {
@@ -86,6 +92,9 @@ toolbar_hit_test :: proc(mx, my: f32) -> (hit_res: Toolbar_Hit, rect: layer.Rect
 		}
 		if r, ok := hit(mx, BTN_ARTIC_X, BTN_ROW2_Y); ok {
 			return {action = .Open_Articulation_Picker}, r
+		}
+		if r, ok := hit(mx, BTN_PHRASE_X, BTN_ROW2_Y); ok {
+			return {action = .Open_Phrase_Picker}, r
 		}
 		if r, ok := hit(mx, BTN_DYNAMICS_X, BTN_ROW2_Y); ok {
 			return {action = .Open_Dynamics_Picker}, r
@@ -114,6 +123,8 @@ toolbar_hit_label :: proc(thit: Toolbar_Hit, is_playing: bool = false) -> string
 		return "Redo"
 	case .Toggle_Playback:
 		return is_playing ? "Stop Playback" : "Play Score"
+	case .Open_Tempo_Popup:
+		return "Tempo (BPM)"
 	case .Select_Mode:
 		return "Select Mode"
 	case .Toggle_Layout_Mode:
@@ -162,6 +173,8 @@ toolbar_hit_label :: proc(thit: Toolbar_Hit, is_playing: bool = false) -> string
 		return "Toggle Rest"
 	case .Toggle_Dot:
 		return "Dotted Duration"
+	case .Click_Tie:
+		return "Tie Note (T)"
 	case .Click_Accidental:
 		switch thit.accidental {
 		case .None:
@@ -175,6 +188,8 @@ toolbar_hit_label :: proc(thit: Toolbar_Hit, is_playing: bool = false) -> string
 		}
 	case .Open_Articulation_Picker:
 		return "Articulations"
+	case .Open_Phrase_Picker:
+		return "Slurs & Portamento (S)"
 	case .Open_Dynamics_Picker:
 		return "Dynamics"
 	case .Open_Barline_Picker:
